@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Request evaluation script."""
+
+import argparse
+import sys
+from typing import List
+
+
+def main():
+    """Main function to handle evaluation requests."""
+    parser = argparse.ArgumentParser(
+        description="Request evaluation with specified configurations",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter
+    )
+    
+    parser.add_argument(
+        "--eval",
+        action="append",
+        dest="evals",
+        required=True,
+        help="Evaluation config path. Can be specified multiple times for multiple evaluations."
+    )
+    
+    parser.add_argument(
+        "--stats-server-uri",
+        type=str,
+        default="http://localhost:8080",  # You can fill in the appropriate default
+        help="URI for the stats server"
+    )
+    
+    args = parser.parse_args()
+    
+    # Process the arguments
+    print(f"Evaluation configs: {args.evals}")
+    print(f"Stats server URI: {args.stats_server_uri}")
+    
+    # TODO: Add your evaluation logic here
+    for eval_config in args.evals:
+        print(f"Processing evaluation: {eval_config}")
+    
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
