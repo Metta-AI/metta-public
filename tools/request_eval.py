@@ -47,17 +47,21 @@ def main():
 
     args = parser.parse_args()
 
-    # Process the arguments
-    print(f"Evaluation configs: {args.evals}")
-    print(f"Policies: {args.policies}")
-    print(f"Stats server URI: {args.stats_server_uri}")
+    # Parse arguments into Pydantic model
+    eval_request = EvalRequest(
+        evals=args.evals,
+        policies=args.policies,
+        stats_server_uri=args.stats_server_uri,
+    )
+
+    print(f"Parsed request: {eval_request}")
 
     # TODO: Add your evaluation logic here
-    for eval_config in args.evals:
+    for eval_config in eval_request.evals:
         print(f"Processing evaluation: {eval_config}")
 
-    if args.policies:
-        for policy in args.policies:
+    if eval_request.policies:
+        for policy in eval_request.policies:
             print(f"Processing policy: {policy}")
 
     return 0
