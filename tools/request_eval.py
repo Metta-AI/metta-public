@@ -12,8 +12,8 @@ from metta.setup.utils import info, step
 class EvalRequest(BaseModel):
     """Evaluation request configuration."""
 
-    evals: List[str]
-    policies: Optional[List[str]] = None
+    evals: list[str]
+    policies: list[str] | None = None
     stats_server_uri: str
 
 
