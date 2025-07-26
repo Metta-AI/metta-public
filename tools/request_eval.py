@@ -8,6 +8,14 @@ from typing import List, Optional
 from pydantic import BaseModel
 
 
+class EvalRequest(BaseModel):
+    """Evaluation request configuration."""
+    
+    evals: List[str]
+    policies: Optional[List[str]] = None
+    stats_server_uri: str
+
+
 def main():
     """Main function to handle evaluation requests."""
     parser = argparse.ArgumentParser(
