@@ -38,11 +38,16 @@ def main():
 
     # Process the arguments
     print(f"Evaluation configs: {args.evals}")
+    print(f"Policies: {args.policies}")
     print(f"Stats server URI: {args.stats_server_uri}")
 
     # TODO: Add your evaluation logic here
     for eval_config in args.evals:
         print(f"Processing evaluation: {eval_config}")
+    
+    if args.policies:
+        for policy in args.policies:
+            print(f"Processing policy: {policy}")
 
     return 0
 
