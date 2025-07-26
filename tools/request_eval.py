@@ -56,15 +56,15 @@ def main():
         stats_server_uri=args.stats_server_uri,
     )
 
-    print(f"Parsed request: {eval_request}")
+    info(f"Parsed request: {eval_request}")
 
     # TODO: Add your evaluation logic here
     for eval_config in eval_request.evals:
-        print(f"Processing evaluation: {eval_config}")
+        step(f"Processing evaluation: {eval_config}")
 
     if eval_request.policies:
         for policy in eval_request.policies:
-            print(f"Processing policy: {policy}")
+            step(f"Processing policy: {policy}")
 
     return 0
 
