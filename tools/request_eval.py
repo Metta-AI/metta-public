@@ -7,10 +7,12 @@ from typing import List, Optional
 
 from pydantic import BaseModel
 
+from metta.setup.utils import info, step
+
 
 class EvalRequest(BaseModel):
     """Evaluation request configuration."""
-    
+
     evals: List[str]
     policies: Optional[List[str]] = None
     stats_server_uri: str
