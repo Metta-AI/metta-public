@@ -65,7 +65,7 @@ from metta.rl.util.stats import (
 )
 from metta.rl.vecenv import make_vecenv
 from metta.sim.simulation_config import SimulationSuiteConfig, SingleEnvSimulationConfig
-from metta.sim.utils import get_or_create_policy_ids
+from metta.sim.utils import get_or_create_policy_ids, wandb_policy_name_to_uri
 
 try:
     from pufferlib import _C  # noqa: F401 - Required for torch.ops.pufferlib
@@ -735,7 +735,6 @@ class MettaTrainer:
             and self._stats_client
             and self.latest_saved_policy_record
             and wandb_policy_name  # ensures it was uploaded to wandb
-            and (wandb_run_url := self.wandb_run.url)
         ):
             # Need to upload policy artifact to wandb first and make sure our name
             # reflects that in the version
@@ -744,7 +743,7 @@ class MettaTrainer:
             else:
                 stats_server_policy_id = get_or_create_policy_ids(
                     self._stats_client,
-                    [(wandb_policy_name, wandb_run_url, self.wandb_run.notes)],
+                    [(*wandb_policy_name_to_uri(wandb_policy_name), self.wandb_run.notes)],
                     self._stats_epoch_id,
                 ).get(wandb_policy_name)
                 if not stats_server_policy_id:
