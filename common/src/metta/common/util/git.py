@@ -122,7 +122,7 @@ def is_metta_ai_repo() -> bool:
     remote_url = get_remote_url()
     if not remote_url:
         return False
-    return "metta-ai/metta" in remote_url
+    return remote_url in ("git@github.com:Metta-AI/metta.git", "https://github.com/Metta-AI/metta.git")
 
 
 def get_git_hash_for_remote_task(
