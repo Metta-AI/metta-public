@@ -741,11 +741,12 @@ class MettaTrainer:
             if ":" not in wandb_policy_name:
                 logger.warning(f"Remote evaluation: {wandb_policy_name} does not specify a version")
             else:
+                internal_wandb_policy_name, wandb_uri = wandb_policy_name_to_uri(wandb_policy_name)
                 stats_server_policy_id = get_or_create_policy_ids(
                     self._stats_client,
-                    [(*wandb_policy_name_to_uri(wandb_policy_name), self.wandb_run.notes)],
+                    [(internal_wandb_policy_name, wandb_uri, self.wandb_run.notes)],
                     self._stats_epoch_id,
-                ).get(wandb_policy_name)
+                ).get(internal_wandb_policy_name)
                 if not stats_server_policy_id:
                     logger.warning(f"Remote evaluation: failed to get or register policy ID for {wandb_policy_name}")
                 else:
