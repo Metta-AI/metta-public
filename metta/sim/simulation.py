@@ -401,9 +401,9 @@ class Simulation:
         if self._stats_client is not None:
             policy_name = self._get_policy_name()
             policy_uri = self._get_policy_uri()
-            policy_details: list[tuple[str, str]] = [(policy_name, policy_uri)]
+            policy_details: list[tuple[str, str, str | None]] = [(policy_name, policy_uri, None)]
             if self._npc_pr is not None:
-                policy_details.append((self._npc_pr.run_name, self._npc_pr.uri))
+                policy_details.append((self._npc_pr.run_name, self._npc_pr.uri, None))
 
             policy_ids = get_or_create_policy_ids(self._stats_client, policy_details, self._stats_epoch_id)
 
