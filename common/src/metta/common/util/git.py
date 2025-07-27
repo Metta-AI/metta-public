@@ -2,8 +2,6 @@ import json
 import logging
 import subprocess
 
-logger = logging.getLogger(__name__)
-
 
 class GitError(Exception):
     """Custom exception for git-related errors."""
@@ -129,7 +127,8 @@ def is_metta_ai_repo() -> bool:
 
 def get_git_hash_for_remote_task(
     skip_git_check: bool = False,
-    skip_cmd: str = "trainer.simulation.skip_git_check",
+    skip_cmd: str = "skipping git check",
+    logger: logging.Logger | None = None,
 ) -> str | None:
     """
     Get git hash for remote task execution.
@@ -146,11 +145,13 @@ def get_git_hash_for_remote_task(
     try:
         current_commit = get_current_commit()
     except (GitError, ValueError):
-        logger.warning("Not in a git repository, using git_hash=None")
+        if logger:
+            logger.warning("Not in a git repository, using git_hash=None")
         return None
 
     if not is_metta_ai_repo():
-        logger.warning("Origin not set to metta-ai/metta, using git_hash=None")
+        if logger:
+            logger.warning("Origin not set to metta-ai/metta, using git_hash=None")
         return None
 
     if has_unstaged_changes():
@@ -159,7 +160,7 @@ def get_git_hash_for_remote_task(
                 f"You have uncommitted changes that won't be reflected in the remote task.\n"
                 f"You can push your changes or specify to skip this check with {skip_cmd}"
             )
-        else:
+        elif logger:
             logger.info("Proceeding with uncommitted changes")
 
     if not is_commit_pushed(current_commit):
@@ -169,7 +170,7 @@ def get_git_hash_for_remote_task(
                 f"Commit {short_commit} hasn't been pushed.\n"
                 f"You can push your changes or specify to skip this check with {skip_cmd}"
             )
-        else:
+        elif logger:
             logger.warning(f"Proceeding with unpushed commit {short_commit} due to {skip_cmd}")
 
     return current_commit

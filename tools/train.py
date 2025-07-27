@@ -69,7 +69,9 @@ def train(cfg: DictConfig | ListConfig, wandb_run: WandbRun | None, logger: Logg
     if cfg.trainer.simulation.evaluate_remote and not cfg.trainer.simulation.git_hash:
         try:
             cfg.trainer.simulation.git_hash = get_git_hash_for_remote_task(
-                skip_git_check=cfg.trainer.simulation.skip_git_check
+                skip_git_check=cfg.trainer.simulation.skip_git_check,
+                skip_cmd="trainer.simulation.skip_git_check=true",
+                logger=logger,
             )
             if cfg.trainer.simulation.git_hash:
                 logger.info(f"Git hash for remote evaluations: {cfg.trainer.simulation.git_hash}")
