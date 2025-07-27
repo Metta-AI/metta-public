@@ -754,7 +754,7 @@ class MettaTrainer:
                         self._stats_client.create_task(
                             TaskCreateRequest(
                                 policy_id=stats_server_policy_id,
-                                git_hash=None,
+                                git_hash=self.trainer_cfg.simulation.git_hash,
                                 sim_suite=self._sim_suite_config.name,
                             )
                         )
