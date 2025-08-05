@@ -1,20 +1,13 @@
 """Policy management utilities for Metta."""
 
 import logging
-import os
 from pathlib import Path
 
 import torch
-from omegaconf import DictConfig
 
-from metta.agent.metta_agent import DistributedMettaAgent, MettaAgent, PolicyAgent, make_policy
+from metta.agent.metta_agent import DistributedMettaAgent, MettaAgent, PolicyAgent
 from metta.agent.policy_record import PolicyRecord
-from metta.agent.policy_store import PolicyStore
-from metta.common.util.fs import wait_for_file
 from metta.mettagrid.mettagrid_env import MettaGridEnv
-from metta.rl.env_config import EnvConfig
-from metta.rl.trainer_checkpoint import TrainerCheckpoint
-from metta.rl.trainer_config import TrainerConfig
 
 logger = logging.getLogger(__name__)
 
@@ -108,78 +101,3 @@ def wrap_agent_distributed(agent: PolicyAgent, device: torch.device) -> PolicyAg
         agent = DistributedMettaAgent(agent, device)
 
     return agent
-
-
-def load_or_create_policy(
-    agent_cfg: DictConfig,
-    env_cfg: EnvConfig,
-    trainer_cfg: TrainerConfig,
-    checkpoint: TrainerCheckpoint | None,
-    policy_store: PolicyStore,
-    metta_grid_env: MettaGridEnv,
-    is_master: bool,
-    rank: int,
-) -> PolicyRecord:
-    """
-    Load or initialize policy with distributed coordination.
-
-    First, checks if there is an existing policy at any of:
-        - checkpoint.policy_path
-        - trainer_cfg.initial_policy.uri
-        - default_path (checkpoint_dir/model_{epoch}.pt)
-    If so, returns the policy record.
-
-    If not, then distributed workers wait until the master creates the policy at default_path,
-    and the master creates a new policy record and saves it to default_path.
-    """
-
-    # Check if policy already exists at default path - all ranks check this
-    default_model_name = policy_store.make_model_name(0)
-    default_path = os.path.join(trainer_cfg.checkpoint.checkpoint_dir, default_model_name)
-
-    # First priority: checkpoint
-    policy_record: PolicyRecord | None = None
-    policy_path: str | None = (
-        (checkpoint and checkpoint.policy_path)
-        or (trainer_cfg.initial_policy and trainer_cfg.initial_policy.uri)
-        or (default_path if os.path.exists(default_path) else None)
-    )
-    if policy_path:
-        logger.info(f"Loading policy from {policy_path}")
-        policy_record = policy_store.policy_record(policy_path)
-    elif is_master:
-        logger.info("No existing policy found, creating new one")
-        new_policy_record = policy_store.create_empty_policy_record(
-            checkpoint_dir=trainer_cfg.checkpoint.checkpoint_dir, name=default_model_name
-        )
-        new_policy_record.policy = make_policy(metta_grid_env, env_cfg, agent_cfg)
-        policy_record = policy_store.save(new_policy_record)
-        logger.info(f"Created and saved new policy to {policy_record.uri}")
-    elif torch.distributed.is_initialized():
-        logger.info(f"No existing policy found. Rank {rank}: Waiting for master to create policy at {default_path}")
-        torch.distributed.barrier()
-
-        def log_progress(elapsed: float, status: str) -> None:
-            if status == "waiting" and int(elapsed) % 10 == 0 and elapsed > 0:
-                logger.info(f"Rank {rank}: Still waiting for policy file... ({elapsed:.0f}s elapsed)")
-            elif status == "found":
-                logger.info(f"Rank {rank}: Policy file found, waiting for write to complete...")
-            elif status == "stable":
-                logger.info(f"Rank {rank}: Policy file stable after {elapsed:.1f}s")
-
-        if not wait_for_file(default_path, timeout=300, progress_callback=log_progress):
-            raise RuntimeError(f"Rank {rank}: Timeout waiting for policy at {default_path}")
-
-        try:
-            policy_record = policy_store.policy_record(default_path)
-        except Exception as e:
-            raise RuntimeError(f"Rank {rank}: Failed to load policy from {default_path}: {e}") from e
-    else:
-        raise RuntimeError(f"Non-master rank {rank} found without torch.distributed initialized")
-
-        # Synchronize with non-master ranks after saving
-        if torch.distributed.is_initialized():
-            torch.distributed.barrier()
-
-    validate_policy_environment_match(policy_record.policy, metta_grid_env)
-    return policy_record

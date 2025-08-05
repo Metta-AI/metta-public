@@ -34,7 +34,6 @@ from metta.rl.optimization import (
 )
 from metta.rl.policy_management import (
     initialize_policy_for_environment,
-    load_or_create_policy,
     wrap_agent_distributed,
 )
 from metta.rl.rollout import get_lstm_config, get_observation, run_policy_inference, send_observation
@@ -156,15 +155,12 @@ def train(
             timer.load_state(checkpoint.stopwatch_state, resume_running=True)
 
     # Load or initialize policy with distributed coordination
-    initial_policy_record = latest_saved_policy_record = load_or_create_policy(
+    initial_policy_record = latest_saved_policy_record = checkpoint_manager.load_or_create_policy(
         agent_cfg=agent_cfg,
         env_cfg=env_cfg,
         trainer_cfg=trainer_cfg,
         checkpoint=checkpoint,
-        policy_store=policy_store,
         metta_grid_env=metta_grid_env,
-        is_master=is_master,
-        rank=rank,
     )
     policy: PolicyAgent = latest_saved_policy_record.policy
 
