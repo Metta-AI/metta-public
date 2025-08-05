@@ -33,8 +33,8 @@ from metta.rl.optimization import (
     compute_gradient_stats,
 )
 from metta.rl.policy_management import (
-    load_or_initialize_policy,
-    validate_policy_environment_match,
+    initialize_policy_for_environment,
+    load_or_create_policy,
     wrap_agent_distributed,
 )
 from metta.rl.rollout import get_lstm_config, get_observation, run_policy_inference, send_observation
@@ -71,9 +71,9 @@ except ImportError:
 torch.set_float32_matmul_precision("high")
 
 # Get rank for logger name
-rank = int(os.environ.get("RANK", 0))
-local_rank = int(os.environ.get("LOCAL_RANK", 0))
-logger = logging.getLogger(f"trainer-{rank}-{local_rank}")
+_rank = int(os.environ.get("RANK", 0))
+_local_rank = int(os.environ.get("LOCAL_RANK", 0))
+logger = logging.getLogger(f"trainer-{_rank}-{_local_rank}")
 
 
 def train(
@@ -156,7 +156,7 @@ def train(
             timer.load_state(checkpoint.stopwatch_state, resume_running=True)
 
     # Load or initialize policy with distributed coordination
-    initial_policy_record = latest_saved_policy_record = load_or_initialize_policy(
+    initial_policy_record = latest_saved_policy_record = load_or_create_policy(
         agent_cfg=agent_cfg,
         env_cfg=env_cfg,
         trainer_cfg=trainer_cfg,
@@ -168,21 +168,10 @@ def train(
     )
     policy: PolicyAgent = latest_saved_policy_record.policy
 
-    # Validate that policy matches environment
-    validate_policy_environment_match(policy, metta_grid_env)
-
     if trainer_cfg.compile:
         logger.info("Compiling policy")
         # torch.compile gives a CallbackFunctionType, but it preserves the interface of the original policy
         policy = cast(PolicyAgent, torch.compile(policy, mode=trainer_cfg.compile_mode))
-
-    # Create kickstarter
-    kickstarter = Kickstarter(
-        cfg=trainer_cfg.kickstart,
-        device=device,
-        policy_store=policy_store,
-        metta_grid_env=metta_grid_env,
-    )
 
     # Wrap in DDP if distributed
     if torch.distributed.is_initialized():
@@ -193,8 +182,20 @@ def train(
 
     # Initialize policy to environment after distributed wrapping
     # This must happen after wrapping to ensure all ranks do it at the same time
-    features = metta_grid_env.get_observation_features()
-    policy.initialize_to_environment(features, metta_grid_env.action_names, metta_grid_env.max_action_args, device)
+    initialize_policy_for_environment(
+        policy_record=latest_saved_policy_record,
+        metta_grid_env=metta_grid_env,
+        device=device,
+        restore_feature_mapping=True,
+    )
+
+    # Create kickstarter
+    kickstarter = Kickstarter(
+        cfg=trainer_cfg.kickstart,
+        device=device,
+        policy_store=policy_store,
+        metta_grid_env=metta_grid_env,
+    )
 
     # Get LSTM configuration
     hidden_size, num_lstm_layers = get_lstm_config(policy)

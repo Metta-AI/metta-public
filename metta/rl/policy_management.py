@@ -19,6 +19,25 @@ from metta.rl.trainer_config import TrainerConfig
 logger = logging.getLogger(__name__)
 
 
+def initialize_policy_for_environment(
+    policy_record: PolicyRecord,
+    metta_grid_env: MettaGridEnv,
+    device: torch.device,
+    restore_feature_mapping: bool = True,
+) -> None:
+    policy = policy_record.policy
+
+    # Restore original_feature_mapping from metadata if available
+    if restore_feature_mapping and hasattr(policy, "restore_original_feature_mapping"):
+        if "original_feature_mapping" in policy_record.metadata:
+            policy.restore_original_feature_mapping(policy_record.metadata["original_feature_mapping"])
+            logger.info("Restored original_feature_mapping")
+
+    # Initialize policy to environment
+    features = metta_grid_env.get_observation_features()
+    policy.initialize_to_environment(features, metta_grid_env.action_names, metta_grid_env.max_action_args, device)
+
+
 def cleanup_old_policies(checkpoint_dir: str, keep_last_n: int = 5) -> None:
     """Clean up old policy checkpoints, keeping only the most recent ones."""
     try:
@@ -91,7 +110,7 @@ def wrap_agent_distributed(agent: PolicyAgent, device: torch.device) -> PolicyAg
     return agent
 
 
-def load_or_initialize_policy(
+def load_or_create_policy(
     agent_cfg: DictConfig,
     env_cfg: EnvConfig,
     trainer_cfg: TrainerConfig,
@@ -108,7 +127,7 @@ def load_or_initialize_policy(
         - checkpoint.policy_path
         - trainer_cfg.initial_policy.uri
         - default_path (checkpoint_dir/model_{epoch}.pt)
-    If so, restore the original feature mapping (if indicated in policy metadata), and return
+    If so, returns the policy record.
 
     If not, then distributed workers wait until the master creates the policy at default_path,
     and the master creates a new policy record and saves it to default_path.
@@ -128,17 +147,16 @@ def load_or_initialize_policy(
     if policy_path:
         logger.info(f"Loading policy from {policy_path}")
         policy_record = policy_store.policy_record(policy_path)
-
-        # Restore original_feature_mapping from metadata if available
-        if isinstance(policy_record.policy, MettaAgent) and "original_feature_mapping" in policy_record.metadata:
-            policy_record.policy.restore_original_feature_mapping(policy_record.metadata["original_feature_mapping"])
-            logger.info("Restored original_feature_mapping")
-        return policy_record
-
-    # No existing policy found - need to create one with distributed coordination
-    if torch.distributed.is_initialized() and not is_master:
-        # Non-master waits for master to create
-        logger.info(f"Rank {rank}: Waiting for master to create policy at {default_path}")
+    elif is_master:
+        logger.info("No existing policy found, creating new one")
+        new_policy_record = policy_store.create_empty_policy_record(
+            checkpoint_dir=trainer_cfg.checkpoint.checkpoint_dir, name=default_model_name
+        )
+        new_policy_record.policy = make_policy(metta_grid_env, env_cfg, agent_cfg)
+        policy_record = policy_store.save(new_policy_record)
+        logger.info(f"Created and saved new policy to {policy_record.uri}")
+    elif torch.distributed.is_initialized():
+        logger.info(f"No existing policy found. Rank {rank}: Waiting for master to create policy at {default_path}")
         torch.distributed.barrier()
 
         def log_progress(elapsed: float, status: str) -> None:
@@ -157,17 +175,11 @@ def load_or_initialize_policy(
         except Exception as e:
             raise RuntimeError(f"Rank {rank}: Failed to load policy from {default_path}: {e}") from e
     else:
-        # Master creates new policy
-        logger.info("No existing policy found, creating new one")
-        new_policy_record = policy_store.create_empty_policy_record(
-            checkpoint_dir=trainer_cfg.checkpoint.checkpoint_dir, name=default_model_name
-        )
-        new_policy_record.policy = make_policy(metta_grid_env, env_cfg, agent_cfg)
-        policy_record = policy_store.save(new_policy_record)
-        logger.info(f"Created and saved new policy to {policy_record.uri}")
+        raise RuntimeError(f"Non-master rank {rank} found without torch.distributed initialized")
 
         # Synchronize with non-master ranks after saving
         if torch.distributed.is_initialized():
             torch.distributed.barrier()
 
+    validate_policy_environment_match(policy_record.policy, metta_grid_env)
     return policy_record
