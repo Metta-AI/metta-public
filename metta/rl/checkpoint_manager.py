@@ -3,7 +3,6 @@
 import logging
 import os
 from pathlib import Path
-from typing import Any
 
 import torch
 from omegaconf import DictConfig
@@ -15,6 +14,7 @@ from metta.common.profiling.stopwatch import Stopwatch
 from metta.common.util.collections import remove_none_values
 from metta.common.util.fs import wait_for_file
 from metta.common.util.heartbeat import record_heartbeat
+from metta.common.wandb.wandb_context import WandbRun
 from metta.eval.eval_request_config import EvalRewardSummary
 from metta.mettagrid.mettagrid_env import MettaGridEnv
 from metta.rl.env_config import EnvConfig
@@ -24,6 +24,7 @@ from metta.rl.puffer_policy import PytorchAgent
 from metta.rl.trainer_checkpoint import TrainerCheckpoint
 from metta.rl.trainer_config import CheckpointConfig, TrainerConfig
 from metta.rl.utils import should_run
+from metta.rl.wandb import upload_policy_artifact
 
 logger = logging.getLogger(__name__)
 
@@ -70,32 +71,8 @@ class CheckpointManager:
         timer: Stopwatch,
         run_dir: str,
         kickstarter: Kickstarter | None = None,
-        force: bool = False,
     ) -> bool:
-        """Save trainer checkpoint if needed.
-
-        Args:
-            agent_step: Current agent step
-            epoch: Current epoch
-            optimizer: Optimizer to save state from
-            policy_path: Path to the saved policy
-            timer: Stopwatch timer instance
-            run_dir: Directory to save checkpoint in
-            kickstarter: Optional kickstarter object for teacher_uri
-            force: Force save even if interval not reached
-
-        Returns:
-            True if checkpoint was saved, False otherwise
-        """
-        should_save = should_run(epoch, self.checkpoint_cfg.checkpoint_interval, self.is_master, force)
-        if not should_save:
-            return False
-
-        logger.info(f"Saving checkpoint at epoch {epoch}")
-
-        # Record heartbeat to prevent timeout during long save operations
-        record_heartbeat()
-
+        """Save trainer checkpoint if needed."""
         # Create checkpoint
         checkpoint = TrainerCheckpoint(
             agent_step=agent_step,
@@ -109,9 +86,6 @@ class CheckpointManager:
         # Save checkpoint
         checkpoint.save(run_dir)
 
-        # Cleanup old policies
-        cleanup_old_policies(self.checkpoint_cfg.checkpoint_dir)
-
         return True
 
     def save_policy(
@@ -122,40 +96,10 @@ class CheckpointManager:
         evals: EvalRewardSummary,
         timer: Stopwatch,
         initial_policy_record: PolicyRecord | None,
-        force: bool = False,
-    ) -> Any | None:
-        """Save policy with metadata if needed.
-
-        Args:
-            policy: Policy to save
-            epoch: Current epoch
-            agent_step: Current agent step
-            evals: Evaluation scores
-            timer: Stopwatch timer
-            initial_policy_record: Initial policy record for metadata
-            force: Force save even if interval not reached
-
-        Returns:
-            Saved policy record or None
-        """
-        # Allow non-master ranks through; they are handled below
-        if not should_run(
-            epoch, self.checkpoint_cfg.checkpoint_interval, is_master=True, force=force, non_master_ok=True
-        ):
-            return None
-
-        # Now all ranks that should save are here
-        # Only master saves policies, but all ranks must participate in barrier
-        if not self.is_master:
-            # Non-master ranks need to participate in the barrier below
-            if torch.distributed.is_initialized():
-                torch.distributed.barrier()
-            return None
+    ) -> PolicyRecord:
+        """Save policy with metadata if needed."""
 
         logger.info(f"Saving policy at epoch {epoch}")
-
-        # Record heartbeat to prevent timeout during long save operations
-        record_heartbeat()
 
         # Extract the actual policy module from distributed wrapper if needed
         policy_to_save: MettaAgent | PytorchAgent = (
@@ -205,14 +149,6 @@ class CheckpointManager:
         saved_policy_record = self.policy_store.save(policy_record)
         logger.info(f"Successfully saved policy at epoch {epoch}")
 
-        # Clean up old policies periodically
-        if should_run(epoch, 10, self.is_master):
-            cleanup_old_policies(self.checkpoint_cfg.checkpoint_dir)
-
-        # Synchronize all ranks to ensure the policy is fully saved before continuing
-        if torch.distributed.is_initialized():
-            torch.distributed.barrier()
-
         return saved_policy_record
 
     def load_or_create_policy(
@@ -259,15 +195,10 @@ class CheckpointManager:
             policy_record = self.policy_store.save(new_policy_record)
             logger.info(f"Created and saved new policy to {policy_record.uri}")
 
-            # Synchronize with non-master ranks after saving
-            if torch.distributed.is_initialized():
-                torch.distributed.barrier()
-
         elif torch.distributed.is_initialized():
             logger.info(
                 f"No existing policy found. Rank {self.rank}: Waiting for master to create policy at {default_path}"
             )
-            torch.distributed.barrier()
 
             def log_progress(elapsed: float, status: str) -> None:
                 if status == "waiting" and int(elapsed) % 10 == 0 and elapsed > 0:
@@ -289,3 +220,63 @@ class CheckpointManager:
 
         validate_policy_environment_match(policy_record.policy, metta_grid_env)
         return policy_record
+
+
+def maybe_establish_checkpoint(
+    checkpoint_manager: CheckpointManager,
+    epoch: int,
+    policy: PolicyAgent,
+    agent_step: int,
+    eval_scores: EvalRewardSummary,
+    timer: Stopwatch,
+    initial_policy_record: PolicyRecord | None,
+    optimizer: torch.optim.Optimizer,
+    run_dir: str,
+    kickstarter: Kickstarter | None,
+    wandb_run: WandbRun | None,
+    force: bool = False,
+) -> tuple[PolicyRecord, str | None] | None:
+    cfg = checkpoint_manager.checkpoint_cfg
+
+    if not should_run(epoch, cfg.checkpoint_interval, force=force):
+        return None
+
+    record_heartbeat()
+
+    logger.info(f"Saving checkpoint at epoch {epoch}")
+    new_record = checkpoint_manager.save_policy(
+        policy=policy,
+        epoch=epoch,
+        agent_step=agent_step,
+        evals=eval_scores,
+        timer=timer,
+        initial_policy_record=initial_policy_record,
+    )
+    if not new_record.uri:
+        # We shouldn't get here
+        logger.warning(f"Saved policy record did not have a uri: {new_record}")
+        return None
+
+    logger.info(f"Creating a checkpoint at {new_record.uri}")
+    record_heartbeat()
+    checkpoint_manager.save_checkpoint(
+        agent_step=agent_step,
+        epoch=epoch,
+        optimizer=optimizer,
+        policy_path=new_record.uri,
+        timer=timer,
+        run_dir=run_dir,
+        kickstarter=kickstarter,
+    )
+
+    wandb_policy_name: str | None = None
+    # TODO: enforce that wandb_checkpoint_interval is a multiple of checkpoint_interval
+    if should_run(epoch, cfg.wandb_checkpoint_interval, force=force):
+        record_heartbeat()
+        wandb_policy_name = upload_policy_artifact(wandb_run, checkpoint_manager.policy_store, new_record)
+
+    # Clean up old policies every 10 times we write
+    if should_run(epoch, cfg.checkpoint_interval * 10, force=force):
+        cleanup_old_policies(checkpoint_manager.checkpoint_cfg.checkpoint_dir)
+
+    return new_record, wandb_policy_name
