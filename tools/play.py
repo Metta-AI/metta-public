@@ -5,8 +5,8 @@ import logging
 
 import mettascope.server as server
 from metta.agent.policy_store import PolicyStore
-from metta.common.util.config import Config
 from metta.common.util.constants import DEV_METTASCOPE_FRONTEND_URL
+from metta.common.util.tool_config import Tool
 from metta.common.wandb.wandb_context import WandbConfig, WandbConfigOff
 from metta.rl.system_config import SystemConfig
 from metta.sim.simulation import Simulation
@@ -16,7 +16,7 @@ from metta.util.metta_script import pydantic_metta_script
 logger = logging.getLogger("tools.play")
 
 
-class PlayToolConfig(Config):
+class PlayTool(Tool):
     system: SystemConfig = SystemConfig.Auto()
     wandb: WandbConfig = WandbConfigOff()
     sim: SimulationConfig
@@ -27,8 +27,17 @@ class PlayToolConfig(Config):
     stats_dir: str = "./train_dir/stats"
     open_browser_on_start: bool = True
 
+    def invoke(self) -> None:
+        ws_url = "%2Fws"
 
-def create_simulation(cfg: PlayToolConfig) -> Simulation:
+        if self.open_browser_on_start:
+            server.run(self, open_url=f"?wsUrl={ws_url}")
+        else:
+            logger.info(f"Enter MettaGrid @ {DEV_METTASCOPE_FRONTEND_URL}?wsUrl={ws_url}")
+            server.run(self)
+
+
+def create_simulation(cfg: PlayTool) -> Simulation:
     """Create a simulation for playing/replaying."""
     logger.info(f"Creating simulation: {cfg.sim.name}")
 
@@ -54,14 +63,8 @@ def create_simulation(cfg: PlayToolConfig) -> Simulation:
     return sim
 
 
-def main(cfg: PlayToolConfig) -> None:
-    ws_url = "%2Fws"
-
-    if cfg.open_browser_on_start:
-        server.run(cfg, open_url=f"?wsUrl={ws_url}")
-    else:
-        logger.info(f"Enter MettaGrid @ {DEV_METTASCOPE_FRONTEND_URL}?wsUrl={ws_url}")
-        server.run(cfg)
+def main() -> PlayTool:
+    return PlayTool(sim=SimulationConfig.Auto())
 
 
 pydantic_metta_script(main)
