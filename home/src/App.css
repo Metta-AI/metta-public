@@ -19,7 +19,7 @@ ul.links {
   padding: 0;
   margin: 0;
   display: grid;
-  gap: 12px;
+  gap: 16px;
 }
 
 a.card {
@@ -35,14 +35,57 @@ a.card {
 }
 
 a.card:hover {
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   transform: translateY(-1px);
+}
+
+.card-content {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.favicon-wrapper {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  margin-top: 2px;
+  position: relative;
+}
+
+.favicon {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+}
+
+.favicon-fallback {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #8b92a3;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.favicon-fallback::after {
+  content: attr(data-letter);
+}
+
+.card-text {
+  flex: 1;
+  min-width: 0;
 }
 
 a.card .title-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  padding-right: 28px;
 }
 
 a.card .short-url {
@@ -74,4 +117,76 @@ footer {
 
 .error {
   color: #dc2626;
+}
+
+.sub-links {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 6px -18px -16px -18px;
+  padding: 6px 18px 16px 18px;
+  border-top: 1px solid #f1f5f9;
+  flex-wrap: wrap;
+}
+
+.sub-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  background: #e2e8f0;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  text-decoration: none;
+  color: #475569;
+  font-size: 12px;
+  transition: all 0.15s ease;
+}
+
+.sub-link:hover {
+  background: #cbd5e1;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.sub-link-name {
+  font-weight: 500;
+}
+
+.sub-link-url {
+  color: #94a3b8;
+  font-family: monospace;
+  font-size: 11px;
+}
+
+.card-wrapper {
+  position: relative;
+}
+
+.star-button {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 1;
+  background: transparent;
+  border: none;
+  font-size: 20px;
+  cursor: pointer;
+  color: #cbd5e1;
+  padding: 4px;
+  line-height: 1;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.star-button:hover {
+  color: #94a3b8;
+  transform: scale(1.1);
+}
+
+.star-button.starred {
+  color: #facc15;
+}
+
+.star-button.starred:hover {
+  color: #fbbf24;
 }
