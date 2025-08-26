@@ -25,7 +25,6 @@ function getFaviconUrl(link: Link): string {
   // Otherwise try to load favicon from domain
   try {
     const urlObj = new URL(link.url)
-    console.log(`${urlObj.protocol}//${urlObj.hostname}/favicon.ico`)
     return `${urlObj.protocol}//${urlObj.hostname}/favicon.ico`
   } catch {
     return ''
