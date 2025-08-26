@@ -304,3 +304,153 @@ footer {
 .star-button.starred:hover {
   color: #fbbf24;
 }
+
+.setup-section {
+  margin-top: 48px;
+}
+
+.setup-card {
+  background: #f8fafc;
+  padding: 20px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+@media (min-width: 640px) {
+  .setup-card {
+    padding: 24px;
+    border-radius: 10px;
+  }
+}
+
+.setup-card h2 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0 0 20px;
+  color: #1a1a1a;
+}
+
+@media (min-width: 640px) {
+  .setup-card h2 {
+    font-size: 20px;
+    margin: 0 0 24px;
+  }
+}
+
+.setup-subsection {
+  margin-bottom: 24px;
+}
+
+.setup-subsection:last-child {
+  margin-bottom: 0;
+}
+
+.setup-subsection h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 12px;
+  color: #4a5568;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+@media (min-width: 640px) {
+  .setup-subsection h3 {
+    font-size: 15px;
+    margin: 0 0 14px;
+  }
+}
+
+.setup-subsection p {
+  color: #4a5568;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+@media (min-width: 640px) {
+  .setup-subsection p {
+    font-size: 14px;
+  }
+}
+
+.setup-subsection ol {
+  color: #4a5568;
+  font-size: 13px;
+  line-height: 1.8;
+  margin: 0;
+  padding-left: 20px;
+}
+
+@media (min-width: 640px) {
+  .setup-subsection ol {
+    font-size: 14px;
+    padding-left: 24px;
+  }
+}
+
+.setup-subsection ul {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.setup-subsection li {
+  margin: 4px 0;
+}
+
+.setup-subsection code {
+  background: #e2e8f0;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-family: 'SF Mono', Monaco, Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  color: #1a1a1a;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .setup-subsection code {
+    font-size: 13px;
+  }
+}
+
+code.copyable {
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+code.copyable:hover {
+  background: #cbd5e1;
+}
+
+code.copyable:active {
+  background: #94a3b8;
+}
+
+.copied-indicator {
+  display: inline-block;
+  margin-left: 8px;
+  color: #10b981;
+  font-size: 11px;
+  font-weight: 600;
+  animation: fadeIn 0.2s ease;
+}
+
+@media (min-width: 640px) {
+  .copied-indicator {
+    font-size: 12px;
+    margin-left: 10px;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateX(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}

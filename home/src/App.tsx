@@ -42,10 +42,18 @@ function App() {
     const stored = localStorage.getItem('favorites')
     return stored ? new Set(JSON.parse(stored)) : new Set()
   })
+  const [copiedText, setCopiedText] = useState<string | null>(null)
+  const [isChrome, setIsChrome] = useState(false)
 
   useEffect(() => {
     localStorage.setItem('favorites', JSON.stringify(Array.from(favorites)))
   }, [favorites])
+
+  useEffect(() => {
+    // Check if browser is Chrome
+    const userAgent = navigator.userAgent.toLowerCase()
+    setIsChrome(userAgent.includes('chrome') && !userAgent.includes('edg'))
+  }, [])
 
   const toggleFavorite = (linkName: string) => {
     setFavorites((prev) => {
@@ -58,6 +66,25 @@ function App() {
       return newFavorites
     })
   }
+
+  const copyToClipboard = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedText(label)
+      setTimeout(() => setCopiedText(null), 2000)
+    } catch (err) {
+      console.error('Failed to copy:', err)
+    }
+  }
+
+  const copyableText = (text: string, label: string) => (
+    <>
+      <code className="copyable" onClick={() => copyToClipboard(text, label)} title="Click to copy">
+        {text}
+      </code>
+      {copiedText === label && <span className="copied-indicator">Copied!</span>}
+    </>
+  )
 
   const sortedLinks = [...linksConfig.links].sort((a, b) => {
     const aFav = favorites.has(a.name)
@@ -128,6 +155,36 @@ function App() {
           </li>
         ))}
       </ul>
+
+      {isChrome && (
+        <div className="setup-section">
+          <div className="setup-card">
+            <h2>Chrome Search</h2>
+
+            <div className="setup-subsection">
+              <ol>
+                <li>Go to {copyableText('chrome://settings/searchEngines', 'settings')}</li>
+                <li>Click "Add" under "Site search"</li>
+                <li>
+                  Enter:
+                  <ul>
+                    <li>Search engine: {copyableText('Softmax', 'name')}</li>
+                    <li>Shortcut: {copyableText('s', 'shortcut')}</li>
+                    <li>URL: {copyableText('https://home.softmax-research.net/%s', 'url')}</li>
+                  </ul>
+                </li>
+              </ol>
+            </div>
+
+            <div className="setup-subsection">
+              <p>
+                Type <code>s</code> + [Space or Tab] in the address bar, then enter a shortcut like <code>g</code> for
+                GitHub
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
