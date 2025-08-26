@@ -70,7 +70,6 @@ function App() {
 
   return (
     <div className="container">
-      <h1>Softmax Home</h1>
       <ul className="links">
         {sortedLinks.map((link: Link, index: number) => (
           <li key={index}>
