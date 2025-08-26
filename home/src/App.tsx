@@ -185,6 +185,17 @@ function App() {
           </div>
         </div>
       )}
+      <div className="setup-section">
+        <div className="setup-card">
+          <h2>
+            <code>metta go</code>
+          </h2>
+
+          <div className="setup-subsection">
+            Run <code>metta go</code> from your command line to open a shortcut URL.
+          </div>
+        </div>
+      </div>
     </div>
   )
 }
