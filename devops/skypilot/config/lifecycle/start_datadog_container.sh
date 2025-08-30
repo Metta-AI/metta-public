@@ -33,6 +33,41 @@ if docker ps | grep -q dd-agent; then
     exit 0
 fi
 
+# Diagnostic: Check where SkyPilot logs actually exist
+echo "[DATADOG] Checking for SkyPilot log directories..."
+if [ -d "/root/sky_logs" ]; then
+    echo "[DATADOG] Found /root/sky_logs:"
+    ls -la /root/sky_logs/ 2>/dev/null | head -5
+fi
+if [ -d "/home/ubuntu/sky_logs" ]; then
+    echo "[DATADOG] Found /home/ubuntu/sky_logs:"
+    ls -la /home/ubuntu/sky_logs/ 2>/dev/null | head -5
+fi
+if [ -d "$HOME/sky_logs" ]; then
+    echo "[DATADOG] Found $HOME/sky_logs:"
+    ls -la $HOME/sky_logs/ 2>/dev/null | head -5
+fi
+
+# Create custom log configuration for SkyPilot logs
+cat > /tmp/datadog_logs.yaml <<'EOF'
+logs:
+  - type: file
+    path: /var/log/sky_logs/*/run.log
+    service: skypilot
+    source: skypilot
+    tags:
+      - env:production
+  - type: file
+    path: /var/log/sky_logs_ubuntu/*/run.log
+    service: skypilot
+    source: skypilot
+    tags:
+      - env:production
+EOF
+
+echo "[DATADOG] Created log configuration:"
+cat /tmp/datadog_logs.yaml
+
 # Start Datadog agent container
 # Using the recommended flags for Amazon Linux v2 / Ubuntu
 docker run -d \
@@ -42,12 +77,13 @@ docker run -d \
     -v /var/run/docker.sock:/var/run/docker.sock:ro \
     -v /proc/:/host/proc/:ro \
     -v /sys/fs/cgroup/:/host/sys/fs/cgroup:ro \
-    -v /home/ubuntu/sky_logs:/var/log/sky_logs:ro \
+    -v /root/sky_logs:/var/log/sky_logs:ro \
+    -v /home/ubuntu/sky_logs:/var/log/sky_logs_ubuntu:ro \
+    -v /tmp/datadog_logs.yaml:/etc/datadog-agent/conf.d/skypilot.d/conf.yaml:ro \
     -e DD_API_KEY="$DD_API_KEY" \
     -e DD_SITE="${DD_SITE:-datadoghq.com}" \
     -e DD_LOGS_ENABLED=true \
     -e DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true \
-    -e DD_LOGS_CONFIG_LOGS_COLLECTED='[{"type":"file","path":"/var/log/sky_logs/*/run.log","service":"skypilot-worker","source":"skypilot","tags":["metta_run_id:'${METTA_RUN_ID:-unknown}'"]}]' \
     -e DD_PROCESS_AGENT_ENABLED=true \
     -e DD_CONTAINER_EXCLUDE="name:dd-agent" \
     -e DD_TAGS="env:production service:skypilot-worker metta_run_id:${METTA_RUN_ID:-unknown} skypilot_task_id:${SKYPILOT_TASK_ID:-unknown}" \
@@ -60,6 +96,10 @@ sleep 5
 if docker ps | grep -q dd-agent; then
     echo "[DATADOG] ✅ Datadog container started successfully"
     echo "[DATADOG] Metrics will appear in Datadog within 1-2 minutes"
+    
+    # Show diagnostics about log collection
+    echo "[DATADOG] Checking log collection status..."
+    docker exec dd-agent agent status | grep -A 10 "Logs Agent" || true
 else
     echo "[DATADOG] ⚠️ Failed to start Datadog container"
     docker logs dd-agent 2>/dev/null | head -20

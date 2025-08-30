@@ -68,6 +68,9 @@ source "$METTA_ENV_FILE"
 # Note: We're inside a container, so we need to use docker commands that reach the host's Docker daemon
 bash ./devops/skypilot/config/lifecycle/start_datadog_container.sh || echo "[DATADOG] Container startup skipped or failed"
 
+# After a delay, try to configure log forwarding (job should have started writing logs by then)
+(sleep 30 && bash ./devops/skypilot/config/lifecycle/forward_logs_to_datadog.sh || echo "[DATADOG] Log forwarding setup skipped") &
+
 export EXIT_SUCCESS=0
 export EXIT_FAILURE=1
 export EXIT_NCCL_TEST_FAILURE=42
