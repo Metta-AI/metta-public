@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Optional, Tuple, Union
+from typing import Dict, Optional, Sequence, Tuple, Union
 
 import torch
+import typer
+from rich.console import Console
 
 from cogames.policy.policy import PolicySpec
 
@@ -54,7 +56,30 @@ def resolve_policy_data_path(policy_data_path: Optional[str]) -> Optional[str]:
     return str(last_touched_checkpoint_file)
 
 
-def parse_policy_spec(spec: str) -> PolicySpec:
+RawPolicyValues = Optional[Sequence[str]]
+ParsedPolicies = list[PolicySpec]
+
+
+def parse_multiple_policy_arguments(policies: RawPolicyValues, console: Console) -> list[PolicySpec]:
+    if not policies:
+        console.print("[red]Error: Provide at least one --policy CLASS[:DATA][:PROPORTION].[/red]")
+        raise typer.Exit(1)
+    return [parse_policy_argument(spec, console) for spec in policies]
+
+
+def parse_policy_argument(spec: Optional[str], console: Console) -> PolicySpec:
+    if spec is None:
+        console.print("[red]Error: Provide a --policy CLASS[:DATA][:PROPORTION].[/red]")
+        raise typer.Exit(1)
+    else:
+        try:
+            return _parse_policy_spec(spec)
+        except ValueError as e:
+            console.print(f"[red]Error parsing policy: {e}.[/red]")
+            raise typer.Exit(1) from e
+
+
+def _parse_policy_spec(spec: str) -> PolicySpec:
     """Parse a policy CLI option into its components."""
     raw = spec.strip()
     if not raw:
