@@ -1,9 +1,12 @@
 import subprocess
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Annotated, Callable, Dict, Iterable, Optional, Sequence, Set
 
 import typer
 from pydantic import BaseModel
+from rich.live import Live
+from rich.table import Table
 
 import gitta as git
 from metta.common.util.fs import get_repo_root
@@ -15,15 +18,15 @@ class FormatterConfig(BaseModel):
     format_cmds: tuple[tuple[str, ...], ...] = ()
     check_cmds: tuple[tuple[str, ...], ...] = ()
     extensions: tuple[str, ...] = ()
-    runner: Callable[[bool, set[str] | None], bool] | None = None
+    runner: Callable[[bool, set[str] | None], tuple[bool, Optional[str]]] | None = None
     accepts_file_args: bool = True
 
-    def run(self, fix: bool = False, files: set[str] | None = None) -> bool:
+    def run(self, fix: bool = False, files: set[str] | None = None) -> tuple[bool, Optional[str]]:
         if self.runner is not None:
             return self.runner(fix, files)
         commands = self.check_cmds if not fix else self.format_cmds
         if not commands:
-            return False
+            return False, f"{self.name}: no commands configured."
         file_args = sorted(files) if files else []
         if file_args and not self.accepts_file_args:
             file_args = []
@@ -31,10 +34,15 @@ class FormatterConfig(BaseModel):
             cmd = list(base_cmd)
             if file_args:
                 cmd.extend(file_args)
-            result = subprocess.run(cmd, cwd=get_repo_root(), check=False)
+            result = subprocess.run(
+                cmd,
+                cwd=get_repo_root(),
+                capture_output=True,
+                text=True,
+            )
             if result.returncode != 0:
-                return False
-        return True
+                return False, _format_failure_log(self.name, cmd, result)
+        return True, None
 
 
 def _normalize_extensions(extensions: Sequence[str]) -> tuple[str, ...]:
@@ -51,9 +59,7 @@ def _resolve_target_files(files: Optional[Sequence[str]], staged: bool) -> list[
     if files is not None:
         raw_files = list(files)
     elif staged:
-        raw_files = [
-            fname for status, fname in git.get_uncommitted_files_and_statuses() if status[0] in ("M", "A", "R")
-        ]
+        raw_files = [fname for status, fname in git.get_uncommitted_files_by_status() if status[0] in ("M", "A", "R")]
     else:
         result = subprocess.run(
             ["git", "ls-files"],
@@ -109,17 +115,14 @@ def _make_prettier_runner(
     formatter_name: str,
     extensions: Sequence[str],
     exclude_patterns: Sequence[str] = (),
-) -> Callable[[bool, set[str] | None], bool]:
-    def _runner(fix: bool, files: set[str] | None) -> bool:
+) -> Callable[[bool, set[str] | None], tuple[bool, Optional[str]]]:
+    def _runner(fix: bool, files: set[str] | None) -> tuple[bool, Optional[str]]:
         targets = _collect_prettier_targets(extensions, files, exclude_patterns)
 
         if not targets:
-            info(f"{formatter_name}: no matching files to process.")
-            return True
+            return True, None
 
         mode_arg = "--write" if fix else "--check"
-        action = "Formatting" if fix else "Checking"
-        info(f"{formatter_name}: {action.lower()} {len(targets)} files with Prettier...")
 
         def _chunked(items: Sequence[str], size: int) -> Iterable[Sequence[str]]:
             for start in range(0, len(items), size):
@@ -127,13 +130,45 @@ def _make_prettier_runner(
 
         for chunk in _chunked(targets, 100):  # Prettier's default batch size is 100
             cmd = ["pnpm", "exec", "prettier", mode_arg, *chunk]
-            result = subprocess.run(cmd, cwd=get_repo_root(), check=False)
+            result = subprocess.run(
+                cmd,
+                cwd=get_repo_root(),
+                capture_output=True,
+                text=True,
+            )
             if result.returncode != 0:
-                return False
+                return False, _format_failure_log(formatter_name, cmd, result)
 
-        return True
+        return True, None
 
     return _runner
+
+
+def _run_formatter_task(
+    formatter_name: str,
+    formatter: FormatterConfig,
+    *,
+    fix: bool,
+    files: set[str],
+) -> tuple[str, bool, Optional[str]]:
+    try:
+        ok, logs = formatter.run(fix=fix, files=files)
+        return formatter_name, ok, logs
+    except Exception as exc:  # pragma: no cover - defensive logging
+        return formatter_name, False, f"{formatter_name}: formatter raised an exception: {exc}"
+
+
+def _format_failure_log(
+    formatter_name: str,
+    cmd: Sequence[str],
+    result: subprocess.CompletedProcess[str],
+) -> str:
+    parts = [f"{formatter_name}: command `{' '.join(cmd)}` failed with exit code {result.returncode}."]
+    if result.stdout and result.stdout.strip():
+        parts.append(f"stdout:\n{result.stdout.strip()}")
+    if result.stderr and result.stderr.strip():
+        parts.append(f"stderr:\n{result.stderr.strip()}")
+    return "\n".join(parts)
 
 
 def get_formatters() -> dict[str, FormatterConfig]:
@@ -249,25 +284,61 @@ def cmd_lint(
                 files_by_formatter.setdefault(formatter_name, set()).add(f)
                 break
 
-    failed_formatters = []
+    run_plan = [
+        (name, formatters[name], file_set)
+        for name, file_set in files_by_formatter.items()
+        if file_set and name in formatters
+    ]
 
-    # Run formatters for each type
-    if not files_by_formatter:
+    if not run_plan:
         info("No matching files to lint.")
         return
 
-    formatter_order = files_by_formatter.keys()
-    for formatter_name in formatter_order:
-        formatter = formatters[formatter_name]
-        fs = files_by_formatter.get(formatter_name)
-        if fs is None or len(fs) == 0:
-            continue
-        info(f"{'Formatting' if fix else 'Checking'} {formatter.name} on {len(fs)} files...")
-        if not formatter.run(fix=fix, files=fs):
-            failed_formatters.append(formatter.name)
+    failed_formatters: list[str] = []
+    failure_logs: Dict[str, str] = {}
+    status: Dict[str, str] = {name: f"Pending ({len(files)} files)" for name, _, files in run_plan}
+
+    def render_status_table() -> Table:
+        table = Table(show_header=True, header_style="bold")
+        table.add_column("Formatter")
+        table.add_column("Status")
+        for name in sorted(status.keys()):
+            table.add_row(name, status[name])
+        return table
+
+    with Live(render_status_table(), refresh_per_second=5) as live:
+        with ThreadPoolExecutor(max_workers=len(run_plan)) as executor:
+            future_to_name: dict = {}
+            for formatter_name, formatter, file_set in run_plan:
+                status[formatter_name] = f"Running ({len(file_set)} files)..."
+                live.update(render_status_table())
+                future = executor.submit(
+                    _run_formatter_task,
+                    formatter_name,
+                    formatter,
+                    fix=fix,
+                    files=file_set,
+                )
+                future_to_name[future] = formatter_name
+
+            for future in as_completed(future_to_name):
+                formatter_name = future_to_name[future]
+                _, ok, logs = future.result()
+                if ok:
+                    status[formatter_name] = "✅ Done"
+                else:
+                    status[formatter_name] = "❌ Failed"
+                    failed_formatters.append(formatter_name)
+                    if logs:
+                        failure_logs[formatter_name] = logs
+                live.update(render_status_table())
+    typer.echo()
 
     # Print summary
     if failed_formatters:
+        for formatter_name in failed_formatters:
+            if formatter_name in failure_logs:
+                error(failure_logs[formatter_name])
         error(f"Linting/formatting failed for: {', '.join(failed_formatters)}")
         raise typer.Exit(1)
     else:
