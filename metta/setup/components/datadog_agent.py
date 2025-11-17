@@ -84,7 +84,7 @@ class DatadogAgentSetup(SetupModule):
             info("Datadog agent already installed.")
             # Just restart with new config/tags if needed
             try:
-                subprocess.run(["sudo", "systemctl", "restart", "datadog-agent"], check=True)
+                subprocess.run(["systemctl", "restart", "datadog-agent"], check=True)
                 success("Datadog agent restarted with updated configuration.")
             except subprocess.CalledProcessError:
                 warning("Failed to restart Datadog agent.")
