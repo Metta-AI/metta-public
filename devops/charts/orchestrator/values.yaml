@@ -17,6 +17,7 @@ env:
   POLL_INTERVAL: "5"
   WORKER_IDLE_TIMEOUT: "1200"
   DD_TRACE_ENABLED: "true"
+  DD_LOGS_INJECTION: "true"
 
 secrets:
   wandb: "wandb-api-secret"

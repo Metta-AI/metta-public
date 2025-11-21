@@ -58,6 +58,8 @@ spec:
               fieldPath: status.hostIP
         - name: DD_TRACE_ENABLED
           value: {{ .Values.env.DD_TRACE_ENABLED | quote }}
+        - name: DD_LOGS_INJECTION
+          value: {{ .Values.env.DD_LOGS_INJECTION | quote }}
         - name: DD_ENV
           value: {{ .Values.datadog.env | quote }}
         - name: DD_SERVICE

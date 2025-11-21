@@ -27,7 +27,7 @@ from metta.app_backend.clients.eval_task_client import EvalTaskClient
 from metta.app_backend.metta_repo import EvalTaskRow, FinishedTaskStatus
 from metta.app_backend.routes.eval_task_routes import TaskFinishRequest
 from metta.common.auth.auth_config_reader_writer import observatory_auth_config
-from metta.common.datadog.tracing import init_tracing, trace
+from metta.common.datadog.tracing import init_tracing, trace, init_logging
 from metta.common.tool.tool import ToolResult
 from metta.common.util.collections import remove_none_values
 from metta.common.util.constants import SOFTMAX_S3_BASE, SOFTMAX_S3_BUCKET
@@ -342,21 +342,10 @@ class EvalTaskWorker:
                 await asyncio.sleep(10)
 
 
-def init_logging():
-    # Configure root logger
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
-        handlers=[logging.StreamHandler(sys.stdout)],
-    )
-
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-
-
 async def main() -> None:
-    init_logging()
     init_suppress_warnings()
     init_tracing()
+    init_logging()
 
     backend_url = os.environ["BACKEND_URL"]
     assignee = os.environ["WORKER_ASSIGNEE"]
