@@ -56,7 +56,7 @@ class ObservatoryKeySetup(SetupModule):
             StatsClient.create(self.api_server_url)
         except NotAuthenticatedError:
             return None
-        return "@stem.ai"
+        return "@softmax.com"
 
     @property
     def can_remediate_connected_status_with_install(self) -> bool:

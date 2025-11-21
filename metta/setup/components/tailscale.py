@@ -79,7 +79,7 @@ class TailscaleSetup(SetupModule):
 
                     To connect:
                     1. Run: tailscale up
-                    2. Authenticate with Google using your @stem.ai account if prompted
+                    2. Authenticate with Google using your @softmax.com account if prompted
                     3. Grant system extension permissions if prompted
 
                     See: https://tailscale.com/kb/1340/macos-sysext
@@ -105,7 +105,7 @@ class TailscaleSetup(SetupModule):
                 Please do the following:
                 1. Open Tailscale from Applications folder
                 2. Grant system extension permissions if prompted
-                3. Authenticate with Google using your @stem.ai account if prompted
+                3. Authenticate with Google using your @softmax.com account if prompted
 
                 For more info: https://tailscale.com/kb/1340/macos-sysext
             """)
