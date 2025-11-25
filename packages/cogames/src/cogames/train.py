@@ -13,12 +13,12 @@ from rich.console import Console
 
 from cogames.cli.policy import POLICY_ARG_DELIMITER
 from cogames.policy.signal_handler import DeferSigintContextManager
+from metta.agent.checkpoint import policy_spec_from_uri
 from mettagrid import MettaGridConfig, PufferMettaGridEnv
 from mettagrid.config.mettagrid_config import EnvSupervisorConfig
 from mettagrid.envs.early_reset_handler import EarlyResetHandler
 from mettagrid.envs.stats_tracker import StatsTracker
 from mettagrid.mapgen.mapgen import MapGen
-from mettagrid.policy.artifact import policy_spec_from_uri
 from mettagrid.policy.loader import (
     find_policy_checkpoints,
     get_policy_class_shorthand,

@@ -8,10 +8,10 @@ from typing import Optional
 
 from pydantic import Field
 
+from metta.agent.checkpoint import policy_spec_from_uri
 from metta.agent.policy import PolicyArchitecture
 from metta.common.tool import Tool
 from metta.common.wandb.context import WandbConfig
-from metta.rl.policy_artifact import policy_spec_from_uri
 from metta.sim.runner import run_simulations
 from metta.sim.simulation_config import SimulationConfig
 from metta.tools.utils.auto_config import auto_replay_dir, auto_wandb_config

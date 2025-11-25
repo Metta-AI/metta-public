@@ -5,8 +5,8 @@ from typing import Sequence
 
 from pydantic import Field
 
+from metta.agent.checkpoint import policy_spec_from_any_uri
 from metta.app_backend.clients.stats_client import StatsClient
-from metta.common.s3_policy_spec_loader import policy_spec_from_s3_submission
 from metta.common.tool.tool import ToolResult, ToolWithResult
 from metta.sim.handle_results import render_eval_summary
 from metta.sim.runner import SimulationRunConfig
@@ -43,7 +43,7 @@ class MultiPolicyVersionEvalTool(ToolWithResult):
                 raise ValueError("All policy versions must have an s3 path")
             for p in paths:
                 assert p is not None
-                policy_spec = stack.enter_context(policy_spec_from_s3_submission(p))
+                policy_spec = stack.enter_context(policy_spec_from_any_uri(p))
                 policy_specs.append(policy_spec)
             rollout_results = simulate_and_record(
                 policy_specs=policy_specs,

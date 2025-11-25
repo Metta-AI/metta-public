@@ -10,7 +10,9 @@ from tensordict.nn import TensorDictSequential
 from torch.nn.parameter import UninitializedParameter
 from torchrl.data import Composite, UnboundedDiscrete
 
+from metta.agent.checkpoint.loading import resolve_checkpoint_path
 from metta.agent.policy import Policy
+from metta.rl.policy_artifact import load_policy_artifact
 from mettagrid.base_config import Config
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 
@@ -28,7 +30,16 @@ log_on_master = partial(log_on_master_with_level, logging.INFO)
 class PolicyAutoBuilder(Policy):
     """Generic policy builder for use with configs."""
 
-    def __init__(self, policy_env_info: PolicyEnvInterface, config: Config | None = None):
+    def __init__(
+        self,
+        policy_env_info: PolicyEnvInterface,
+        config: Config | None = None,
+        *,
+        checkpoint_path: str | None = None,
+        checkpoint_uri: str | None = None,
+        device: str | torch.device | None = None,
+        strict: bool = True,
+    ):
         super().__init__(policy_env_info)
         if config is None:
             raise ValueError(
@@ -36,6 +47,10 @@ class PolicyAutoBuilder(Policy):
                 "ensure your checkpoint includes policy_architecture or pass init_kwargs.policy_architecture"
             )
         self.config = config
+        self._load_strict = strict
+        self._checkpoint_path = resolve_checkpoint_path(checkpoint_path or checkpoint_uri) if (
+            checkpoint_path or checkpoint_uri
+        ) else None
 
         self.components = OrderedDict()
         for component_config in self.config.components:
@@ -51,6 +66,11 @@ class PolicyAutoBuilder(Policy):
             for param in self.parameters()
             if param.requires_grad and not isinstance(param, UninitializedParameter)
         )
+
+        if device is not None:
+            self.to(torch.device(device))
+
+        self._load_checkpoint_if_present()
 
     def forward(self, td: TensorDict, action: Optional[torch.Tensor] = None) -> TensorDict:
         td = self._sequential_network(td)
@@ -158,6 +178,27 @@ class PolicyAutoBuilder(Policy):
             )
 
         return self._total_params
+
+    def _load_checkpoint_if_present(self) -> None:
+        """Load weights from a resolved checkpoint if provided."""
+        if self._checkpoint_path is None:
+            return
+
+        artifact = load_policy_artifact(self._checkpoint_path)
+        state_dict = getattr(artifact, "state_dict", None)
+        if state_dict is None:
+            embedded_policy = getattr(artifact, "policy", None)
+            if embedded_policy is None:
+                msg = f"No state dict found in checkpoint: {self._checkpoint_path}"
+                raise ValueError(msg)
+            state_dict = embedded_policy.state_dict()
+
+        missing, unexpected = self.load_state_dict(state_dict, strict=self._load_strict)
+        if self._load_strict and (missing or unexpected):
+            msg = f"Strict loading failed for checkpoint {self._checkpoint_path}. Missing: {missing}, Unexpected: {unexpected}"
+            raise RuntimeError(msg)
+
+        log_on_master("Loaded checkpoint from %s", self._checkpoint_path)
 
     def get_agent_experience_spec(self) -> Composite:
         spec = Composite(

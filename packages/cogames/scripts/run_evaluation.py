@@ -41,8 +41,8 @@ from cogames.cogs_vs_clips.evals.diagnostic_evals import DIAGNOSTIC_EVALS
 from cogames.cogs_vs_clips.mission import Mission, MissionVariant, NumCogsVariant
 from cogames.cogs_vs_clips.missions import MISSIONS as ALL_MISSIONS
 from cogames.cogs_vs_clips.variants import VARIANTS
+from metta.agent.checkpoint import load_policy_from_uri
 from metta.agent.policy import PolicyArchitecture
-from mettagrid.policy.artifact import policy_spec_from_uri
 from mettagrid.policy.loader import initialize_or_load_policy, resolve_policy_data_path
 from mettagrid.policy.policy import PolicySpec
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
@@ -106,15 +106,25 @@ def load_policy(
 ):
     device = device or torch.device("cpu")
 
-    if checkpoint_path and is_s3_uri(checkpoint_path):
-        logger.info(f"Loading policy from S3 URI: {checkpoint_path}")
-        policy_spec = policy_spec_from_uri(checkpoint_path, device=device, class_path=policy_path)
-        return initialize_or_load_policy(policy_env_info, policy_spec)
+    if checkpoint_path:
+        logger.info(f"Loading policy from checkpoint URI: {checkpoint_path}")
+        return load_policy_from_uri(
+            policy_env_info,
+            checkpoint_path,
+            device=device,
+            class_path=policy_path,
+            policy_architecture=policy_architecture,
+        )
 
     if is_s3_uri(policy_path):
-        logger.info(f"Loading policy from S3 URI: {policy_path}")
-        policy_spec = policy_spec_from_uri(policy_path, device=device, class_path=policy_path)
-        return initialize_or_load_policy(policy_env_info, policy_spec)
+        logger.info(f"Loading policy from checkpoint URI: {policy_path}")
+        return load_policy_from_uri(
+            policy_env_info,
+            policy_path,
+            device=device,
+            class_path=policy_path,
+            policy_architecture=policy_architecture,
+        )
 
     data_path = resolve_policy_data_path(checkpoint_path) if checkpoint_path else None
     policy_spec = PolicySpec(class_path=policy_path, data_path=data_path)

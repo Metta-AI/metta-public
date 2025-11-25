@@ -6,13 +6,13 @@ from typing import Optional
 import torch
 from pydantic import Field
 
+from metta.agent.checkpoint import policy_spec_from_uri, save_policy_checkpoint
 from metta.agent.policy import Policy, PolicyArchitecture
 from metta.common.util.file import write_file
 from metta.rl.checkpoint_manager import CheckpointManager
-from metta.rl.policy_artifact import policy_spec_from_uri
 from metta.rl.training import DistributedHelper, TrainerComponent
 from mettagrid.base_config import Config
-from mettagrid.policy.loader import initialize_or_load_policy, save_policy
+from mettagrid.policy.loader import initialize_or_load_policy
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 
 logger = logging.getLogger(__name__)
@@ -176,7 +176,7 @@ class Checkpointer(TrainerComponent):
         checkpoint_dir.mkdir(parents=True, exist_ok=True)
         local_path = checkpoint_dir / filename
 
-        local_uri = save_policy(local_path, policy, arch_hint=self._policy_architecture)
+        local_uri = save_policy_checkpoint(local_path, policy, arch_hint=self._policy_architecture)
 
         uri = local_uri
         if getattr(self._checkpoint_manager, "_remote_prefix", None):

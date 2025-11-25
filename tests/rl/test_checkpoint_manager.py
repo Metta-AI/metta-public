@@ -7,15 +7,16 @@ import torch.nn as nn
 from pydantic import Field
 
 import mettagrid.builder.envs as eb
+from metta.agent.checkpoint import policy_spec_from_uri, save_policy_checkpoint
 from metta.agent.components.component_config import ComponentConfig
 from metta.agent.mocks import MockAgent
 from metta.agent.policy import PolicyArchitecture
 from metta.common.util.uri import ParsedURI
 from metta.rl.checkpoint_manager import CheckpointManager
-from metta.rl.policy_artifact import load_policy_artifact, policy_spec_from_uri, save_policy_artifact
+from metta.rl.policy_artifact import load_policy_artifact, save_policy_artifact
 from metta.rl.system_config import SystemConfig
 from mettagrid.base_config import Config
-from mettagrid.policy.loader import initialize_or_load_policy, save_policy
+from mettagrid.policy.loader import initialize_or_load_policy
 from mettagrid.policy.policy import PolicySpec
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 
@@ -131,7 +132,7 @@ class TestBasicSaveLoad:
         policy_spec = policy_spec_from_uri(f"file://{local_path}")
         policy = initialize_or_load_policy(env_info, policy_spec)
         remote_path = remote_dir / expected_filename
-        remote_uri = save_policy(remote_path, policy, arch_hint=mock_policy_architecture)
+        remote_uri = save_policy_checkpoint(remote_path, policy, arch_hint=mock_policy_architecture)
 
         assert remote_path.exists()
         # URI may percent-encode ':'; compare normalized parts
@@ -256,7 +257,7 @@ class TestBasicSaveLoad:
         policy = initialize_or_load_policy(env_info, spec)
 
         save_path = checkpoint_manager.checkpoint_dir / "resaved.mpt"
-        saved_uri = save_policy(save_path, policy, arch_hint=mock_policy_architecture)
+        saved_uri = save_policy_checkpoint(save_path, policy, arch_hint=mock_policy_architecture)
 
         assert save_path.exists()
         reload_spec = policy_spec_from_uri(saved_uri, device="cpu")
@@ -413,10 +414,9 @@ class TestBasicSaveLoad:
         monkeypatch.setattr("metta.common.util.file.write_file", fake_write_file)
         monkeypatch.setattr("metta.rl.policy_artifact.write_file", fake_write_file)
         monkeypatch.setattr("metta.rl.policy_artifact.guess_data_dir", fake_guess_data_dir)
-        monkeypatch.setattr("mettagrid.policy.loader.guess_data_dir", fake_guess_data_dir)
 
         dest = "s3://bucket/run/foo.mpt"
-        result = save_policy(dest, policy, arch_hint=mock_policy_architecture)
+        result = save_policy_checkpoint(dest, policy, arch_hint=mock_policy_architecture)
 
         assert result == dest
         assert uploads["path"] == dest

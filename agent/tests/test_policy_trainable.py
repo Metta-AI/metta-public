@@ -119,7 +119,7 @@ def test_policy_load_save_delegates_to_network():
     import tempfile
     from pathlib import Path
 
-    from mettagrid.policy.loader import save_policy
+    from metta.agent.checkpoint import save_policy_checkpoint
 
     actions = ActionsConfig()
     from mettagrid.config.mettagrid_config import MettaGridConfig
@@ -130,7 +130,7 @@ def test_policy_load_save_delegates_to_network():
     # Save
     with tempfile.TemporaryDirectory() as tmpdir:
         path = Path(tmpdir) / "policy.pt"
-        save_policy(path, policy)
+        save_policy_checkpoint(path, policy)
 
         # Load into new policy
         new_policy = SimplePolicy(actions, policy_env_info)

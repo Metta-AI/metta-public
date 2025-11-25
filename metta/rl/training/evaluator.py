@@ -9,12 +9,12 @@ from typing import Any, Optional
 import torch
 from pydantic import Field
 
+from metta.agent.checkpoint import policy_spec_from_uri
 from metta.app_backend.clients.stats_client import StatsClient
 from metta.cogworks.curriculum import Curriculum
 from metta.common.util.git_helpers import GitError, get_task_commit_hash
 from metta.common.util.git_repo import REPO_SLUG
 from metta.common.wandb.context import WandbRun
-from metta.rl.policy_artifact import policy_spec_from_uri
 from metta.rl.training import TrainerComponent
 from metta.rl.training.optimizer import is_schedulefree_optimizer
 from metta.sim.handle_results import render_eval_summary

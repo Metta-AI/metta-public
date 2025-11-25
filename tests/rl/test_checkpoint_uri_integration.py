@@ -8,6 +8,7 @@ import pytest
 import torch.nn as nn
 from pydantic import Field
 
+from metta.agent.checkpoint import save_policy_checkpoint
 from metta.agent.components.component_config import ComponentConfig
 from metta.agent.mocks import MockAgent
 from metta.agent.policy import PolicyArchitecture
@@ -15,7 +16,6 @@ from metta.rl.checkpoint_manager import CheckpointManager, key_and_version
 from metta.rl.policy_artifact import load_policy_artifact
 from metta.rl.system_config import SystemConfig
 from mettagrid.base_config import Config
-from mettagrid.policy.loader import save_policy
 
 
 def checkpoint_filename(run: str, epoch: int) -> str:
@@ -26,7 +26,7 @@ def create_checkpoint(tmp_path: Path, filename: str, policy: MockAgent, architec
     checkpoint_path = tmp_path / filename
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
     policy._policy_architecture = architecture
-    save_policy(checkpoint_path, policy, arch_hint=architecture)
+    save_policy_checkpoint(checkpoint_path, policy, arch_hint=architecture)
     return checkpoint_path
 
 
@@ -95,7 +95,7 @@ class TestCheckpointManagerOperations:
             ckpt_path = manager.checkpoint_dir / checkpoint_filename("demo", epoch)
             ckpt_path.parent.mkdir(parents=True, exist_ok=True)
             mock_policy._policy_architecture = mock_policy_architecture
-            save_policy(ckpt_path, mock_policy, arch_hint=mock_policy_architecture)
+            save_policy_checkpoint(ckpt_path, mock_policy, arch_hint=mock_policy_architecture)
 
         uri = manager.get_latest_checkpoint()
         assert uri is not None

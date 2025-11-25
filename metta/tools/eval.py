@@ -5,12 +5,12 @@ from typing import Sequence
 
 from pydantic import BaseModel, Field
 
+from metta.agent.checkpoint import policy_spec_from_uri
 from metta.agent.policy import PolicyArchitecture
 from metta.app_backend.clients.stats_client import StatsClient
 from metta.common.tool import Tool
 from metta.common.wandb.context import WandbConfig, WandbRunAppendContext
 from metta.rl.checkpoint_manager import CheckpointManager
-from metta.rl.policy_artifact import policy_spec_from_uri
 from metta.sim.handle_results import render_eval_summary
 from metta.sim.runner import SimulationRunConfig, SimulationRunResult
 from metta.sim.simulate_and_record import (

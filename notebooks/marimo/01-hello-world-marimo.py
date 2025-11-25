@@ -80,7 +80,8 @@ def _():
         print("⚠️ MettaScope replay viewer not available")
 
     from metta.rl.checkpoint_manager import CheckpointManager
-    from metta.rl.policy_artifact import load_policy_artifact, policy_spec_from_uri
+from metta.agent.checkpoint import policy_spec_from_uri
+from metta.rl.policy_artifact import load_policy_artifact
 
     from metta.common.wandb.context import WandbConfig
     import wandb

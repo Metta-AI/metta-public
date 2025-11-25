@@ -13,7 +13,6 @@ from typing import Optional
 
 import torch
 
-from mettagrid.policy.artifact import load_policy_artifact, save_policy_artifact, save_policy_to_uri
 from mettagrid.policy.policy import AgentPolicy, MultiAgentPolicy, PolicySpec
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 from mettagrid.policy.policy_registry import get_policy_registry
@@ -42,41 +41,32 @@ def load_policy(
     strict_override = init_kwargs.pop("strict", strict)
     state_dict: dict[str, torch.Tensor] | None = None
     architecture = arch_hint or init_kwargs.get("policy_architecture")
-    artifact = None
-    policy_from_artifact: MultiAgentPolicy | None = None
-    checkpoint_ref = None
+    checkpoint_path = init_kwargs.get("checkpoint_path")
 
     if policy_spec.data_path:
         data_path = Path(policy_spec.data_path).expanduser()
-        if data_path.exists():
-            checkpoint_ref = str(data_path)
-
-    if checkpoint_ref is None and init_kwargs.get("checkpoint_uri"):
-        checkpoint_ref = str(init_kwargs["checkpoint_uri"])
-
-    if checkpoint_ref:
-        artifact = load_policy_artifact(checkpoint_ref)
+        if not data_path.exists():
+            raise FileNotFoundError(f"Checkpoint path not found: {data_path}")
+        if data_path.is_dir():
+            resolved = resolve_policy_data_path(str(data_path))
+            data_path = Path(resolved) if resolved else data_path
+        if data_path.suffix == ".pt":
+            state_dict = torch.load(data_path, map_location="cpu")
+        elif data_path.suffix == ".mpt":
+            checkpoint_path = checkpoint_path or str(data_path)
 
     # Drop loader-only keys before constructing policies to avoid TypeError
     init_kwargs.pop("checkpoint_uri", None)
     init_kwargs.pop("policy_architecture", None)
     init_kwargs.pop("display_name", None)
 
-    if artifact is not None:
-        architecture = getattr(artifact, "policy_architecture", None) or architecture
-        state_dict = getattr(artifact, "state_dict", None)
-        policy_from_artifact = getattr(artifact, "policy", None)
-        if (
-            state_dict is not None
-            and architecture is None
-            and policy_from_artifact is None
-            and not policy_spec.class_path
-        ):
-            raise ValueError("Loading checkpoints requires policy_architecture when none is embedded")
+    if checkpoint_path:
+        init_kwargs.setdefault("checkpoint_path", checkpoint_path)
+        init_kwargs.setdefault("strict", strict_override)
+        if device_override is not None:
+            init_kwargs.setdefault("device", device_override)
 
-    if policy_from_artifact is not None:
-        policy = policy_from_artifact
-    elif architecture is not None and hasattr(architecture, "make_policy"):
+    if architecture is not None and hasattr(architecture, "make_policy"):
         policy = architecture.make_policy(policy_env_info)  # type: ignore[call-arg]
     else:
         policy_class = load_symbol(resolve_policy_class_path(policy_spec.class_path))
@@ -115,28 +105,20 @@ def save_policy(
     *,
     arch_hint: object | None = None,
 ) -> str:
-    """Persist a policy checkpoint to a local path or S3 via the shim."""
+    """Persist a policy checkpoint to a local path."""
     dest = str(destination)
     suffix = Path(dest).suffix.lower()
 
     inner_policy = getattr(policy, "module", policy)
     state_dict = inner_policy.state_dict()
-    architecture = arch_hint or getattr(inner_policy, "_policy_architecture", None)
-
-    if suffix == ".mpt" and dest.startswith("s3://"):
-        if architecture is None:
-            raise ValueError("policy_architecture is required when saving .mpt")
-        return save_policy_to_uri(dest, policy_architecture=architecture, state_dict=state_dict)
 
     path = Path(dest).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    if suffix == ".mpt":
-        if architecture is None:
-            raise ValueError("policy_architecture is required when saving .mpt")
-        save_policy_artifact(path, policy_architecture=architecture, state_dict=state_dict)
-    elif suffix == ".pt":
+    if suffix == ".pt":
         torch.save(state_dict, path)
+    elif suffix == ".mpt":
+        raise ValueError("Use metta.agent.checkpoint.save_policy_checkpoint to persist .mpt checkpoints")
     else:
         raise ValueError(f"Unsupported checkpoint extension: {suffix}")
 

@@ -3,9 +3,8 @@ from __future__ import annotations
 from contextlib import ExitStack
 from typing import Optional, Sequence
 
+from metta.agent.checkpoint.loading import policy_spec_from_any_uri, policy_spec_from_uri
 from metta.agent.policy import PolicyArchitecture
-from metta.common.s3_policy_spec_loader import policy_spec_from_s3_submission
-from metta.rl.policy_artifact import policy_spec_from_uri
 from metta.sim.runner import SimulationRunConfig
 from metta.tools.multi_policy_eval import MultiPolicyEvalTool
 from mettagrid.policy.policy import PolicySpec
@@ -75,7 +74,7 @@ def run_submission(s3_paths: Sequence[str] | str | None = None) -> MultiPolicyEv
     # Keep all submission contexts open so their extracted code stays on sys.path
     with ExitStack() as stack:
         for s3_path in s3_paths or []:
-            submission_spec = stack.enter_context(policy_spec_from_s3_submission(s3_path))
+            submission_spec = stack.enter_context(policy_spec_from_any_uri(s3_path))
             policy_specs.append(submission_spec)
 
         return run(policy_specs)

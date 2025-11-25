@@ -5,6 +5,7 @@ from pathlib import Path
 import torch
 from torch import nn
 
+from metta.agent.checkpoint import save_policy_checkpoint
 from metta.agent.policies.fast import FastConfig
 from metta.agent.policy import Policy
 from metta.cogworks.curriculum import env_curriculum
@@ -15,7 +16,6 @@ from metta.rl.training import CheckpointerConfig, EvaluatorConfig, TrainingEnvir
 from metta.tools.train import TrainTool
 from mettagrid.builder.envs import make_arena
 from mettagrid.config.mettagrid_config import MettaGridConfig
-from mettagrid.policy.loader import save_policy
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 
 
@@ -77,7 +77,7 @@ class FastCheckpointTrainTool(TrainTool):
 
         policy_path = checkpoint_manager.checkpoint_dir / f"{run_name}:v{epoch}.mpt"
         policy = DummyPolicy(epoch, policy_architecture=FastConfig())
-        save_policy(policy_path, policy, arch_hint=policy._policy_architecture)
+        save_policy_checkpoint(policy_path, policy, arch_hint=policy._policy_architecture)
 
         return 0
 
