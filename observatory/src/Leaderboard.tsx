@@ -11,6 +11,7 @@ import {
   LEADERBOARD_SIM_NAME_EPISODE_KEY,
 } from './constants'
 import type { EpisodeReplay, LeaderboardPolicyEntry } from './repo'
+import { formatPolicyVersion } from './utils/format'
 
 type SectionState = {
   entries: LeaderboardPolicyEntry[]
@@ -693,7 +694,7 @@ export const Leaderboard: FC = () => {
           {state.entries.map((entry) => {
             const { policy_version: policyVersion } = entry
             const policyId = policyVersion.id
-            const policyDisplay = `${policyVersion.name}.${policyVersion.version}`
+            const policyDisplay = formatPolicyVersion(policyVersion)
             const createdAt = policyVersion.policy_created_at || policyVersion.created_at
             const rowKey = `${config.sectionKey}-${policyId}`
             const isExpanded = expandedRows.has(rowKey)
@@ -710,7 +711,7 @@ export const Leaderboard: FC = () => {
                     <div className="policy-title-row">
                       <div className="policy-title">{policyDisplay}</div>
                       <Link
-                        to={`/leaderboard/policy/${policyId}`}
+                        to={`/policies/versions/${policyId}`}
                         className="policy-link-button"
                         onClick={(event) => event.stopPropagation()}
                       >

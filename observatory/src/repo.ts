@@ -267,6 +267,11 @@ export type AIQueryResponse = {
   query: string
 }
 
+export type PolicyVersionsResponse = {
+  entries: PublicPolicyVersionRow[]
+  total_count: number
+}
+
 export class Repo {
   constructor(private baseUrl: string = 'http://localhost:8000') {}
 
@@ -457,5 +462,20 @@ export class Repo {
 
   async queryEpisodes(request: EpisodeQueryRequest): Promise<EpisodeQueryResponse> {
     return this.apiCallWithBody<EpisodeQueryResponse>('/stats/episodes/query', request)
+  }
+
+  async getPolicies(params?: {
+    name?: string
+    version?: number
+    limit?: number
+    offset?: number
+  }): Promise<PolicyVersionsResponse> {
+    const searchParams = new URLSearchParams()
+    if (params?.name) searchParams.append('name', params.name)
+    if (params?.version !== undefined) searchParams.append('version', params.version.toString())
+    if (params?.limit !== undefined) searchParams.append('limit', params.limit.toString())
+    if (params?.offset !== undefined) searchParams.append('offset', params.offset.toString())
+    const query = searchParams.toString()
+    return this.apiCall<PolicyVersionsResponse>(`/stats/policies${query ? `?${query}` : ''}`)
   }
 }
