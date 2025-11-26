@@ -467,12 +467,14 @@ export class Repo {
   async getPolicies(params?: {
     name?: string
     version?: number
+    policy_id?: string
     limit?: number
     offset?: number
   }): Promise<PolicyVersionsResponse> {
     const searchParams = new URLSearchParams()
     if (params?.name) searchParams.append('name', params.name)
     if (params?.version !== undefined) searchParams.append('version', params.version.toString())
+    if (params?.policy_id) searchParams.append('policy_id', params.policy_id)
     if (params?.limit !== undefined) searchParams.append('limit', params.limit.toString())
     if (params?.offset !== undefined) searchParams.append('offset', params.offset.toString())
     const query = searchParams.toString()

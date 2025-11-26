@@ -2,10 +2,11 @@ import { FC, useContext, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import { AppContext } from './AppContext'
+import { CopyableUri } from './components/CopyableUri'
 import { ReplayViewer, normalizeReplayUrl } from './components/ReplayViewer'
 import { TaskBadge } from './components/TaskBadge'
 import { LEADERBOARD_SIM_NAME_EPISODE_KEY } from './constants'
-import type { EpisodeWithTags, EvalTask, LeaderboardPolicyEntry } from './repo'
+import type { EpisodeWithTags, EvalTask, LeaderboardPolicyEntry, PolicyVersionWithName } from './repo'
 import { formatDate, formatRelativeTime } from './utils/datetime'
 import { formatPolicyVersion } from './utils/format'
 
@@ -36,6 +37,9 @@ export const PolicyVersionPage: FC = () => {
 
   const [policyState, setPolicyState] = useState<LoadState<LeaderboardPolicyEntry | null>>(() =>
     createInitialState<LeaderboardPolicyEntry | null>(null)
+  )
+  const [policyVersionInfo, setPolicyVersionInfo] = useState<LoadState<PolicyVersionWithName | null>>(() =>
+    createInitialState<PolicyVersionWithName | null>(null)
   )
   const [taskState, setTaskState] = useState<LoadState<EvalTask[]>>(() => createInitialState<EvalTask[]>([]))
   const [episodesState, setEpisodesState] = useState<LoadState<EpisodeWithTags[]>>(() =>
@@ -132,9 +136,28 @@ export const PolicyVersionPage: FC = () => {
       }
     }
 
+    const loadPolicyVersionInfo = async () => {
+      setPolicyVersionInfo((prev) => ({ ...prev, loading: true, error: null }))
+      try {
+        const info = await repo.getPolicyVersion(policyVersionId)
+        if (isMounted) {
+          setPolicyVersionInfo({ data: info, loading: false, error: null })
+        }
+      } catch (error: any) {
+        if (isMounted) {
+          setPolicyVersionInfo({
+            data: null,
+            loading: false,
+            error: error.message ?? 'Failed to load policy version info',
+          })
+        }
+      }
+    }
+
     void loadPolicy()
     void loadTasks()
     void loadEpisodes()
+    void loadPolicyVersionInfo()
 
     return () => {
       isMounted = false
@@ -142,9 +165,12 @@ export const PolicyVersionPage: FC = () => {
   }, [policyVersionId, repo])
 
   const policyEntry = policyState.data
-  const policyVersion = policyEntry?.policy_version
-  const policyCreatedAt = policyVersion?.policy_created_at || policyVersion?.created_at || null
-  const policyDisplay = formatPolicyVersion(policyVersion, policyVersionId)
+  const leaderboardPolicyVersion = policyEntry?.policy_version
+  const pvInfo = policyVersionInfo.data
+  const policyCreatedAt = leaderboardPolicyVersion?.policy_created_at || pvInfo?.created_at || null
+  const policyDisplay = policyVersionInfo.loading
+    ? 'Loading...'
+    : formatPolicyVersion(pvInfo, policyVersionId)
 
   useEffect(() => {
     document.title = policyDisplay ? `${policyDisplay} | Observatory` : 'Policy Version | Observatory'
@@ -188,20 +214,22 @@ export const PolicyVersionPage: FC = () => {
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase text-gray-500 tracking-wide">Policy Version</p>
           <h1 className="text-2xl font-semibold text-gray-900">{policyDisplay}</h1>
-          <div className="flex flex-wrap gap-3 text-sm text-gray-600">
-            {policyCreatedAt && <span className="text-gray-500">Created: {formatDate(policyCreatedAt)}</span>}
-            {policyVersion && (
-              <span className="flex items-center gap-1 text-gray-500">
-                Policy Version ID:
-                <span className="font-mono text-xs text-gray-700">{policyVersion.id}</span>
-              </span>
-            )}
-          </div>
+          {!policyVersionInfo.loading && (
+            <div className="flex flex-wrap gap-3 text-sm text-gray-600">
+              {policyCreatedAt && <span className="text-gray-500">Created: {formatDate(policyCreatedAt)}</span>}
+              {pvInfo && (
+                <span className="flex items-center gap-1 text-gray-500">
+                  Policy Version ID:
+                  <span className="font-mono text-xs text-gray-700">{pvInfo.id}</span>
+                </span>
+              )}
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-3">
-          {policyVersion && (
+          {pvInfo && (
             <Link
-              to={`/policies/${policyVersion.policy_id}`}
+              to={`/policies/${pvInfo.policy_id}`}
               className="inline-flex items-center px-3 py-2 rounded border border-gray-300 text-gray-700 no-underline hover:bg-gray-50 text-sm"
             >
               ← Back to policy
@@ -209,6 +237,10 @@ export const PolicyVersionPage: FC = () => {
           )}
         </div>
       </div>
+
+      {pvInfo && (
+        <CopyableUri uri={`metta://policy/${pvInfo.name}:v${pvInfo.version}`} />
+      )}
 
       {policyState.error ? (
         <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded text-sm">

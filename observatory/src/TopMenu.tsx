@@ -28,11 +28,11 @@ export const TopMenu: FC = () => {
           <MenuLink to="/" isActive={isPoliciesActive}>
             Policies
           </MenuLink>
-          <MenuLink to="/eval-tasks" isActive={location.pathname.startsWith('/eval-task')}>
-            Evaluate Policies
-          </MenuLink>
           <MenuLink to="/leaderboard" isActive={location.pathname.startsWith('/leaderboard')}>
             Leaderboard
+          </MenuLink>
+          <MenuLink to="/eval-tasks" isActive={location.pathname.startsWith('/eval-task')}>
+            Remote Evals
           </MenuLink>
           <MenuLink to="/sql-query" isActive={location.pathname === '/sql-query'}>
             SQL Query

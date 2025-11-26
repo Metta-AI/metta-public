@@ -163,6 +163,7 @@ class StatsClient:
         name_exact: str | None = None,
         name_fuzzy: str | None = None,
         version: int | None = None,
+        policy_id: str | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> PolicyVersionsResponse:

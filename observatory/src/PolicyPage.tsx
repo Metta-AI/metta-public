@@ -2,6 +2,7 @@ import { FC, useContext, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import { AppContext } from './AppContext'
+import { CopyableUri } from './components/CopyableUri'
 import type { PublicPolicyVersionRow } from './repo'
 import { formatDate, formatRelativeTime } from './utils/datetime'
 
@@ -32,11 +33,9 @@ export const PolicyPage: FC = () => {
     const loadVersions = async () => {
       setVersionsState((prev) => ({ ...prev, loading: true, error: null }))
       try {
-        const response = await repo.getPolicies({ limit: 500 })
+        const response = await repo.getPolicies({ policy_id: policyId, limit: 500 })
         if (isMounted) {
-          const policyVersions = response.entries
-            .filter((pv) => pv.policy_id === policyId)
-            .sort((a, b) => b.version - a.version)
+          const policyVersions = response.entries.sort((a, b) => b.version - a.version)
           setVersionsState({ data: policyVersions, loading: false, error: null })
         }
       } catch (error: any) {
@@ -57,9 +56,14 @@ export const PolicyPage: FC = () => {
     }
   }, [policyId, repo])
 
-  const policyName = versionsState.data[0]?.name ?? 'Unknown Policy'
+  const policyName = versionsState.loading ? 'Loading...' : (versionsState.data[0]?.name ?? 'Unknown Policy')
   const policyCreatedAt = versionsState.data[0]?.policy_created_at ?? null
-  const userId = versionsState.data[0]?.user_id ?? '—'
+  const userId = versionsState.data[0]?.user_id
+
+  useEffect(() => {
+    const title = versionsState.loading ? 'Loading...' : (versionsState.data[0]?.name ?? 'Policy')
+    document.title = `${title} | Observatory`
+  }, [versionsState.loading, versionsState.data])
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
@@ -67,18 +71,20 @@ export const PolicyPage: FC = () => {
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase text-gray-500 tracking-wide">Policy</p>
           <h1 className="text-2xl font-semibold text-gray-900">{policyName}</h1>
-          <div className="flex flex-wrap gap-3 text-sm text-gray-600">
-            <span className="text-gray-500">User: {userId}</span>
-            {policyCreatedAt && (
-              <span className="text-gray-500" title={formatDate(policyCreatedAt)}>
-                Created: {formatRelativeTime(policyCreatedAt)}
+          {!versionsState.loading && (
+            <div className="flex flex-wrap gap-3 text-sm text-gray-600">
+              {userId && <span className="text-gray-500">User: {userId}</span>}
+              {policyCreatedAt && (
+                <span className="text-gray-500" title={formatDate(policyCreatedAt)}>
+                  Created: {formatRelativeTime(policyCreatedAt)}
+                </span>
+              )}
+              <span className="flex items-center gap-1 text-gray-500">
+                Policy ID:
+                <span className="font-mono text-xs text-gray-700">{policyId}</span>
               </span>
-            )}
-            <span className="flex items-center gap-1 text-gray-500">
-              Policy ID:
-              <span className="font-mono text-xs text-gray-700">{policyId}</span>
-            </span>
-          </div>
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-3">
           <Link
@@ -89,6 +95,10 @@ export const PolicyPage: FC = () => {
           </Link>
         </div>
       </div>
+
+      {!versionsState.loading && versionsState.data[0]?.name && (
+        <CopyableUri uri={`metta://policy/${versionsState.data[0].name}`} />
+      )}
 
       <div className="bg-white border border-gray-200 rounded-lg shadow-sm">
         <div className="px-5 py-4 border-b border-gray-200">

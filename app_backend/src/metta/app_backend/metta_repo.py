@@ -728,6 +728,7 @@ class MettaRepo:
         name_exact: str | None = None,
         name_fuzzy: str | None = None,
         version: int | None = None,
+        policy_id: str | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[PublicPolicyVersionRow], int]:
@@ -746,6 +747,10 @@ class MettaRepo:
             if version is not None:
                 where_conditions.append("pv.version = %s")
                 params.append(version)
+
+            if policy_id:
+                where_conditions.append("pv.policy_id = %s")
+                params.append(policy_id)
 
             where_clause = f"WHERE {' AND '.join(where_conditions)}" if where_conditions else ""
 

@@ -414,6 +414,7 @@ def create_stats_router(stats_repo: MettaRepo) -> APIRouter:
         name_exact: Optional[str] = None,
         name_fuzzy: Optional[str] = None,
         version: Optional[int] = None,
+        policy_id: Optional[str] = None,
         limit: int = 50,
         offset: int = 0,
     ) -> PolicyVersionsResponse:
@@ -422,6 +423,7 @@ def create_stats_router(stats_repo: MettaRepo) -> APIRouter:
                 name_exact=name_exact,
                 name_fuzzy=name_fuzzy,
                 version=version,
+                policy_id=policy_id,
                 limit=limit,
                 offset=offset,
             )
