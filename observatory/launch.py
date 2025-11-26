@@ -46,6 +46,12 @@ def _ensure_proxy_pod() -> None:
         capture_output=True,
     )
     if check.returncode != 0:
+        info(f"Proxy pod '{PROD_DB_PROXY_POD}' not found in namespace '{PROD_DB_NAMESPACE}'")
+        info("To create manually:")
+        info(
+            f"  kubectl run {PROD_DB_PROXY_POD} -n {PROD_DB_NAMESPACE} --image=alpine/socat "
+            f"--restart=Never -- TCP-LISTEN:5432,fork,reuseaddr TCP:{PROD_DB_RDS_HOST}:5432"
+        )
         info(f"Creating proxy pod {PROD_DB_PROXY_POD}...")
         subprocess.run(
             [
@@ -75,6 +81,8 @@ def _ensure_proxy_pod() -> None:
             ],
             check=True,
         )
+    else:
+        info(f"Using existing proxy pod '{PROD_DB_PROXY_POD}'")
 
 
 def _start_port_forward() -> subprocess.Popen:
