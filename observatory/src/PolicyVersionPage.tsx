@@ -145,6 +145,11 @@ export const PolicyVersionPage: FC = () => {
   const policyVersion = policyEntry?.policy_version
   const policyCreatedAt = policyVersion?.policy_created_at || policyVersion?.created_at || null
   const policyDisplay = formatPolicyVersion(policyVersion, policyVersionId)
+
+  useEffect(() => {
+    document.title = policyDisplay ? `${policyDisplay} | Observatory` : 'Policy Version | Observatory'
+  }, [policyDisplay])
+
   const getPolicyAvgReward = (episode: EpisodeWithTags): number | undefined => {
     if (policyVersionId && episode.avg_rewards[policyVersionId] !== undefined) {
       return episode.avg_rewards[policyVersionId]
