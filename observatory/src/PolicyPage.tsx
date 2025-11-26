@@ -33,10 +33,9 @@ export const PolicyPage: FC = () => {
     const loadVersions = async () => {
       setVersionsState((prev) => ({ ...prev, loading: true, error: null }))
       try {
-        const response = await repo.getPolicies({ policy_id: policyId, limit: 500 })
+        const response = await repo.getVersionsForPolicy(policyId, { limit: 500 })
         if (isMounted) {
-          const policyVersions = response.entries.sort((a, b) => b.version - a.version)
-          setVersionsState({ data: policyVersions, loading: false, error: null })
+          setVersionsState({ data: response.entries, loading: false, error: null })
         }
       } catch (error: any) {
         if (isMounted) {

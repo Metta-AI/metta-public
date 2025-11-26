@@ -465,19 +465,28 @@ export class Repo {
   }
 
   async getPolicies(params?: {
-    name?: string
-    version?: number
-    policy_id?: string
+    name_exact?: string
+    name_fuzzy?: string
     limit?: number
     offset?: number
   }): Promise<PolicyVersionsResponse> {
     const searchParams = new URLSearchParams()
-    if (params?.name) searchParams.append('name', params.name)
-    if (params?.version !== undefined) searchParams.append('version', params.version.toString())
-    if (params?.policy_id) searchParams.append('policy_id', params.policy_id)
+    if (params?.name_exact) searchParams.append('name_exact', params.name_exact)
+    if (params?.name_fuzzy) searchParams.append('name_fuzzy', params.name_fuzzy)
     if (params?.limit !== undefined) searchParams.append('limit', params.limit.toString())
     if (params?.offset !== undefined) searchParams.append('offset', params.offset.toString())
     const query = searchParams.toString()
     return this.apiCall<PolicyVersionsResponse>(`/stats/policies${query ? `?${query}` : ''}`)
+  }
+
+  async getVersionsForPolicy(
+    policyId: string,
+    params?: { limit?: number; offset?: number }
+  ): Promise<PolicyVersionsResponse> {
+    const searchParams = new URLSearchParams()
+    if (params?.limit !== undefined) searchParams.append('limit', params.limit.toString())
+    if (params?.offset !== undefined) searchParams.append('offset', params.offset.toString())
+    const query = searchParams.toString()
+    return this.apiCall<PolicyVersionsResponse>(`/stats/policies/${policyId}/versions${query ? `?${query}` : ''}`)
   }
 }

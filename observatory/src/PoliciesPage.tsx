@@ -83,7 +83,7 @@ export const PoliciesPage: FC = () => {
       try {
         const response = await repo.getPolicies({
           limit: 500,
-          name: debouncedFilter || undefined,
+          name_fuzzy: debouncedFilter || undefined,
         })
         if (isMounted) {
           const policies = groupPolicyVersions(response.entries)
