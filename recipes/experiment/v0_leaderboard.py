@@ -5,21 +5,15 @@ from cogames.cogs_vs_clips.missions import Machina1OpenWorldMission
 from metta.app_backend.leaderboard_constants import LEADERBOARD_SIM_NAME_EPISODE_KEY
 from metta.sim.runner import SimulationRunConfig
 from metta.sim.simulation_config import SimulationConfig
-from metta.tools.eval import EvaluatePolicyVersionTool
-from metta.tools.multi_versioned_policy_eval import MultiPolicyVersionEvalTool
+from metta.tools.multi_versioned_policy_eval import MultiPolicyVersionEvalTool, _normalize_to_uri
 from metta.tools.play import PlayTool
 from metta.tools.utils.auto_config import auto_stats_server_uri
 
 logger = logging.getLogger(__name__)
 
 
-# Whatever `thinky` resolves to in the policy shorthand registry.
-# Likely cogames.policy.nim_agents.agents.ThinkyAgentsMultiPolicy.
-THINKY_UUID = "674fc022-5f1f-41e5-ab9e-551fa329b723"
-
-# Whatever `ladybug` resolves to in the policy shorthand registry.
-# Likely cogames.policy.scripted_agent.unclipping_agent.UnclippingPolicy
-LADYBUG_UUID = "5a491d05-7fb7-41a0-a250-fe476999edcd"
+THINKY_URI = "metta://policy/674fc022-5f1f-41e5-ab9e-551fa329b723"
+LADYBUG_URI = "metta://policy/5a491d05-7fb7-41a0-a250-fe476999edcd"
 
 
 def simulations(num_episodes: int = 1, map_seed: int | None = None) -> Sequence[SimulationRunConfig]:
@@ -73,9 +67,9 @@ def simulations(num_episodes: int = 1, map_seed: int | None = None) -> Sequence[
     return [sp_config, thinky_config, ladybug_config]
 
 
-# ./tools/run.py recipes.experiment.v0_leaderboard.evaluate policy_version_id=f32ca3a3-b6f0-479f-8105-27ce02b873cb
-# Or using metta:// URI:
 # ./tools/run.py recipes.experiment.v0_leaderboard.evaluate policy_uri=metta://policy/f32ca3a3-b6f0-479f-8105-27ce02b873cb
+# ./tools/run.py recipes.experiment.v0_leaderboard.evaluate policy_uri=s3://bucket/path/to/checkpoint.mpt
+# ./tools/run.py recipes.experiment.v0_leaderboard.evaluate policy_version_id=f32ca3a3-b6f0-479f-8105-27ce02b873cb
 def evaluate(
     policy_version_id: str | None = None,
     policy_uri: str | None = None,
@@ -86,34 +80,34 @@ def evaluate(
     """
     Run the V0 Leaderboard Evaluation.
 
-    Compares the candidate policy (policy_version_id) against known baselines
-    (Thinky and Ladybug) in the Machina 1 Open World environment.
+    Compares the candidate policy against known baselines (Thinky and Ladybug)
+    in the Machina 1 Open World environment.
 
     Args:
         policy_version_id: Observatory policy version UUID (legacy parameter)
-        policy_uri: Policy URI (e.g., metta://policy/<uuid>, s3://..., file://...)
+        policy_uri: Policy URI (e.g., metta://policy/<uuid>, metta://policy/<name>, s3://..., file://...)
     """
-    # Support both legacy policy_version_id and new policy_uri parameter
-    if policy_uri and policy_uri.startswith("metta://policy/"):
-        policy_version_id = policy_uri.split("/")[-1]
-    elif not policy_version_id:
+    if policy_uri:
+        candidate_uri = policy_uri
+    elif policy_version_id:
+        candidate_uri = _normalize_to_uri(policy_version_id)
+    else:
         raise ValueError("Either policy_version_id or policy_uri is required")
 
     if (api_url := stats_server_uri or auto_stats_server_uri()) is None:
         raise ValueError("stats_server_uri is required")
 
-    policy_version_ids = [policy_version_id, THINKY_UUID, LADYBUG_UUID]
+    policy_uris = [candidate_uri, THINKY_URI, LADYBUG_URI]
 
     tool = MultiPolicyVersionEvalTool(
-        result_file_path=result_file_path or f"leaderboard_eval_{policy_version_id}.json",
+        result_file_path=result_file_path or f"leaderboard_eval_{candidate_uri.replace('/', '_')}.json",
         simulations=simulations(map_seed=seed),
-        policy_version_ids=policy_version_ids,
-        primary_policy_version_id=policy_version_id,
+        policy_uris=policy_uris,
+        primary_policy_uri=candidate_uri,
         verbose=True,
         stats_server_uri=api_url,
     )
 
-    # Set the seed
     tool.system.seed = seed
 
     return tool
@@ -125,18 +119,4 @@ def play(policy_version_id: str | None = None, s3_path: str | None = None) -> Pl
         sim=SimulationConfig(env=simulations()[0].env, suite="v0_leaderboard", name="play"),
         policy_version_id=policy_version_id,
         s3_path=s3_path,
-    )
-
-
-# This is similar to what evaluate_remote() ultimately calls within remote_eval_worker
-# ./tools/run.py recipes.experiment.v0_leaderboard.test_remote_eval
-#   policy_version_id=99810f21-d73d-4e72-8082-70516f2b6b2a
-def test_remote_eval(policy_version_id: str) -> EvaluatePolicyVersionTool:
-    sims = simulations()
-    for sim in sims:
-        sim.proportions = [1.0]
-    return EvaluatePolicyVersionTool(
-        simulations=sims,
-        policy_version_id=policy_version_id,
-        stats_server_uri=auto_stats_server_uri(),
     )

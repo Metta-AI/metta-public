@@ -1,7 +1,6 @@
 import contextlib
 import logging
-import uuid
-from typing import Sequence
+from typing import Sequence, Union
 
 from pydantic import BaseModel, Field
 
@@ -21,6 +20,8 @@ from mettagrid.policy.policy import PolicySpec
 from mettagrid.util.url_schemes import get_checkpoint_metadata, policy_spec_from_uri, resolve_uri
 
 logger = logging.getLogger(__name__)
+
+SimulationConfigType = Union[SimulationConfig, SimulationRunConfig]
 
 
 class MyPolicyMetadata(BaseModel):
@@ -44,23 +45,31 @@ def _spec_display_name(policy_spec: PolicySpec) -> str:
 
 
 class EvaluateTool(Tool):
-    # required params:
-    simulations: Sequence[SimulationConfig]  # list of simulations to run
-    policy_uris: str | Sequence[str] | None = None  # list of policy uris to evaluate
+    simulations: Sequence[SimulationConfigType]
+    policy_uris: str | Sequence[str] | None = None
 
     replay_dir: str = Field(default_factory=auto_replay_dir)
     enable_replays: bool = True
 
-    group: str | None = None  # Separate group parameter like in train.py
+    group: str | None = None
+    device: str = "cpu"
 
     stats_server_uri: str | None = auto_stats_server_uri()
     eval_task_id: str | None = None
     verbose: bool = False
-    push_metrics_to_wandb: bool = False
+    write_to_wandb: bool = False
+
+    def _to_run_configs(self) -> list[SimulationRunConfig]:
+        result = []
+        for sim in self.simulations:
+            if isinstance(sim, SimulationConfig):
+                result.append(sim.to_simulation_run_config())
+            else:
+                result.append(sim)
+        return result
 
     def _build_policy_spec(self, normalized_uri: str) -> PolicySpec:
-        spec = policy_spec_from_uri(normalized_uri, device="cpu")
-        return spec
+        return policy_spec_from_uri(normalized_uri, device=self.device)
 
     def _get_checkpoint_metadata(self, policy_uri: str, stats_client: StatsClient) -> MyPolicyMetadata | None:
         metadata = get_checkpoint_metadata(policy_uri)
@@ -103,7 +112,7 @@ class EvaluateTool(Tool):
                     primary_policy_version_id=policy_metadata.policy_version_id,
                 )
 
-                if self.push_metrics_to_wandb:
+                if self.write_to_wandb:
                     wandb_config = _get_wandb_config(normalized_uri, self.group)
                     wandb_context = WandbRunAppendContext(wandb_config)
 
@@ -117,7 +126,7 @@ class EvaluateTool(Tool):
 
             rollout_results = simulate_and_record(
                 policy_specs=[policy_spec],
-                simulations=[sim.to_simulation_run_config() for sim in self.simulations],
+                simulations=self._to_run_configs(),
                 replay_dir=self.replay_dir,
                 seed=self.system.seed,
                 observatory_writer=observatory_writer,
@@ -138,55 +147,7 @@ class EvaluateTool(Tool):
             self.handle_single_policy_uri(policy_uri)
 
 
-class EvaluatePolicyVersionTool(Tool):
-    simulations: Sequence[SimulationRunConfig]  # list of simulations to run
-    policy_version_id: str  # policy version id to evaluate
-    replay_dir: str = Field(default_factory=auto_replay_dir)
-    stats_server_uri: str | None = auto_stats_server_uri()
-
-    group: str | None = None  # Separate group parameter like in train.py
-    write_to_wandb: bool = True
-    device: str = "cpu"
-
-    def invoke(self, args: dict[str, str]) -> int | None:
-        if self.stats_server_uri is None:
-            raise ValueError("stats_server_uri is required")
-
-        stats_client = StatsClient.create(self.stats_server_uri)
-        policy_version = stats_client.get_policy_version(uuid.UUID(self.policy_version_id))
-        policy_spec = PolicySpec.model_validate(policy_version.policy_spec)
-        if policy_spec.init_kwargs.get("device") is not None:
-            policy_spec.init_kwargs["device"] = self.device
-
-        observatory_writer = ObservatoryWriter(
-            stats_client=stats_client,
-            policy_version_ids=[self.policy_version_id],
-            primary_policy_version_id=self.policy_version_id,
-        )
-
-        wandb_writer: WandbWriter | None = None
-        wandb_context = contextlib.nullcontext(None)
-        epoch = policy_version.attributes.get("epoch")
-        agent_step = policy_version.attributes.get("agent_step")
-        if self.write_to_wandb:
-            if epoch and agent_step:
-                wandb_config = _get_wandb_config(policy_version.name, self.group)
-                wandb_context = WandbRunAppendContext(wandb_config)
-
-        with wandb_context as wandb_run:
-            if wandb_run and epoch and agent_step:
-                wandb_writer = WandbWriter(
-                    wandb_run=wandb_run,
-                    epoch=epoch,
-                    agent_step=agent_step,
-                )
-
-            rollout_results = simulate_and_record(
-                policy_specs=[policy_spec],
-                simulations=self.simulations,
-                replay_dir=self.replay_dir,
-                seed=self.system.seed,
-                observatory_writer=observatory_writer,
-                wandb_writer=wandb_writer,
-            )
-        render_eval_summary(rollout_results, policy_names=[_spec_display_name(policy_spec)])
+def normalize_policy_to_uri(policy_id_or_uri: str) -> str:
+    if "://" in policy_id_or_uri:
+        return policy_id_or_uri
+    return f"metta://policy/{policy_id_or_uri}"
