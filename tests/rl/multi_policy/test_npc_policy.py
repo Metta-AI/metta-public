@@ -3,7 +3,6 @@ import torch
 from tensordict import TensorDict
 
 from metta.agent.policies.npc import SimpleNPCPolicy
-from metta.rl.slot import SlotControllerPolicy
 
 
 class _StubActions:
@@ -54,6 +53,8 @@ def test_npc_policy_respects_provided_actions() -> None:
 
 
 def test_npc_policy_runs_via_slot_controller() -> None:
+    from metta.rl.slot_controller import SlotControllerPolicy
+
     env = _StubEnv(["noop", "move"], num_agents=2)
     policy = SimpleNPCPolicy(env)
     policy.initialize_to_environment(env, torch.device("cpu"))
@@ -64,8 +65,9 @@ def test_npc_policy_runs_via_slot_controller() -> None:
         slots=[],
         slot_policies={0: policy},
         policy_env_info=env,
+        device="cpu",
         agent_slot_map=agent_slot_map,
-    ).to("cpu")
+    )
 
     td = TensorDict({"env_obs": torch.zeros(4, 1)}, batch_size=[4])
     out = controller.forward(td)
