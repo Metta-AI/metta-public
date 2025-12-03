@@ -1,10 +1,9 @@
 import copy
 from collections import OrderedDict, defaultdict
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Mapping
 
 import torch
-import torch.nn.functional as F
 from pydantic import Field
 from tensordict import NonTensorData, TensorDict
 from torch import Tensor
@@ -14,97 +13,8 @@ from metta.agent.policy import Policy
 from metta.rl.training import ComponentContext, Experience, TrainingEnvironment
 from mettagrid.base_config import Config
 
-# Keep: heavy module + manages circular dependency (loss <-> trainer)
 if TYPE_CHECKING:
     from metta.rl.trainer_config import TrainerConfig
-
-
-def analyze_loss_alignment(
-    shared_data: TensorDict,
-    name1: str,
-    name2: str,
-    params: list[Tensor],
-    tracker: dict[str, list[float]],
-) -> None:
-    """
-    Computes alignment metrics between two losses stored in shared_data.
-
-    Args:
-        shared_data: TensorDict containing the unreduced loss vectors.
-                     Expects keys '{name1}_loss_vec' and '{name2}_loss_vec'
-                     to contain *attached* tensors (part of the graph).
-        name1: Name of the first loss (e.g. "ks_val").
-        name2: Name of the second loss (e.g. "ppo_val").
-        params: List of policy parameters to compute gradients for.
-        tracker: Dictionary list to append metrics to.
-    """
-    key1 = f"{name1}_loss_vec"
-    key2 = f"{name2}_loss_vec"
-
-    if key1 not in shared_data or key2 not in shared_data:
-        return
-
-    # 1. Retrieve attached loss vectors
-    loss_vec1 = shared_data[key1]
-    loss_vec2 = shared_data[key2]
-
-    # Flatten for comparison
-    vec1_flat = loss_vec1.flatten()
-    vec2_flat = loss_vec2.flatten()
-
-    if vec1_flat.shape != vec2_flat.shape:
-        return
-
-    # 2. Vector-level metrics (detached)
-    with torch.no_grad():
-        # Cosine similarity of loss vectors (batch alignment)
-        loss_cos = F.cosine_similarity(vec1_flat, vec2_flat, dim=0)
-        tracker[f"{name1}_{name2}_loss_cos"].append(float(loss_cos.item()))
-
-        # Variance of loss difference
-        loss_diff_var = (vec1_flat - vec2_flat).var()
-        tracker[f"{name1}_{name2}_loss_diff_var"].append(float(loss_diff_var.item()))
-
-    # 3. Gradient-level metrics
-    params_with_grad = [p for p in params if p.requires_grad]
-    if not params_with_grad:
-        return
-
-    # Compute gradients of the scalar means
-    loss_scalar1 = loss_vec1.mean()
-    loss_scalar2 = loss_vec2.mean()
-
-    # We must retain_graph because the graph is needed for the actual optimization step later
-    # allow_unused=True is needed because some policy parameters (e.g. actor head)
-    # might not be part of the value loss graph.
-    grads1 = torch.autograd.grad(
-        loss_scalar1, params_with_grad, retain_graph=True, create_graph=False, allow_unused=True
-    )
-
-    grads2 = torch.autograd.grad(
-        loss_scalar2, params_with_grad, retain_graph=True, create_graph=False, allow_unused=True
-    )
-
-    # Flatten and concatenate, treating None as zeros
-    def flatten_grads(grads, params):
-        flat_list = []
-        for g, p in zip(grads, params, strict=True):
-            if g is None:
-                flat_list.append(torch.zeros_like(p).flatten())
-            else:
-                flat_list.append(g.flatten())
-        return torch.cat(flat_list)
-
-    grad1_flat = flatten_grads(grads1, params_with_grad).detach()
-    grad2_flat = flatten_grads(grads2, params_with_grad).detach()
-
-    # Cosine similarity of gradients
-    grad_cos = F.cosine_similarity(grad1_flat, grad2_flat, dim=0)
-    tracker[f"{name1}_{name2}_grad_cos"].append(float(grad_cos.item()))
-
-    # Variance of gradient differences
-    grad_diff_var = (grad1_flat - grad2_flat).var()
-    tracker[f"{name1}_{name2}_grad_diff_var"].append(float(grad_diff_var.item()))
 
 
 class LossConfig(Config):
@@ -119,13 +29,6 @@ class LossConfig(Config):
         instance_name: str,
     ) -> "Loss":
         raise NotImplementedError("Subclasses must implement create method")
-
-
-@dataclass(frozen=True)
-class MaskMeta:
-    agent_mask: Optional[torch.Tensor]
-    mask_flat: Optional[torch.Tensor]
-    mask_shape: tuple[int, ...]
 
 
 @dataclass(slots=True)
@@ -169,12 +72,9 @@ class Loss:
         """Optional extension of the experience replay buffer spec required by this loss."""
         return Composite()
 
-    def policy_output_keys(self, policy_td: Optional[TensorDict] = None) -> set[str]:
-        raise NotImplementedError("Losses must implement policy_output_keys")
-
     # --------- Control flow hooks; override in subclasses when custom behaviour is needed ---------
 
-    def on_epoch_start(self, context: ComponentContext | None = None) -> None:
+    def on_new_training_run(self, context: ComponentContext | None = None) -> None:
         """Called at the very beginning of a training epoch."""
         self._require_context(context)
 
@@ -188,6 +88,8 @@ class Loss:
         ctx = self._ensure_context(context)
         if not self._loss_gate_allows("rollout", ctx):
             return
+        if ctx.training_env_id is None:
+            raise RuntimeError("ComponentContext.training_env_id must be set before calling Loss.rollout")
         self.run_rollout(td, ctx)
 
     def run_rollout(self, td: TensorDict, context: ComponentContext) -> None:
@@ -204,7 +106,8 @@ class Loss:
         ctx = self._ensure_context(context)
         if not self._loss_gate_allows("train", ctx):
             return self._zero(), shared_loss_data, False
-        return self.run_train(shared_loss_data, ctx, mb_idx)
+        filtered = self._filter_minibatch(shared_loss_data)
+        return self.run_train(filtered, ctx, mb_idx)
 
     def run_train(
         self,
@@ -259,12 +162,6 @@ class Loss:
             raise RuntimeError("Loss has not been attached to a ComponentContext")
         return self._context
 
-    def _training_env_id(self, context: ComponentContext, *, error: Optional[str] = None) -> slice:
-        env_slice = context.training_env_id
-        if env_slice is None:
-            raise RuntimeError(error or "ComponentContext.training_env_id is missing in rollout.")
-        return env_slice
-
     def _zero(self) -> Tensor:
         assert self._zero_tensor is not None
         return self._zero_tensor
@@ -272,137 +169,145 @@ class Loss:
     def attach_replay_buffer(self, experience: Experience) -> None:
         """Attach the replay buffer to the loss."""
         self.replay = experience
-        # Align with replay layout so slot metadata survives policy TD prep
-        spec = getattr(experience, "experience_spec", None)
-        if spec is None:
-            spec = getattr(experience.buffer, "spec", None)
-        if spec is not None:
-            self.policy_experience_spec = spec
 
+    # ------------------------------------------------------------------
+    # Shared filtering helpers (slot aware)
+    # ------------------------------------------------------------------
     def _filter_minibatch(self, shared_loss_data: TensorDict) -> TensorDict:
-        """Filter minibatch rows by slot profile/trainable flags.
+        """Filter minibatch rows by loss_profile_id and trainable flag if present.
 
-        Returns a clone of ``shared_loss_data`` with mask metadata attached at
-        ``_applied_mask`` so downstream consumers can apply the same masking to
-        auxiliary tensors (e.g., advantages, priorities).
+        Slot metadata (loss profile / trainable flags) can be recorded per timestep
+        when ``bptt_horizon > 1``. We collapse those masks to the segment dimension
+        so that row-aligned metadata (indices, priorities, advantages, etc.) keeps
+        its 2-D layout instead of being flattened by a 2-D boolean mask.
         """
+
+        if "sampled_mb" not in shared_loss_data.keys():
+            return shared_loss_data
 
         mb = shared_loss_data["sampled_mb"]
 
-        mask = None
-        if (profiles := getattr(self, "loss_profiles", None)) is not None:
-            mask = torch.isin(mb["loss_profile_id"], torch.as_tensor(list(profiles), device=mb.device))
-        if getattr(self, "trainable_only", False):
-            mask = mb["is_trainable_agent"] if mask is None else mask & mb["is_trainable_agent"]
-        if mask is None:
+        slot_mask = self._build_slot_mask(mb)
+        if slot_mask is None:
             return shared_loss_data
 
-        mask_shape = mask.shape
-
-        # If the agent mask is constant across env/time, keep the batch structure and
-        # slice only the agent axis; otherwise fall back to flattened selection.
-        mask_2d = mask.reshape(-1, mask_shape[-1])
-        agent_mask = None
-        if mask_2d.shape[0] > 0:
-            first_row = mask_2d[0]
-            if torch.equal(mask_2d, first_row.expand_as(mask_2d)):
-                agent_mask = first_row
+        slot_mask = slot_mask.to(dtype=torch.bool, device=mb.device)
+        row_mask = self._collapse_mask_to_segments(slot_mask, mb.batch_size)
+        row_indices = row_mask.nonzero(as_tuple=False).squeeze(-1)
+        new_batch = torch.Size([row_indices.numel(), *mb.batch_size[1:]])
 
         filtered = shared_loss_data.clone()
+        filtered_mb = mb[row_indices]
+        filtered["sampled_mb"] = filtered_mb.reshape(new_batch)
 
-        if agent_mask is not None:
-            # Preserve leading batch dims, drop non-trainable agents.
-            agent_idx = agent_mask.nonzero(as_tuple=False).squeeze(-1)
-
-            def _mask_agent_tensor(t: torch.Tensor) -> torch.Tensor:
-                # reshape to [-1, agents, ...], index-select agent axis, then reshape back
-                lead = len(mask_shape)
-                rest_shape = t.shape[lead:]
-                t_view = t.reshape(-1, mask_shape[-1], *rest_shape)
-                t_sel = t_view.index_select(1, agent_idx)
-                new_shape = (*mask_shape[:-1], agent_idx.numel(), *rest_shape)
-                return t_sel.reshape(new_shape)
-
-            new_batch = (*mask_shape[:-1], int(agent_idx.numel()))
-            filtered["sampled_mb"] = TensorDict(
-                {k: _mask_agent_tensor(v) for k, v in mb.items()},
-                batch_size=new_batch,
-                device=mb.device,
-            )
-            mask_meta = MaskMeta(agent_mask=agent_mask, mask_flat=None, mask_shape=mask_shape)
-            for key, value in list(filtered.items()):
-                if key == "sampled_mb":
-                    continue
-                filtered[key] = self._apply_row_mask(value, mask_meta)
-
-            filtered["_applied_mask"] = NonTensorData(mask_meta)
-        else:
-            # Mixed mask across batch: flatten and mask.
-            mask_flat = mask.flatten()
-            mb_flat = mb.flatten()
-
-            filtered["sampled_mb"] = mb_flat[mask_flat]
-
-            mask_meta = MaskMeta(agent_mask=None, mask_flat=mask_flat, mask_shape=mask_shape)
-            for key, value in list(filtered.items()):
-                if key == "sampled_mb":
-                    continue
-                filtered[key] = self._apply_row_mask(value, mask_meta)
-
-            filtered["_applied_mask"] = NonTensorData(mask_meta)
+        for key, value in list(filtered.items()):
+            if key == "sampled_mb":
+                continue
+            masked_value = self._mask_row_aligned_value(value, row_indices, mb.batch_size, new_batch)
+            if masked_value is not None:
+                filtered[key] = masked_value
 
         return filtered
 
-    def _apply_row_mask(self, value: Any, mask_meta: MaskMeta) -> Any:
-        """Apply either a flattened mask or per-agent mask to a value."""
+    def _build_slot_mask(self, minibatch: TensorDict) -> torch.Tensor | None:
+        """Construct a combined mask from loss_profile_id/trainable flags."""
 
-        agent_mask = mask_meta.agent_mask
-        mask_flat = mask_meta.mask_flat
-        mask_shape = mask_meta.mask_shape
+        mask = None
 
-        def apply_flat(t: torch.Tensor) -> torch.Tensor:
-            """Mask tensors when mask varies within the batch/agent grid."""
+        target_profiles = getattr(self, "loss_profiles", None)
+        if target_profiles is not None and "loss_profile_id" in minibatch.keys():
+            profile_ids = minibatch.get("loss_profile_id")
+            if isinstance(profile_ids, torch.Tensor):
+                allowed = torch.zeros_like(profile_ids, dtype=torch.bool)
+                for pid in target_profiles:
+                    allowed = allowed | (profile_ids == pid)
+                mask = allowed if mask is None else mask & allowed
 
-            assert mask_flat is not None
-            target = mask_flat.numel()
-            lead = len(mask_shape)
+        if getattr(self, "trainable_only", False) and "is_trainable_agent" in minibatch.keys():
+            trainable_mask = minibatch.get("is_trainable_agent")
+            if isinstance(trainable_mask, torch.Tensor):
+                mask = trainable_mask if mask is None else mask & trainable_mask
 
-            if tuple(t.shape[:lead]) == mask_shape:
-                return t.reshape(target, *t.shape[lead:])[mask_flat]
+        return mask
 
-            if t.shape and t.shape[0] == target:
-                return t[mask_flat]
+    def _collapse_mask_to_segments(self, mask: torch.Tensor, batch_size: torch.Size) -> torch.Tensor:
+        """Reduce an arbitrary slot mask to a 1-D segment mask.
 
-            if lead > 1 and t.shape and t.shape[0] == mask_shape[0]:
-                repeat = int(target // t.shape[0])
-                expanded = t.repeat_interleave(repeat, dim=0)
-                return expanded[mask_flat]
+        The minibatch layout is always ``[segments, bptt_horizon]``; row-aligned
+        metadata only depends on the segment dimension. A 2-D mask produced from
+        per-timestep metadata is broadcast to the minibatch shape and collapsed
+        with ``any`` so that we retain the per-segment horizon structure.
+        """
 
-            return t
+        if len(batch_size) == 0:
+            raise ValueError("Cannot filter minibatch without batch dimensions")
 
-        def apply_agent(t: torch.Tensor) -> torch.Tensor:
-            assert agent_mask is not None
-            agent_idx = agent_mask.nonzero(as_tuple=False).squeeze(-1)
-            lead = len(mask_shape)
-            if t.dim() < lead:
-                return t  # nothing to mask
-            if tuple(t.shape[: lead - 1]) == tuple(mask_shape[:-1]) and t.shape[lead - 1] == mask_shape[-1]:
-                return t.index_select(lead - 1, agent_idx)
-            return t
+        batch_ndim = len(batch_size)
+        working_mask = mask
 
-        masker = apply_agent if agent_mask is not None else apply_flat
+        if working_mask.dim() > batch_ndim:
+            raise ValueError(
+                "Slot filter mask with shape "
+                f"{tuple(mask.shape)} has more dimensions than minibatch {tuple(batch_size)}"
+            )
+
+        if working_mask.dim() < batch_ndim:
+            working_mask = working_mask.view(*working_mask.shape, *([1] * (batch_ndim - working_mask.dim())))
+
+        try:
+            working_mask = working_mask.expand(*batch_size)
+        except RuntimeError as exc:
+            raise ValueError(
+                f"Slot filter mask with shape {tuple(mask.shape)} is not broadcastable to minibatch {tuple(batch_size)}"
+            ) from exc
+
+        return working_mask.reshape(batch_size[0], -1).any(dim=1)
+
+    def _mask_row_aligned_value(
+        self, value: Any, row_indices: torch.Tensor, original_batch: torch.Size, new_batch: torch.Size
+    ) -> Any | None:
+        """Apply the segment mask to row-aligned metadata if shapes match."""
+
+        segment_count = original_batch[0]
+        selected = row_indices
 
         if isinstance(value, NonTensorData):
             data = value.data
-            return NonTensorData(masker(data)) if hasattr(data, "shape") else value
-        if isinstance(value, torch.Tensor):
-            return masker(value)
-        if hasattr(value, "batch_size"):
+            if hasattr(data, "shape") and getattr(data, "shape", None):
+                if data.shape[0] == segment_count:
+                    return NonTensorData(data[selected.cpu()])
+                return None
             try:
-                return masker(value)
-            except Exception:
-                return value
-        return value
+                if len(data) == segment_count:
+                    filtered_data = [data[int(i)] for i in selected.cpu()]
+                    return NonTensorData(filtered_data)
+            except TypeError:
+                return None
+            return None
+
+        if isinstance(value, torch.Tensor):
+            if value.shape[:1] == (segment_count,):
+                out = value[selected]
+                if value.dim() > 1:
+                    try:
+                        out = out.reshape(*new_batch[: out.dim()])
+                    except Exception:
+                        pass
+                return out
+            return None
+
+        if hasattr(value, "batch_size"):
+            bs = value.batch_size
+            if len(bs) >= 1 and bs[0] == segment_count:
+                out = value[selected]
+                if len(bs) > 1:
+                    try:
+                        out = out.reshape(torch.Size([new_batch[0], *bs[1:]]))
+                    except Exception:
+                        pass
+                return out
+
+        return None
 
     # End utility helpers
 
