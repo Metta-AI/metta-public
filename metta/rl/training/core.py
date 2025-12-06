@@ -219,6 +219,7 @@ class CoreTrainingLoop:
         advantage_method = "delta_lambda" if use_delta_lambda else "vtrace"
 
         epochs_trained = 0
+        profiler_step = context.profiler_step
 
         for _ in range(update_epochs):
             if "values" in self.experience.buffer.keys():
@@ -359,6 +360,9 @@ class CoreTrainingLoop:
                 # Notify losses of minibatch end
                 for loss_obj in self.losses.values():
                     loss_obj.on_mb_end(context, mb_idx)
+
+                if profiler_step is not None:
+                    profiler_step()
 
             epochs_trained += 1
             if stop_update_epoch:
