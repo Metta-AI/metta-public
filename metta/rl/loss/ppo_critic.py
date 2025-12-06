@@ -5,6 +5,7 @@ import torch
 from pydantic import Field
 from tensordict import TensorDict
 from torch import Tensor
+from torch.profiler import record_function
 from torchrl.data import Composite, UnboundedContinuous, UnboundedDiscrete
 from typing_extensions import Literal
 
@@ -219,44 +220,46 @@ class PPOCritic(Loss):
             newvalue_reshaped = newvalue.view(returns.shape)
 
         if newvalue_reshaped is not None:
-            if self.cfg.clip_vloss:
-                v_loss_unclipped = (newvalue_reshaped - returns) ** 2
-                vf_clip_coef = self.cfg.vf_clip_coef
-                v_clipped = old_values + torch.clamp(
-                    newvalue_reshaped - old_values,
-                    -vf_clip_coef,
-                    vf_clip_coef,
+            with record_function("ppo_critic.value_loss"):
+                if self.cfg.clip_vloss:
+                    v_loss_unclipped = (newvalue_reshaped - returns) ** 2
+                    vf_clip_coef = self.cfg.vf_clip_coef
+                    v_clipped = old_values + torch.clamp(
+                        newvalue_reshaped - old_values,
+                        -vf_clip_coef,
+                        vf_clip_coef,
+                    )
+                    v_loss_clipped = (v_clipped - returns) ** 2
+                    v_loss_vec = 0.5 * torch.max(v_loss_unclipped, v_loss_clipped)
+                else:
+                    v_loss_vec = 0.5 * ((newvalue_reshaped - returns) ** 2)
+
+                v_loss = v_loss_vec.mean()
+
+                shared_loss_data["ppo_val_loss_vec"] = v_loss_vec
+
+                # 12-21-25 av experimental code. cute but delete later (compare with Kickstarter value loss if available)
+                if "ks_val_loss_vec" in shared_loss_data:
+                    analyze_loss_alignment(
+                        shared_data=shared_loss_data,
+                        name1="ks_val",
+                        name2="ppo_val",
+                        params=list(self.policy.parameters()),
+                        tracker=self.loss_tracker,
+                    )
+
+                # Update values in experience buffer
+                update_td = TensorDict(
+                    {
+                        "values": newvalue.view(minibatch["values"].shape).detach(),
+                    },
+                    batch_size=minibatch.batch_size,
                 )
-                v_loss_clipped = (v_clipped - returns) ** 2
-                v_loss_vec = 0.5 * torch.max(v_loss_unclipped, v_loss_clipped)
-            else:
-                v_loss_vec = 0.5 * ((newvalue_reshaped - returns) ** 2)
-
-            v_loss = v_loss_vec.mean()
-
-            shared_loss_data["ppo_val_loss_vec"] = v_loss_vec
-
-            # 12-21-25 av experimental code. cute but delete later (compare with Kickstarter value loss if available)
-            if "ks_val_loss_vec" in shared_loss_data:
-                analyze_loss_alignment(
-                    shared_data=shared_loss_data,
-                    name1="ks_val",
-                    name2="ppo_val",
-                    params=list(self.policy.parameters()),
-                    tracker=self.loss_tracker,
-                )
-
-            # Update values in experience buffer
-            update_td = TensorDict(
-                {
-                    "values": newvalue.view(minibatch["values"].shape).detach(),
-                },
-                batch_size=minibatch.batch_size,
-            )
-            indices = shared_loss_data["indices"][:, 0]
-            self.replay.update(indices, update_td)
+                indices = shared_loss_data["indices"][:, 0]
+                self.replay.update(indices, update_td)
         else:
-            v_loss = 0.5 * ((old_values - returns) ** 2).mean()
+            with record_function("ppo_critic.value_loss"):
+                v_loss = 0.5 * ((old_values - returns) ** 2).mean()
         # Scale value loss by coefficient
         v_loss = v_loss * self.cfg.vf_coef
         self.loss_tracker["value_loss"].append(float(v_loss.item()))
