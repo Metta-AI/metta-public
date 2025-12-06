@@ -386,14 +386,17 @@ class TrainTool(Tool):
         if not torch.cuda.is_available():
             return
 
-        # Opportunistically enable flash attention when available
+        try:
+            torch.backends.cuda.matmul.fp32_precision = "tf32"  # type: ignore[attr-defined]
+            torch.backends.cudnn.conv.fp32_precision = "tf32"  # type: ignore[attr-defined]
+        except Exception as exc:  # pragma: no cover - diagnostic only
+            logger.debug("Skipping CUDA matmul backend configuration: %s", exc)
+
+        # Prefer fast SDPA kernels; explicitly enable flash/mem-efficient unless overridden.
         if os.environ.get("FLASH_ATTENTION") is None:
-            try:
-                import flash_attn  # noqa: F401 # type: ignore[import-not-found]
-            except ImportError:
-                pass
-            else:
-                os.environ["FLASH_ATTENTION"] = "1"
+            os.environ["FLASH_ATTENTION"] = "1"
+        if os.environ.get("MEM_EFFICIENT_ATTENTION") is None:
+            os.environ["MEM_EFFICIENT_ATTENTION"] = "1"
 
         context = build_sdpa_context(
             prefer_flash=True,
