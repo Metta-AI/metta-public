@@ -1,34 +1,54 @@
-"""Machina v1 open-world recipe using the full vibe set and sweep helpers."""
+"""Machina v1 open-world recipe using training-vibe subset and sweep helpers."""
 
-from typing import Optional, Sequence
+from __future__ import annotations
 
+from typing import Literal, Optional, Sequence
+
+from metta.agent.policies.vit import ViTDefaultConfig
 from metta.agent.policy import PolicyArchitecture
-from metta.rl.training.teacher import TeacherConfig
+from metta.sim.simulation_config import SimulationConfig
+from metta.sweep.core import Distribution as D
+from metta.sweep.core import SweepParameters as SP
+from metta.sweep.core import make_sweep
 from metta.tools.stub import StubTool
 from metta.tools.sweep import SweepTool
 from metta.tools.train import TrainTool
+from mettagrid.config import vibes
+from mettagrid.config.mettagrid_config import MettaGridConfig
+from recipes.experiment.cogs_v_clips import (
+    apply_cvc_sweep_defaults,
+    make_training_env,
+    train_single_mission,
+)
+
+
+TRAINING_VIBE_NAMES: list[str] = [vibe.name for vibe in vibes.TRAINING_VIBES]
+
+
+def _restrict_to_training_vibes(env: MettaGridConfig) -> None:
+    """Use the TRAINING_VIBES subset and align vibe actions."""
+    env.game.vibe_names = list(TRAINING_VIBE_NAMES)
+
+    change_vibe = getattr(getattr(env.game, "actions", None), "change_vibe", None)
+    if change_vibe is not None:
+        change_vibe.number_of_vibes = len(TRAINING_VIBE_NAMES)
+
+    if env.game.agent.initial_vibe >= len(TRAINING_VIBE_NAMES):
+        env.game.agent.initial_vibe = 0
 
 
 def train(
     num_cogs: int = 4,
     variants: Optional[Sequence[str]] = None,
     eval_variants: Optional[Sequence[str]] = None,
-    eval_difficulty: str | None = None,
+    eval_difficulty: str | None = "standard",
     policy_architecture: PolicyArchitecture | None = None,
-    teacher: TeacherConfig | None = None,
+    bc_policy_uri: str | None = None,
+    bc_mode: Literal["sliced_cloner", "supervisor"] = "sliced_cloner",
+    bc_steps: int | None = None,
+    bc_teacher_lead_prob: float = 1.0,
 ) -> TrainTool:
-    """Train on machina_1.open_world with leaderboard-aligned defaults and single-map eval."""
-    from metta.agent.policies.vit import ViTDefaultConfig
-    from metta.sim.simulation_config import SimulationConfig
-    from mettagrid.config import vibes
-    from recipes.experiment.cogs_v_clips import (
-        _normalize_variant_names,
-        make_training_env,
-        train_single_mission,
-    )
-
-    if eval_variants is None:
-        eval_variants = variants
+    """Train on machina_1.open_world with sweep-tuned defaults and single-map eval."""
 
     tt = train_single_mission(
         mission="machina_1.open_world",
@@ -36,32 +56,20 @@ def train(
         variants=variants,
         eval_variants=eval_variants,
         eval_difficulty=eval_difficulty,
-        teacher=teacher,
-        maps_cache_size=None,
+        bc_policy_uri=bc_policy_uri,
+        bc_mode=bc_mode,
+        bc_steps=bc_steps,
+        bc_teacher_lead_prob=bc_teacher_lead_prob,
     )
+
+    training_env_cfg = tt.training_env.curriculum.task_generator.env
+    _restrict_to_training_vibes(training_env_cfg)
+
+    apply_cvc_sweep_defaults(tt.trainer)
     tt.policy_architecture = policy_architecture or ViTDefaultConfig()
-    tt.system.torch_deterministic = False
 
-    # Explicitly keep full vibe/action definitions so saved checkpoints remain compatible.
-    env_cfg = tt.training_env.curriculum.task_generator.env
-    env_cfg.game.max_steps = 1000
-    env_cfg.game.vibe_names = [v.name for v in vibes.VIBES]
-    change_vibe = getattr(env_cfg.game.actions, "change_vibe", None)
-    if change_vibe is not None:
-        change_vibe.vibes = list(vibes.VIBES)
-    if env_cfg.game.agent.initial_vibe >= len(vibes.VIBES):
-        env_cfg.game.agent.initial_vibe = 0
-
-    eval_variant_names = _normalize_variant_names(
-        initial=[eval_difficulty] if eval_difficulty else None,
-        variants=eval_variants,
-    )
-    eval_env = make_training_env(
-        num_cogs=num_cogs,
-        mission="machina_1.open_world",
-        variants=eval_variant_names or None,
-    )
-    eval_env.game.max_steps = 1000
+    eval_env = make_training_env(num_cogs=num_cogs, mission="machina_1.open_world", variants=eval_variants)
+    _restrict_to_training_vibes(eval_env)
     tt.evaluator.simulations = [
         SimulationConfig(
             suite="cogs_vs_clips",
@@ -69,8 +77,8 @@ def train(
             env=eval_env,
         )
     ]
-    # Run evals periodically during long runs
-    tt.evaluator.epoch_interval = 150
+    # Slow down evals for long runs
+    tt.evaluator.epoch_interval = 3000
     return tt
 
 
@@ -78,31 +86,36 @@ def train_sweep(
     num_cogs: int = 4,
     variants: Optional[Sequence[str]] = None,
     eval_variants: Optional[Sequence[str]] = None,
-    eval_difficulty: str | None = None,
+    eval_difficulty: str | None = "standard",
     policy_architecture: PolicyArchitecture | None = None,
-    teacher: TeacherConfig | None = None,
+    bc_policy_uri: str | None = None,
+    bc_mode: Literal["sliced_cloner", "supervisor"] = "sliced_cloner",
+    bc_steps: int | None = None,
+    bc_teacher_lead_prob: float = 1.0,
 ) -> TrainTool:
     """Sweep-friendly train with heart_chorus baked in."""
-    from recipes.experiment.cogs_v_clips import _normalize_variant_names
 
-    base_variants = _normalize_variant_names(initial=["heart_chorus"], variants=variants)
+    base_variants = ["heart_chorus"]
+    if variants:
+        for v in variants:
+            if v not in base_variants:
+                base_variants.append(v)
 
-    tt = train(
+    return train(
         num_cogs=num_cogs,
         variants=base_variants,
         eval_variants=eval_variants or base_variants,
         eval_difficulty=eval_difficulty,
         policy_architecture=policy_architecture,
-        teacher=teacher,
+        bc_policy_uri=bc_policy_uri,
+        bc_mode=bc_mode,
+        bc_steps=bc_steps,
+        bc_teacher_lead_prob=bc_teacher_lead_prob,
     )
-    # Sweep-friendly default (kept consistent with the shared CvC sweep search space).
-    tt.trainer.total_timesteps = 1_000_000_000
-    return tt
 
 
 def evaluate_stub(*args, **kwargs) -> StubTool:
     """No-op evaluator for sweeps."""
-    from metta.tools.stub import StubTool
 
     return StubTool()
 
@@ -115,19 +128,38 @@ def sweep(
     num_parallel_trials: int = 4,
 ) -> SweepTool:
     """Hyperparameter sweep targeting train_sweep (heart_chorus baked in)."""
-    from metta.sweep.core import make_sweep
-    from recipes.experiment.cogs_v_clips import get_cvc_sweep_search_space
 
-    search_space = get_cvc_sweep_search_space()
+    search_space = {
+        **SP.LEARNING_RATE,
+        **SP.PPO_CLIP_COEF,
+        **SP.PPO_GAE_LAMBDA,
+        **SP.PPO_VF_COEF,
+        **SP.ADAM_EPS,
+        **SP.param(
+            "trainer.total_timesteps",
+            D.INT_UNIFORM,
+            min=5e8,
+            max=2e9,
+            search_center=1e9,
+        ),
+    }
 
     return make_sweep(
         name=sweep_name,
         recipe="recipes.experiment.machina_1",
         train_entrypoint="train_sweep",
         eval_entrypoint="evaluate_stub",
-        metric_key="env_game/assembler.heart.created",
+        metric_key="env_agent/heart.gained",
         search_space=search_space,
         cost_key="metric/total_time",
         max_trials=max_trials,
         num_parallel_trials=num_parallel_trials,
     )
+
+
+__all__ = [
+    "train",
+    "train_sweep",
+    "evaluate_stub",
+    "sweep",
+]
