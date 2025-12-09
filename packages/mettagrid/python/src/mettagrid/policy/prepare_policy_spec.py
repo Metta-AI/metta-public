@@ -10,10 +10,13 @@ import stat
 import sys
 import zipfile
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
-from mettagrid.policy.policy import PolicySpec
+from mettagrid.policy.policy import MultiAgentPolicy, PolicySpec
 from mettagrid.util.file import local_copy
+
+if TYPE_CHECKING:
+    from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 
 DEFAULT_POLICY_CACHE_DIR = Path("/tmp/mettagrid-policy-cache")
 
@@ -137,3 +140,114 @@ def load_policy_spec_from_s3(
         atexit.register(_cleanup_cache_dir, extraction_root)
 
     return policy_spec
+
+
+def _download_and_extract_s3(
+    s3_path: str,
+    cache_dir: Optional[Path] = None,
+    remove_downloaded_copy_on_exit: bool = False,
+) -> Path:
+    """Download and extract S3 archive, returning extraction root."""
+    if cache_dir is None:
+        cache_dir = DEFAULT_POLICY_CACHE_DIR
+
+    extraction_root = cache_dir / hashlib.sha256(s3_path.encode()).hexdigest()[:16]
+    marker_file = extraction_root / ".extraction_complete"
+
+    if not marker_file.exists():
+        extraction_root.mkdir(parents=True, exist_ok=True)
+        with local_copy(s3_path) as local_archive:
+            _extract_submission_archive(local_archive, extraction_root)
+        marker_file.touch()
+
+    if remove_downloaded_copy_on_exit and extraction_root not in _registered_cleanup_dirs:
+        _registered_cleanup_dirs.add(extraction_root)
+        atexit.register(_cleanup_cache_dir, extraction_root)
+
+    return extraction_root
+
+
+def _load_policy_spec_json(extraction_root: Path, device: str | None = None) -> PolicySpec:
+    """Load and parse policy_spec.json without modifying sys.path."""
+    policy_spec_path = extraction_root / "policy_spec.json"
+    if not policy_spec_path.exists():
+        raise FileNotFoundError(f"policy_spec.json not found in submission: {extraction_root}")
+
+    with policy_spec_path.open() as f:
+        raw_spec = json.load(f)
+
+    spec = PolicySpec.model_validate(raw_spec)
+    spec.data_path = _resolve_spec_data_path(spec.data_path, extraction_root)
+    if device is not None and "device" in spec.init_kwargs:
+        spec.init_kwargs["device"] = device
+    return spec
+
+
+def load_isolated_policy_from_local_dir(
+    policy_env_info: PolicyEnvInterface,
+    extraction_root: Path,
+    *,
+    device: str | None = None,
+    timeout: float = 30.0,
+) -> MultiAgentPolicy:
+    """Load a policy in subprocess isolation from a local directory.
+
+    The user's code runs in a separate subprocess with extraction_root at the
+    front of sys.path, preventing namespace conflicts with installed packages.
+
+    Args:
+        policy_env_info: Environment interface for the policy
+        extraction_root: Directory containing extracted submission with policy_spec.json
+        device: Override the device in the loaded spec
+        timeout: Timeout in seconds for subprocess communication
+
+    Returns:
+        A MultiAgentPolicy proxy that runs the actual policy in a subprocess
+    """
+    from mettagrid.policy.subprocess_policy import load_policy_isolated
+
+    spec = _load_policy_spec_json(extraction_root, device=device)
+    return load_policy_isolated(
+        policy_env_info=policy_env_info,
+        extraction_root=extraction_root,
+        policy_spec=spec,
+        timeout=timeout,
+    )
+
+
+def load_isolated_policy_from_s3(
+    policy_env_info: PolicyEnvInterface,
+    s3_path: str,
+    cache_dir: Optional[Path] = None,
+    remove_downloaded_copy_on_exit: bool = False,
+    *,
+    device: str | None = None,
+    timeout: float = 30.0,
+) -> MultiAgentPolicy:
+    """Download a submission from S3 and load the policy in subprocess isolation.
+
+    The user's code runs in a separate subprocess with the extraction directory
+    at the front of sys.path, preventing namespace conflicts with installed packages.
+
+    Args:
+        policy_env_info: Environment interface for the policy
+        s3_path: S3 path to the submission archive
+        cache_dir: Base directory for caching
+        remove_downloaded_copy_on_exit: If True, clean up cache on exit
+        device: Override the device in the loaded spec
+        timeout: Timeout in seconds for subprocess communication
+
+    Returns:
+        A MultiAgentPolicy proxy that runs the actual policy in a subprocess
+    """
+    extraction_root = _download_and_extract_s3(
+        s3_path=s3_path,
+        cache_dir=cache_dir,
+        remove_downloaded_copy_on_exit=remove_downloaded_copy_on_exit,
+    )
+    return load_isolated_policy_from_local_dir(
+        policy_env_info=policy_env_info,
+        extraction_root=extraction_root,
+        device=device,
+        timeout=timeout,
+    )

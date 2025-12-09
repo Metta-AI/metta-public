@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Literal, overload
+from typing import TYPE_CHECKING, Literal, overload
 from urllib.parse import unquote, urlparse
 
 import boto3
@@ -13,6 +13,10 @@ from mettagrid.util.uri_resolvers.base import (
     ParsedScheme,
     SchemeResolver,
 )
+
+if TYPE_CHECKING:
+    from mettagrid.policy.policy import MultiAgentPolicy
+    from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 
 
 class FileSchemeResolver(SchemeResolver):
@@ -274,3 +278,68 @@ def policy_spec_from_uri(
         )
     else:
         return load_policy_spec_from_local_dir(Path(path_to_spec), device=device)
+
+
+def load_isolated_policy_from_uri(
+    policy_env_info: PolicyEnvInterface,
+    uri: str,
+    *,
+    device: str = "cpu",
+    strict: bool = True,
+    remove_downloaded_copy_on_exit: bool = False,
+    timeout: float = 30.0,
+) -> MultiAgentPolicy:
+    """Load a policy from a URI with subprocess isolation for user submissions.
+
+    This function loads policies with proper isolation:
+    - .mpt files: Loaded directly using MptPolicy (our code, no isolation needed)
+    - S3 submission archives: Loaded in an isolated subprocess to prevent
+      namespace conflicts between user code and installed packages
+    - Local directories: Loaded in an isolated subprocess
+
+    Args:
+        policy_env_info: Environment interface for the policy
+        uri: URI to the policy (s3://, file://, or local path)
+        device: Device to use (e.g., "cpu" or "cuda:0")
+        strict: Whether to use strict mode for .mpt loading
+        remove_downloaded_copy_on_exit: If True, clean up downloaded files on exit
+        timeout: Timeout in seconds for subprocess communication
+
+    Returns:
+        A MultiAgentPolicy instance (may be a subprocess proxy for user submissions)
+    """
+    from mettagrid.policy.loader import initialize_or_load_policy
+    from mettagrid.policy.policy import PolicySpec
+    from mettagrid.policy.prepare_policy_spec import (
+        load_isolated_policy_from_local_dir,
+        load_isolated_policy_from_s3,
+    )
+
+    path_to_spec = resolve_uri(uri)
+
+    if path_to_spec.endswith(".mpt"):
+        spec = PolicySpec(
+            class_path="mettagrid.policy.mpt_policy.MptPolicy",
+            init_kwargs={
+                "checkpoint_uri": path_to_spec,
+                "device": device,
+                "strict": strict,
+            },
+        )
+        return initialize_or_load_policy(policy_env_info, spec)
+
+    if path_to_spec.startswith("s3://"):
+        return load_isolated_policy_from_s3(
+            policy_env_info=policy_env_info,
+            s3_path=path_to_spec,
+            remove_downloaded_copy_on_exit=remove_downloaded_copy_on_exit,
+            device=device,
+            timeout=timeout,
+        )
+
+    return load_isolated_policy_from_local_dir(
+        policy_env_info=policy_env_info,
+        extraction_root=Path(path_to_spec),
+        device=device,
+        timeout=timeout,
+    )
