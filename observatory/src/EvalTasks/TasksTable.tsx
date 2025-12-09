@@ -1,13 +1,11 @@
 import { FC, PropsWithChildren, Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 
-import type { components } from '../api-types'
+import type { PaginatedTasksResponse, PublicPolicyVersionRow } from '../api'
 import { Button } from '../components/Button'
 import { TaskFilters } from '../client-types'
 import { Input } from '../components/Input'
 import { Repo } from '../repo'
 import { TaskRow } from './TaskRow'
-
-type Schemas = components['schemas']
 
 const pageSize = 50
 
@@ -77,11 +75,11 @@ export const TasksTable: FC<{
   initialFilters?: TaskFilters
   hideFilters?: boolean
 }> = ({ repo, setError, ref, initialFilters, hideFilters }) => {
-  const [tasksResponse, setTasksResponse] = useState<Schemas['PaginatedTasksResponse'] | undefined>()
+  const [tasksResponse, setTasksResponse] = useState<PaginatedTasksResponse | undefined>()
   const currentPage = tasksResponse?.page || 1
   const [filters, setFilters] = useState<TaskFilters>(initialFilters || {})
   const isInitialMount = useRef(true)
-  const [policyInfoMap, setPolicyInfoMap] = useState<Record<string, Schemas['PublicPolicyVersionRow']>>({})
+  const [policyInfoMap, setPolicyInfoMap] = useState<Record<string, PublicPolicyVersionRow>>({})
   const attemptedPolicyIds = useRef<Set<string>>(new Set())
 
   // Load tasks
@@ -108,7 +106,7 @@ export const TasksTable: FC<{
             for (const pvId of policyVersionIds) {
               attemptedPolicyIds.current.add(pvId)
             }
-            const newPolicyInfo: Record<string, Schemas['PublicPolicyVersionRow']> = {}
+            const newPolicyInfo: Record<string, PublicPolicyVersionRow> = {}
             for (const pv of policyVersions) {
               newPolicyInfo[pv.id] = pv
             }

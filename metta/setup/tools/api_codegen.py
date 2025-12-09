@@ -14,21 +14,21 @@ console = Console()
 
 @app.command()
 def generate():
-    """Generate TypeScript API types from OpenAPI spec."""
+    """Generate TypeScript API client from OpenAPI spec."""
     root = get_repo_root()
     openapi_path = root / "app_backend" / "openapi.json"
-    api_types_path = root / "observatory" / "src" / "api-types.ts"
+    api_client_dir = root / "observatory" / "src" / "api-client"
 
     console.print("[bold]==> Exporting OpenAPI spec...[/bold]")
     _export_openapi(openapi_path)
 
-    console.print("[bold]==> Generating TypeScript types...[/bold]")
-    _generate_typescript(root)
+    console.print("[bold]==> Generating TypeScript API client...[/bold]")
+    _generate_api_client(root)
 
     console.print("[bold]==> Formatting with Prettier...[/bold]")
-    _format_with_prettier(root, api_types_path)
+    _format_with_prettier(root, api_client_dir)
 
-    console.print("[bold green]==> Done! TypeScript types are up to date.[/bold green]")
+    console.print("[bold green]==> Done! API client is up to date.[/bold green]")
 
 
 @app.command()
@@ -51,25 +51,25 @@ def _export_openapi(output_path: Path):
         json.dump(openapi_spec, f, indent=2)
 
 
-def _generate_typescript(root: Path):
+def _generate_api_client(root: Path):
     observatory_dir = root / "observatory"
     result = subprocess.run(
-        ["pnpm", "run", "generate-api-types"],
+        ["pnpm", "run", "generate-api-client"],
         cwd=observatory_dir,
         capture_output=True,
         text=True,
     )
     if result.returncode != 0:
-        console.print(f"[red]TypeScript generation failed:[/red]\n{result.stderr}")
+        console.print(f"[red]API client generation failed:[/red]\n{result.stderr}")
         raise typer.Exit(1)
     console.print(result.stdout.strip())
 
 
-def _format_with_prettier(root: Path, api_types_path: Path):
-    """Run prettier on the generated file to ensure consistent formatting."""
+def _format_with_prettier(root: Path, api_client_dir: Path):
+    """Run prettier on the generated files to ensure consistent formatting."""
     observatory_dir = root / "observatory"
     result = subprocess.run(
-        ["pnpm", "exec", "prettier", "--write", str(api_types_path)],
+        ["pnpm", "exec", "prettier", "--write", str(api_client_dir)],
         cwd=observatory_dir,
         capture_output=True,
         text=True,
