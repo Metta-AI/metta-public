@@ -24,7 +24,7 @@ This avoids double-wrapping while maintaining full PufferLib compatibility.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 import numpy as np
 from gymnasium.spaces import Box, Discrete
@@ -65,8 +65,6 @@ class MettaGridPufferEnv(PufferEnv):
       https://github.com/PufferAI/PufferLib/blob/main/pufferlib/environments.py
     """
 
-    metadata = {"render_modes": ["ansi"]}
-
     def __init__(
         self,
         simulator: Simulator,
@@ -74,12 +72,21 @@ class MettaGridPufferEnv(PufferEnv):
         supervisor_policy_spec: Optional[PolicySpec] = None,
         buf: Any = None,
         seed: int = 0,
+        teacher_start: float = 1.0,
+        teacher_end_step: Optional[int] = None,
+        teacher_decay: bool = False,
     ):
         # Support both Simulation and MettaGridConfig for backwards compatibility
         self._simulator = simulator
         self._current_cfg = cfg
         self._current_seed = seed
         self._supervisor_policy_spec = supervisor_policy_spec
+        self._teacher_start = float(teacher_start)
+        self._teacher_end_step = teacher_end_step
+        self._teacher_decay = teacher_decay
+        self._agent_step_counter = 0
+        self._supervisor_enabled = True
+        self._sim: Simulation | None = None
 
         # Initialize shared buffers FIRST (before super().__init__)
         # because PufferLib may access them during initialization
@@ -105,9 +112,9 @@ class MettaGridPufferEnv(PufferEnv):
         self.single_action_space: Discrete = policy_env_info.action_space
 
         self._env_supervisor: MultiAgentPolicy | None = None
-        self._sim: Optional[Simulation] = None
-        self._sim = self._init_simulation()
-        self.num_agents = self._sim.num_agents
+        self._new_sim()
+        sim = cast(Simulation, self._sim)
+        self.num_agents = sim.num_agents
 
         super().__init__(buf=buf)
 
@@ -120,30 +127,25 @@ class MettaGridPufferEnv(PufferEnv):
         self._current_cfg = config
 
     def get_episode_rewards(self) -> np.ndarray:
-        sim = self._sim
-        assert sim is not None
-        return sim.episode_rewards
+        return cast(Simulation, self._sim).episode_rewards
 
     @property
     def current_simulation(self) -> Simulation:
-        if self._sim is None:
-            raise RuntimeError("Simulation is closed")
-        return self._sim
+        return cast(Simulation, self._sim)
 
-    def _init_simulation(self) -> Simulation:
-        sim = self._simulator.new_simulation(self._current_cfg, self._current_seed, buffers=self._buffers)
+    def _new_sim(self) -> None:
+        if self._sim is not None:
+            self._sim.close()
+
+        self._sim = self._simulator.new_simulation(self._current_cfg, self._current_seed, buffers=self._buffers)
+
         if self._supervisor_policy_spec is not None:
             self._env_supervisor = initialize_or_load_policy(
                 PolicyEnvInterface.from_mg_cfg(self._current_cfg),
                 self._supervisor_policy_spec,
             )
-            self._compute_supervisor_actions()
-        return sim
 
-    def _new_sim(self) -> None:
-        if self._sim is not None:
-            self._sim.close()
-        self._sim = self._init_simulation()
+            self._compute_supervisor_actions()
 
     @override
     def reset(self, seed: Optional[int] = None) -> Tuple[np.ndarray, Dict[str, Any]]:
@@ -151,17 +153,24 @@ class MettaGridPufferEnv(PufferEnv):
             self._current_seed = seed
 
         self._new_sim()
+        self._agent_step_counter = 0
+        self._supervisor_enabled = True
 
         return self._buffers.observations, {}
 
+    # ---------------- Supervisor control -----------------
+    def disable_supervisor(self) -> None:
+        self._supervisor_enabled = False
+        self._env_supervisor = None
+        self._buffers.teacher_actions.fill(-1)
+
     @override
     def step(self, actions: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, List[Dict[str, Any]]]:
-        sim = self._sim
-        assert sim is not None
+        sim = cast(Simulation, self._sim)
+
         if sim._c_sim.terminals().all() or sim._c_sim.truncations().all():
             self._new_sim()
-            sim = self._sim
-            assert sim is not None
+            sim = cast(Simulation, self._sim)
 
         # Gymnasium returns int64 arrays by default when sampling MultiDiscrete spaces,
         # so coerce here to keep callers simple while preserving strict bounds checking.
@@ -171,8 +180,10 @@ class MettaGridPufferEnv(PufferEnv):
         sim.step()
 
         # Do this after step() so that the trainer can use it if needed
-        if self._supervisor_policy_spec is not None:
+        if self._supervisor_policy_spec is not None and self._supervisor_enabled:
             self._compute_supervisor_actions()
+        else:
+            self._buffers.teacher_actions.fill(-1)
 
         return (
             self._buffers.observations,
@@ -183,16 +194,44 @@ class MettaGridPufferEnv(PufferEnv):
         )
 
     def _compute_supervisor_actions(self) -> None:
-        supervisor = self._env_supervisor
-        assert supervisor is not None
+        if self._env_supervisor is None or not self._supervisor_enabled:
+            self._buffers.teacher_actions.fill(-1)
+            return
+
+        # Update teacher-led proportion with simple linear decay if enabled
+        proportion = self._teacher_start
+        if self._teacher_decay and self._teacher_end_step:
+            proportion = max(0.0, self._teacher_start * (1.0 - (self._agent_step_counter / self._teacher_end_step)))
+
         teacher_actions = self._buffers.teacher_actions
         raw_observations = self._buffers.observations
-        supervisor.step_batch(raw_observations, teacher_actions)
 
-    def disable_supervisor(self) -> None:
-        """Disable supervisor policy to avoid extra forward passes after teacher phase."""
-        self._supervisor_policy_spec = None
-        self._env_supervisor = None
+        if proportion <= 0.0:
+            teacher_actions.fill(-1)
+            return
+
+        # Sample subset of agents for which to compute teacher actions
+        mask = np.random.random(size=self.num_agents) < proportion
+
+        if not mask.any():
+            teacher_actions.fill(-1)
+            return
+
+        # Prepare subset buffers
+        agent_ids = np.nonzero(mask)[0].astype(np.int32)
+        obs_subset = raw_observations[agent_ids]
+        actions_subset = np.full(agent_ids.shape[0], fill_value=-1, dtype=dtype_actions)
+
+        if hasattr(self._env_supervisor, "step_batch_subset"):
+            self._env_supervisor.step_batch_subset(agent_ids, obs_subset, actions_subset)
+            teacher_actions.fill(-1)
+            teacher_actions[agent_ids] = actions_subset
+        else:
+            # Fallback to full computation
+            self._env_supervisor.step_batch(raw_observations, teacher_actions)
+
+        # Advance local step counter (agent-steps)
+        self._agent_step_counter += self.num_agents
 
     @property
     def observations(self) -> np.ndarray:
@@ -260,8 +299,8 @@ class MettaGridPufferEnv(PufferEnv):
         from mettagrid.renderer.miniscope.buffer import MapBuffer
         from mettagrid.renderer.miniscope.symbol import DEFAULT_SYMBOL_MAP
 
-        sim = self._sim
-        assert sim is not None
+        sim = cast(Simulation, self._sim)
+
         symbol_map = DEFAULT_SYMBOL_MAP.copy()
         for obj in self._current_cfg.game.objects.values():
             if obj.render_name:
@@ -278,5 +317,6 @@ class MettaGridPufferEnv(PufferEnv):
         """Close the environment."""
         if self._sim is None:
             return
+
         self._sim.close()
         self._sim = None
