@@ -27,10 +27,11 @@ class SlicedKickstarterConfig(LossConfig):
     action_loss_coef: float = Field(default=0.6, ge=0, le=1.0)
     value_loss_coef: float = Field(default=1.0, ge=0, le=1.0)
     temperature: float = Field(default=2.0, gt=0)
-    student_forward: bool = Field(default=True)
+    student_forward: bool = Field(default=True)  # probably always true for sliced_kickstarter
+
+    # PPO consumes whatever portion of the batch isn't claimed by these slices
     student_led_proportion: float = Field(default=0.0, ge=0, le=1.0)
     teacher_led_proportion: float = Field(default=0.0, ge=0, le=1.0)
-    profiles: list[str] | None = Field(default=None)
 
     def create(
         self,
@@ -39,21 +40,15 @@ class SlicedKickstarterConfig(LossConfig):
         vec_env: Any,
         device: torch.device,
         instance_name: str,
-        loss_config: Any,
     ) -> "SlicedKickstarter":
         """Create Kickstarter loss instance."""
-        return SlicedKickstarter(
-            policy,
-            trainer_cfg,
-            vec_env,
-            device,
-            instance_name=instance_name,
-            loss_config=loss_config,
-        )
+        return SlicedKickstarter(policy, trainer_cfg, vec_env, device, instance_name, self)
 
 
 class SlicedKickstarter(Loss):
-    """Forward a teacher policy and distil its logits/values into the student."""
+    """This uses another policy that is forwarded during rollout, here, in the loss and then compares its logits and
+    value against the student's using a KL divergence and MSE loss respectively.
+    """
 
     __slots__ = (
         "teacher_policy",
@@ -74,11 +69,10 @@ class SlicedKickstarter(Loss):
         vec_env: Any,
         device: torch.device,
         instance_name: str,
-        loss_config: Any = None,
+        cfg: "SlicedKickstarterConfig",
     ):
-        super().__init__(policy, trainer_cfg, vec_env, device, instance_name, loss_config)
+        super().__init__(policy, trainer_cfg, vec_env, device, instance_name, cfg)
         self.student_forward = self.cfg.student_forward
-        self.loss_profiles = None  # inherit default filtering (all)
 
         base_policy_env_info = getattr(self.env, "policy_env_info", None)
         if base_policy_env_info is None:
@@ -259,25 +253,15 @@ class SlicedKickstarter(Loss):
         mb_idx: int,
     ) -> tuple[Tensor, TensorDict, bool]:
         minibatch, indices = sequential_sample(self.replay, mb_idx)
-        shared_loss_data = shared_loss_data.clone()
-        shared_loss_data["sampled_mb"] = minibatch
-        shared_loss_data["indices"] = NonTensorData(indices)
-        shared_loss_data = self._filter_minibatch(shared_loss_data)
-
-        minibatch = shared_loss_data["sampled_mb"]
-        indices = shared_loss_data["indices"]
-        if isinstance(indices, NonTensorData):
-            indices = indices.data
-
-        if minibatch.batch_size.numel() == 0:
-            return self._zero_tensor, shared_loss_data, False
         # slice - minus teacher led minus student led
         train_stud_mask = minibatch["stud_mask"][:, 0]
         train_teacher_mask = minibatch["teacher_mask"][:, 0]
         train_ppo_mask = minibatch["ppo_mask"][:, 0]
 
+        shared_loss_data["sampled_mb"] = minibatch
         # cut down all of shared_loss_data to just the ppo mask before passing out to PPO losses
-        shared_loss_data["sampled_mb"] = minibatch[train_ppo_mask]
+        shared_loss_data = shared_loss_data[train_ppo_mask]
+        # slice - minus teacher led minus student led
         shared_loss_data["indices"] = NonTensorData(indices[train_ppo_mask])
         # this writes to the same key that ppo uses, assuming we're using only one method of sampling at a time
 
@@ -331,7 +315,6 @@ class SlicedKickstarter(Loss):
         super().on_train_phase_end(context)
 
     def _create_slices(self, B: int) -> None:
-        assert self.cfg.student_led_proportion + self.cfg.teacher_led_proportion <= 1.0, "Proportions must sum <= 1.0"
         self.rollout_batch_size = B
 
         rand_assignments = torch.rand(B, device=self.device)
