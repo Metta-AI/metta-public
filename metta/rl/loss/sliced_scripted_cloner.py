@@ -1,6 +1,5 @@
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
 import torch
 from pydantic import Field
 from tensordict import NonTensorData, TensorDict
@@ -11,7 +10,7 @@ from metta.agent.policy import Policy
 from metta.rl.loss.loss import Loss, LossConfig
 from metta.rl.loss.replay_samplers import sequential_sample
 from metta.rl.training import ComponentContext
-from metta.rl.utils import prepare_policy_forward_td
+from metta.rl.utils import add_dummy_loss_for_unused_params, prepare_policy_forward_td
 from mettagrid.config.id_map import ObservationFeatureSpec
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 
@@ -21,12 +20,10 @@ if TYPE_CHECKING:
 
 class SlicedScriptedClonerConfig(LossConfig):
     action_loss_coef: float = Field(default=1.0, ge=0, le=1.0)
-    student_forward: bool = Field(default=True)  # Always true for this loss
 
     # PPO consumes whatever portion of the batch isn't claimed by these slices
-    student_led_proportion: float = Field(default=0.0, ge=0, le=1.0)
-    teacher_led_proportion: float = Field(default=0.0, ge=0, le=1.0)
-    profiles: list[str] | None = Field(default=None)
+    student_proportion: float = Field(default=0.0, ge=0, le=1.0)
+    led_proportion: float = Field(default=0.0, ge=0, le=1.0)
 
     def create(
         self,
@@ -35,17 +32,9 @@ class SlicedScriptedClonerConfig(LossConfig):
         vec_env: Any,
         device: torch.device,
         instance_name: str,
-        loss_config: Any,
     ) -> "SlicedScriptedCloner":
         """Create SlicedScriptedCloner loss instance."""
-        return SlicedScriptedCloner(
-            policy,
-            trainer_cfg,
-            vec_env,
-            device,
-            instance_name=instance_name,
-            loss_config=loss_config,
-        )
+        return SlicedScriptedCloner(policy, trainer_cfg, vec_env, device, instance_name, self)
 
 
 class SlicedScriptedCloner(Loss):
@@ -54,7 +43,6 @@ class SlicedScriptedCloner(Loss):
     """
 
     __slots__ = (
-        "student_forward",
         "rollout_batch_size",
         "extended_policy_env_info",
         "student_feature_id",
@@ -71,11 +59,9 @@ class SlicedScriptedCloner(Loss):
         vec_env: Any,
         device: torch.device,
         instance_name: str,
-        loss_config: Any = None,
+        cfg: "SlicedScriptedClonerConfig",
     ):
-        super().__init__(policy, trainer_cfg, vec_env, device, instance_name, loss_config)
-        self.student_forward = self.cfg.student_forward
-        self.loss_profiles = None  # inherit default filtering (all)
+        super().__init__(policy, trainer_cfg, vec_env, device, instance_name, cfg)
 
         base_policy_env_info = getattr(self.env, "policy_env_info", None)
         if base_policy_env_info is None:
@@ -90,9 +76,7 @@ class SlicedScriptedCloner(Loss):
             self.policy.initialize_to_environment(self.extended_policy_env_info, self.device)
 
     def get_experience_spec(self) -> Composite:
-        act_space = self.env.single_action_space
-        act_dtype = torch.int32 if np.issubdtype(act_space.dtype, np.integer) else torch.float32
-        teacher_actions = UnboundedDiscrete(shape=torch.Size([]), dtype=act_dtype)
+        teacher_actions = UnboundedDiscrete(shape=torch.Size([]), dtype=torch.long)
         boolean = UnboundedDiscrete(shape=torch.Size([]), dtype=torch.bool)
 
         return Composite(
@@ -124,7 +108,7 @@ class SlicedScriptedCloner(Loss):
         self.replay.store(data_td=td, env_id=env_slice)
 
         if self.teacher_mask.any():
-            td["actions"][self.teacher_mask] = td["teacher_actions"][self.teacher_mask]
+            td["actions"][self.teacher_mask] = td["teacher_actions"].to(td["actions"].dtype)[self.teacher_mask]
 
     def _build_extended_policy_env_info(self, policy_env_info: PolicyEnvInterface) -> PolicyEnvInterface:
         """Create a PolicyEnvInterface that includes extra features for KS tokens.
@@ -220,25 +204,15 @@ class SlicedScriptedCloner(Loss):
         mb_idx: int,
     ) -> tuple[Tensor, TensorDict, bool]:
         minibatch, indices = sequential_sample(self.replay, mb_idx)
-        shared_loss_data = shared_loss_data.clone()
-        shared_loss_data["sampled_mb"] = minibatch
-        shared_loss_data["indices"] = NonTensorData(indices)
-        shared_loss_data = self._filter_minibatch(shared_loss_data)
-
-        minibatch = shared_loss_data["sampled_mb"]
-        indices = shared_loss_data["indices"]
-        if isinstance(indices, NonTensorData):
-            indices = indices.data
-
-        if minibatch.batch_size.numel() == 0:
-            return self._zero_tensor, shared_loss_data, False
         # slice - minus teacher led minus student led
         train_stud_mask = minibatch["stud_mask"][:, 0]
         train_teacher_mask = minibatch["teacher_mask"][:, 0]
         train_ppo_mask = minibatch["ppo_mask"][:, 0]
 
+        shared_loss_data["sampled_mb"] = minibatch
         # cut down all of shared_loss_data to just the ppo mask before passing out to PPO losses
-        shared_loss_data["sampled_mb"] = minibatch[train_ppo_mask]
+        shared_loss_data = shared_loss_data[train_ppo_mask]
+        # slice - minus teacher led minus student led
         shared_loss_data["indices"] = NonTensorData(indices[train_ppo_mask])
         # this writes to the same key that ppo uses, assuming we're using only one method of sampling at a time
 
@@ -269,11 +243,12 @@ class SlicedScriptedCloner(Loss):
         student_log_probs = student_log_probs.reshape(minibatch.shape[0])
 
         loss = -student_log_probs.mean() * self.cfg.action_loss_coef
+        loss = add_dummy_loss_for_unused_params(loss, td=student_td, used_keys=["full_log_probs", "act_log_prob"])
 
         self.loss_tracker["supervised_action_loss"].append(float(loss.item()))
         self.loss_tracker["supervised_action_loss_coef"].append(float(self.cfg.action_loss_coef))
-        self.loss_tracker["teacher_led_proportion"].append(float(self.cfg.teacher_led_proportion))
-        self.loss_tracker["student_led_proportion"].append(float(self.cfg.student_led_proportion))
+        self.loss_tracker["led_proportion"].append(float(self.cfg.led_proportion))
+        self.loss_tracker["student_proportion"].append(float(self.cfg.student_proportion))
 
         return loss, shared_loss_data, False
 
@@ -286,8 +261,8 @@ class SlicedScriptedCloner(Loss):
 
         rand_assignments = torch.rand(B, device=self.device)
 
-        stud_threshold = self.cfg.student_led_proportion
-        teacher_threshold = stud_threshold + self.cfg.teacher_led_proportion
+        stud_threshold = self.cfg.student_proportion
+        teacher_threshold = stud_threshold + self.cfg.led_proportion
 
         self.stud_mask = rand_assignments < stud_threshold
         self.teacher_mask = (rand_assignments >= stud_threshold) & (rand_assignments < teacher_threshold)
