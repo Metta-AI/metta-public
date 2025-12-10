@@ -17,7 +17,7 @@ from metta.cogworks.curriculum.learning_progress_algorithm import LearningProgre
 from metta.rl.loss.losses import LossesConfig
 from metta.rl.trainer_config import TorchProfilerConfig, TrainerConfig
 from metta.rl.training import EvaluatorConfig, TrainingEnvironmentConfig
-from metta.rl.training.scheduler import LossRunGate, SchedulerConfig, ScheduleRule
+from metta.rl.training.scheduler import HyperUpdateRule, LossRunGate, SchedulerConfig
 from metta.rl.training.teacher import TeacherConfig, apply_teacher_phase
 from metta.sim.simulation_config import SimulationConfig
 from metta.sweep.core import Distribution as D
@@ -110,7 +110,7 @@ def train(
     losses_config = LossesConfig()
     trainer_cfg = TrainerConfig(losses=losses_config)
     teacher = teacher or TeacherConfig(
-        policy_uri="s3://softmax-public/policies/av.sliced.mb.11.22.110.ctrl/av.sliced.mb.11.22.110.ctrl:v9900",
+        policy_uri="s3://softmax-public/policies/av.sliced.mb.11.22.110.ctrl/av.sliced.mb.11.22.110.ctrl:v9900.mpt",
         mode="logit_kickstarter",
         steps=1_000_000_000,
         teacher_led_proportion=1.0,
@@ -127,19 +127,20 @@ def train(
         torch_profiler=TorchProfilerConfig(),
     )
     scheduler_run_gates: list[LossRunGate] = []
-    scheduler_rules: list[ScheduleRule] = []
+    scheduler_rules: list[HyperUpdateRule] = []
     apply_teacher_phase(
         trainer_cfg=tt.trainer,
         training_env_cfg=tt.training_env,
         scheduler_rules=scheduler_rules,
         scheduler_run_gates=scheduler_run_gates,
         teacher_cfg=teacher,
-        default_steps=teacher.steps if teacher.steps is not None else 1_000_000_000,
+        default_steps=teacher.steps or 1_000_000_000,
     )
     scheduler_rules.extend(
         [
-            ScheduleRule(
-                target_path="losses.logit_kickstarter.action_loss_coef",
+            HyperUpdateRule(
+                loss_instance_name="logit_kickstarter",
+                attr_path="action_loss_coef",
                 mode="progress",
                 style="linear",
                 start_value=0.6,
@@ -147,8 +148,9 @@ def train(
                 start_agent_step=500_000_000,
                 end_agent_step=1_000_000_000,
             ),
-            ScheduleRule(
-                target_path="losses.logit_kickstarter.value_loss_coef",
+            HyperUpdateRule(
+                loss_instance_name="logit_kickstarter",
+                attr_path="value_loss_coef",
                 mode="progress",
                 style="linear",
                 start_value=1.0,
@@ -169,11 +171,11 @@ def evaluate(policy_uris: Optional[Sequence[str]] = None) -> EvaluateTool:
 
 def evaluate_latest_in_dir(dir_path: Path) -> EvaluateTool:
     """Evaluate the latest policy on arena simulations."""
-    checkpoints = [p for p in dir_path.iterdir() if p.is_dir() and (p / "policy_spec.json").exists()]
-    checkpoints = sorted(checkpoints, key=lambda x: x.stat().st_mtime)
-    if not checkpoints:
+    checkpoints = dir_path.glob("*.mpt")
+    policy_uri = [checkpoint.as_posix() for checkpoint in sorted(checkpoints, key=lambda x: x.stat().st_mtime)]
+    if not policy_uri:
         raise ValueError(f"No policies found in {dir_path}")
-    policy_uri = checkpoints[-1].as_posix()
+    policy_uri = policy_uri[-1]
     sim = mettagrid(num_agents=6)
     return EvaluateTool(
         simulations=[SimulationConfig(suite="arena", name="very_basic", env=sim)], policy_uris=[policy_uri]
@@ -285,7 +287,7 @@ def sweep(sweep_name: str) -> SweepTool:
 
     return make_sweep(
         name=sweep_name,
-        recipe="recipes.experiment.abes.kickstart.logit",
+        recipe="recipes.prod.arena_basic_easy_shaped",
         train_entrypoint="train",
         # NB: You MUST use a specific sweep eval suite, different than those in training.
         # Besides this being a recommended practice, using the same eval suite in both

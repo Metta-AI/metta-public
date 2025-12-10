@@ -17,7 +17,7 @@ from metta.cogworks.curriculum.learning_progress_algorithm import LearningProgre
 from metta.rl.loss.losses import LossesConfig
 from metta.rl.trainer_config import TorchProfilerConfig, TrainerConfig
 from metta.rl.training import EvaluatorConfig, TrainingEnvironmentConfig
-from metta.rl.training.scheduler import LossRunGate, SchedulerConfig, ScheduleRule
+from metta.rl.training.scheduler import HyperUpdateRule, LossRunGate, SchedulerConfig
 from metta.rl.training.teacher import TeacherConfig, apply_teacher_phase
 from metta.sim.simulation_config import SimulationConfig
 from metta.sweep.core import Distribution as D
@@ -114,7 +114,7 @@ def train(
     losses_config = LossesConfig()
     trainer_cfg = TrainerConfig(losses=losses_config)
     teacher = teacher or TeacherConfig(
-        policy_uri="s3://softmax-public/policies/av.student.11.26.28/av.student.11.26.28:v4000",
+        policy_uri="s3://softmax-public/policies/av.student.11.26.28/av.student.11.26.28:v4000.mpt",
         mode="sliced_kickstarter",
         steps=1_000_000_000,
         teacher_led_proportion=0.2,
@@ -128,7 +128,7 @@ def train(
         torch_profiler=TorchProfilerConfig(),
     )
     scheduler_run_gates: list[LossRunGate] = []
-    scheduler_rules: list[ScheduleRule] = []
+    scheduler_rules: list[HyperUpdateRule] = []
     apply_teacher_phase(
         trainer_cfg=tt.trainer,
         training_env_cfg=tt.training_env,
@@ -148,11 +148,11 @@ def evaluate(policy_uris: Optional[Sequence[str]] = None) -> EvaluateTool:
 
 def evaluate_latest_in_dir(dir_path: Path) -> EvaluateTool:
     """Evaluate the latest policy on arena simulations."""
-    checkpoints = [p for p in dir_path.iterdir() if p.is_dir() and (p / "policy_spec.json").exists()]
-    checkpoints = sorted(checkpoints, key=lambda x: x.stat().st_mtime)
-    if not checkpoints:
+    checkpoints = dir_path.glob("*.mpt")
+    policy_uri = [checkpoint.as_posix() for checkpoint in sorted(checkpoints, key=lambda x: x.stat().st_mtime)]
+    if not policy_uri:
         raise ValueError(f"No policies found in {dir_path}")
-    policy_uri = checkpoints[-1].as_posix()
+    policy_uri = policy_uri[-1]
     sim = mettagrid(num_agents=6)
     return EvaluateTool(
         simulations=[SimulationConfig(suite="arena", name="very_basic", env=sim)], policy_uris=[policy_uri]
@@ -264,7 +264,7 @@ def sweep(sweep_name: str) -> SweepTool:
 
     return make_sweep(
         name=sweep_name,
-        recipe="recipes.experiment.abes.kickstart.sliced",
+        recipe="recipes.prod.arena_basic_easy_shaped",
         train_entrypoint="train",
         # NB: You MUST use a specific sweep eval suite, different than those in training.
         # Besides this being a recommended practice, using the same eval suite in both
