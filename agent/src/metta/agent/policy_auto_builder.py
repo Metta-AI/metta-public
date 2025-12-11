@@ -53,8 +53,6 @@ class PolicyAutoBuilder(Policy):
         # Only flatten values if they exist (GRPO policies don't have critic networks)
         if "values" in td.keys():
             td["values"] = td["values"].flatten()
-        if "h_values" in td.keys():
-            td["h_values"] = td["h_values"].flatten()
         return td
 
     def initialize_to_environment(
@@ -63,8 +61,9 @@ class PolicyAutoBuilder(Policy):
         device: torch.device,
     ):
         self.to(device)
-        if torch.cuda.is_available():
+        if device.type == "cuda":
             self._configure_sdp()
+            torch.backends.cuda.matmul.fp32_precision = "tf32"
         logs = []
         for _, value in self.components.items():
             if hasattr(value, "initialize_to_environment"):
