@@ -186,6 +186,7 @@ class CheckpointManager:
             "epoch": raw.get("epoch", 0),
             "agent_step": raw.get("agent_step", 0),
         }
+<<<<<<< HEAD
         if "avg_reward" in raw:
             result["avg_reward"] = raw["avg_reward"]
         if "stopwatch_state" in raw:
@@ -194,6 +195,8 @@ class CheckpointManager:
             result["curriculum_state"] = raw["curriculum_state"]
         if "node_states" in raw:
             result["node_states"] = raw["node_states"]
+        elif "loss_states" in raw:
+            result["node_states"] = raw["loss_states"]
         return result
 
     def save_trainer_state(
