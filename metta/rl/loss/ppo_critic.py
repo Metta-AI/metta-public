@@ -97,6 +97,7 @@ class PPOCritic(Loss):
     def run_train(
         self, shared_loss_data: TensorDict, context: ComponentContext, mb_idx: int
     ) -> tuple[Tensor, TensorDict, bool]:
+        # Sampling happens in the core loop; use the shared minibatch and indices.
         minibatch = shared_loss_data["sampled_mb"]
 
         shared_loss_data = self._filter_minibatch(shared_loss_data)
@@ -106,6 +107,9 @@ class PPOCritic(Loss):
         indices = shared_loss_data["indices"]
         if isinstance(indices, NonTensorData):
             indices = indices.data
+
+        # Advantages are computed in the core loop and passed through shared_loss_data.
+        # Keep the full advantages around for explained variance logging and prioritized sampling.
         old_values = minibatch["values"]
         if self.cfg.critic_update == "gtd_lambda":
             policy_td = shared_loss_data["policy_td"]
