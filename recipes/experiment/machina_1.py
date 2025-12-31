@@ -40,6 +40,19 @@ def train(
         maps_cache_size=None,
     )
     tt.policy_architecture = policy_architecture or ViTDefaultConfig()
+    nodes_cfg = tt.trainer.graph.nodes
+    needs_full_log_probs = any(
+        (nodes_cfg.get(name) and nodes_cfg[name].enabled)
+        for name in (
+            "supervisor",
+            "sliced_scripted_cloner",
+            "eer_kickstarter",
+            "eer_cloner",
+        )
+    )
+    action_probs_config = getattr(tt.policy_architecture, "action_probs_config", None)
+    if action_probs_config is not None and not needs_full_log_probs:
+        action_probs_config.emit_full_log_probs = False
     tt.system.torch_deterministic = False
 
     # Explicitly keep full vibe/action definitions so saved checkpoints remain compatible.

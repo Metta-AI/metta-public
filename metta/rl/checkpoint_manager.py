@@ -153,36 +153,48 @@ class CheckpointManager:
         return checkpoint_dir.as_uri()
 
     def load_trainer_state(self, policy_uri: str | None = None) -> Optional[Dict[str, Any]]:
+        raw: Optional[Dict[str, Any]] = None
         trainer_file = self.checkpoint_dir / "trainer_state.pt"
         if trainer_file.exists():
-            return torch.load(trainer_file, map_location="cpu", weights_only=False)
-        if not policy_uri:
+            raw = torch.load(trainer_file, map_location="cpu", weights_only=False)
+        elif policy_uri:
+            try:
+                parsed = resolve_uri(policy_uri)
+            except ValueError as exc:
+                logger.debug("Skipping trainer state for %s: %s", policy_uri, exc)
+                return None
+
+            if parsed.local_path and parsed.local_path.is_dir():
+                trainer_path = parsed.local_path / "trainer_state.pt"
+                if trainer_path.exists():
+                    raw = torch.load(trainer_path, map_location="cpu", weights_only=False)
+            elif parsed.canonical.endswith(".zip"):
+                try:
+                    with local_copy(parsed.canonical) as local_path, zipfile.ZipFile(local_path, "r") as zipf:
+                        with zipf.open("trainer_state.pt") as handle:
+                            raw = torch.load(handle, map_location="cpu", weights_only=False)
+                except KeyError:
+                    return None
+                except (OSError, zipfile.BadZipFile) as exc:
+                    logger.debug("Failed to read trainer state from %s: %s", parsed.canonical, exc)
+                    return None
+        if raw is None:
             return None
 
-        try:
-            parsed = resolve_uri(policy_uri)
-        except ValueError as exc:
-            logger.debug("Skipping trainer state for %s: %s", policy_uri, exc)
-            return None
-
-        if parsed.local_path and parsed.local_path.is_dir():
-            trainer_path = parsed.local_path / "trainer_state.pt"
-            if trainer_path.exists():
-                return torch.load(trainer_path, map_location="cpu", weights_only=False)
-            return None
-
-        if not parsed.canonical.endswith(".zip"):
-            return None
-
-        try:
-            with local_copy(parsed.canonical) as local_path, zipfile.ZipFile(local_path, "r") as zipf:
-                with zipf.open("trainer_state.pt") as handle:
-                    return torch.load(handle, map_location="cpu", weights_only=False)
-        except KeyError:
-            return None
-        except (OSError, zipfile.BadZipFile) as exc:
-            logger.debug("Failed to read trainer state from %s: %s", parsed.canonical, exc)
-            return None
+        result = {
+            "optimizer_state": raw.get("optimizer", raw.get("optimizer_state")),
+            "epoch": raw.get("epoch", 0),
+            "agent_step": raw.get("agent_step", 0),
+        }
+        if "avg_reward" in raw:
+            result["avg_reward"] = raw["avg_reward"]
+        if "stopwatch_state" in raw:
+            result["stopwatch_state"] = raw["stopwatch_state"]
+        if "curriculum_state" in raw:
+            result["curriculum_state"] = raw["curriculum_state"]
+        if "node_states" in raw:
+            result["node_states"] = raw["node_states"]
+        return result
 
     def save_trainer_state(
         self,
@@ -192,7 +204,7 @@ class CheckpointManager:
         avg_reward: torch.Tensor | float | None = None,
         stopwatch_state: Optional[Dict[str, Any]] = None,
         curriculum_state: Optional[Dict[str, Any]] = None,
-        loss_states: Optional[Dict[str, Any]] = None,
+        node_states: Optional[Dict[str, Any]] = None,
     ):
         is_schedulefree = is_schedulefree_optimizer(optimizer)
         if is_schedulefree:
@@ -205,8 +217,8 @@ class CheckpointManager:
             state["stopwatch_state"] = stopwatch_state
         if curriculum_state:
             state["curriculum_state"] = curriculum_state
-        if loss_states is not None:
-            state["loss_states"] = loss_states
+        if node_states is not None:
+            state["node_states"] = node_states
 
         with tempfile.NamedTemporaryFile(
             dir=self.checkpoint_dir,
