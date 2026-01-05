@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import uuid
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
@@ -21,6 +22,13 @@ from mettagrid.policy.submission import POLICY_SPEC_FILENAME, SubmissionPolicySp
 
 DEFAULT_SUBMIT_SERVER = "https://api.observatory.softmax-research.net"
 SUBMISSION_TAGS = {"cogames-submitted": "true"}
+
+
+@dataclass
+class UploadResult:
+    policy_version_id: uuid.UUID
+    name: str
+    version: int
 
 
 def validate_paths(paths: list[str], console: Console) -> list[Path]:
@@ -367,6 +375,27 @@ def upload_submission(
         return None
 
 
+def fetch_policy_version_info(
+    policy_version_id: uuid.UUID,
+    token: str,
+    server_url: str,
+    console: Console,
+) -> tuple[str, int] | None:
+    """Fetch policy name and version from the backend."""
+    try:
+        response = httpx.get(
+            f"{server_url}/stats/policy-versions/{policy_version_id}",
+            headers={"X-Auth-Token": token},
+            timeout=30.0,
+        )
+        if response.status_code == 200:
+            data = response.json()
+            return data.get("name", "unknown"), data.get("version", 0)
+        return None
+    except Exception:
+        return None
+
+
 def update_submission_tags(policy_version_id: uuid.UUID, token: str, submit_server_url: str, console: Console) -> bool:
     """Upsert submission tags on the policy version."""
     console.print(f"[yellow]Updating submission tags for {policy_version_id}...[/yellow]")
@@ -393,6 +422,128 @@ def update_submission_tags(policy_version_id: uuid.UUID, token: str, submit_serv
     except Exception as e:
         console.print(f"[red]✗ Tag update error: {e}[/red]")
         return False
+
+
+def upload_policy(
+    ctx: typer.Context,
+    policy: str,
+    name: str,
+    include_files: list[str] | None = None,
+    login_server: str = DEFAULT_COGAMES_SERVER,
+    server: str = DEFAULT_SUBMIT_SERVER,
+    init_kwargs: dict[str, str] | None = None,
+    dry_run: bool = False,
+    skip_validation: bool = False,
+    setup_script: str | None = None,
+) -> UploadResult | None:
+    """Upload a policy to CoGames (without submitting to a tournament).
+
+    Returns UploadResult with policy_version_id, name, and version on success.
+    Returns None on failure.
+    """
+    if dry_run:
+        console.print("[bold]CoGames Policy Upload (DRY RUN)[/bold]\n")
+        console.print("[yellow]Running in dry-run mode - validation only, no upload[/yellow]\n")
+    else:
+        console.print("[bold]CoGames Policy Upload[/bold]\n")
+
+    if skip_validation:
+        console.print("[yellow]Skipping policy validation (--skip-validation)[/yellow]\n")
+
+    authenticator = CoGamesAuthenticator()
+    if not authenticator.has_saved_token(login_server):
+        console.print("[red]Error:[/red] Not authenticated.")
+        console.print("Please run: [cyan]cogames login[/cyan]")
+        return None
+
+    token = authenticator.load_token(login_server)
+    if not token:
+        console.print(f"[red]Error:[/red] Token not found for {login_server}")
+        return None
+
+    try:
+        policy_spec = get_policy_spec(ctx, policy)
+    except Exception as e:
+        console.print(f"[red]Error parsing policy:[/red] {e}")
+        return None
+
+    if init_kwargs:
+        merged_kwargs = {**policy_spec.init_kwargs, **init_kwargs}
+        policy_spec = PolicySpec(
+            class_path=policy_spec.class_path,
+            data_path=policy_spec.data_path,
+            init_kwargs=merged_kwargs,
+        )
+        console.print("\n[bold]Policy init_kwargs:[/bold]")
+        for key, value in init_kwargs.items():
+            console.print(f"  {key}: {value}")
+        console.print()
+
+    files_to_include = []
+    if policy_spec.data_path:
+        files_to_include.append(policy_spec.data_path)
+    if setup_script:
+        files_to_include.append(setup_script)
+    if include_files:
+        files_to_include.extend(include_files)
+
+    validated_paths: list[Path] = []
+    if files_to_include:
+        try:
+            validated_paths = validate_paths(files_to_include, console)
+        except (ValueError, FileNotFoundError):
+            return None
+
+        console.print("\n[bold]Files to include:[/bold]")
+        for path in validated_paths:
+            console.print(f"  - {path}")
+        console.print()
+
+    if not skip_validation:
+        if not validate_policy_in_isolation(policy_spec, validated_paths, console, setup_script=setup_script):
+            console.print("\n[red]Upload aborted due to validation failure.[/red]")
+            return None
+    else:
+        console.print("[yellow]Policy validation skipped[/yellow]")
+
+    try:
+        zip_path = create_submission_zip(validated_paths, policy_spec, console, setup_script=setup_script)
+    except Exception as e:
+        console.print(f"[red]Error creating zip:[/red] {e}")
+        return None
+
+    if dry_run:
+        if skip_validation:
+            console.print("\n[green]Dry run complete - validation skipped, zip created![/green]")
+        else:
+            console.print("\n[green]Dry run complete - validation passed, zip created![/green]")
+        console.print("[dim]Skipping upload (dry-run mode)[/dim]")
+        if zip_path.exists():
+            zip_path.unlink()
+            console.print("[dim]Cleaned up temporary zip file[/dim]")
+        return None
+
+    try:
+        policy_version_id = upload_submission(zip_path, name, token, server, console)
+        if not policy_version_id:
+            console.print("\n[red]Upload failed.[/red]")
+            return None
+
+        version_info = fetch_policy_version_info(policy_version_id, token, server, console)
+        if version_info:
+            policy_name, version = version_info
+        else:
+            policy_name, version = name, 0
+
+        return UploadResult(
+            policy_version_id=policy_version_id,
+            name=policy_name,
+            version=version,
+        )
+    finally:
+        if zip_path.exists():
+            zip_path.unlink()
+            console.print("[dim]Cleaned up temporary zip file[/dim]")
 
 
 def submit_command(
