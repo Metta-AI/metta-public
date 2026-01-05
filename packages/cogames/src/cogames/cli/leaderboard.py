@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 
 import httpx
 import typer
@@ -359,11 +359,10 @@ def _show_season_submissions(
 
 
 def leaderboard_cmd(
-    view: Literal["public", "mine"] = typer.Option(
-        "public",
-        "--view",
-        "-v",
-        help="Choose 'public' to view the global leaderboard or 'mine' for your submissions.",
+    season: str = typer.Option(
+        ...,
+        "--season",
+        help="Tournament season name (required)",
     ),
     login_server: str = typer.Option(
         DEFAULT_COGAMES_SERVER,
@@ -382,24 +381,62 @@ def leaderboard_cmd(
         help="Print the raw JSON response instead of a table",
     ),
 ) -> None:
-    """Display leaderboard entries (public or personal)."""
+    """Display the tournament leaderboard for a season.
+
+    Example:
+      cogames leaderboard --season beta
+    """
     token = _load_token(login_server)
     if not token:
         return
 
-    path = "/leaderboard/v2" if view == "public" else "/leaderboard/v2/users/me"
-    payload = _fetch_leaderboard(server, path, token)
+    try:
+        response = httpx.get(
+            f"{server}/tournament/seasons/{season}/leaderboard",
+            headers={"X-Auth-Token": token},
+            timeout=30.0,
+        )
+    except httpx.HTTPError as exc:
+        console.print(f"[red]Failed to reach {server}:[/red] {exc}")
+        raise typer.Exit(1) from exc
+
+    if response.status_code == 404:
+        console.print(f"[red]Season '{season}' not found[/red]")
+        raise typer.Exit(1)
+
+    if response.status_code != 200:
+        console.print(f"[red]Request failed with status {response.status_code}[/red]")
+        console.print(f"[dim]{response.text}[/dim]")
+        raise typer.Exit(1)
+
+    entries = response.json()
+
     if json_output:
-        console.print(json.dumps(payload, indent=2))
+        console.print(json.dumps(entries, indent=2))
         return
 
-    entries = payload.get("entries") or []
     if not entries:
-        console.print("[yellow]No entries found for this view.[/yellow]")
+        console.print(f"[yellow]No leaderboard entries for season '{season}'.[/yellow]")
         return
 
-    table_title = "Public Leaderboard" if view == "public" else "My Leaderboard Entries"
-    _render_table(table_title, entries)
+    table = Table(title=f"Leaderboard: {season}", box=box.SIMPLE_HEAVY, show_lines=False, pad_edge=False)
+    table.add_column("Rank", justify="right", style="bold")
+    table.add_column("Policy", style="bold cyan")
+    table.add_column("Version", justify="right")
+    table.add_column("Score", justify="right", style="green")
+    table.add_column("Matches", justify="right")
+
+    for entry in entries:
+        policy = entry.get("policy", {})
+        table.add_row(
+            str(entry.get("rank", "?")),
+            policy.get("name", "?"),
+            str(policy.get("version", "?")),
+            _format_score(entry.get("score")),
+            str(entry.get("matches", 0)),
+        )
+
+    console.print(table)
 
 
 def seasons_cmd(
