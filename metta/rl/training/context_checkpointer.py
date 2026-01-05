@@ -96,18 +96,13 @@ class ContextCheckpointer(TrainerComponent):
             logger.info("Successfully restored curriculum state")
 
         node_states = payload.get("node_states") or {}
-        context.state.node_states = node_states
         nodes = getattr(context, "nodes", None)
         if nodes:
             for name, node in nodes.items():
                 stored = node_states.get(name)
                 if stored is None:
                     continue
-                try:
-                    node.load_state_dict(stored, strict=False)
-                except Exception as exc:  # pragma: no cover - defensive
-                    logger.warning("Failed to restore node state for %s: %s", name, exc)
-        context.state.node_states = {}
+                node.load_state_dict(stored, strict=False)
 
         context.timing_baseline = {
             "agent_step": context.agent_step,
@@ -156,4 +151,3 @@ class ContextCheckpointer(TrainerComponent):
 
         # Release references so we do not pin large GPU tensors between checkpoints
         context.state.optimizer_state = None
-        context.state.node_states = {}
