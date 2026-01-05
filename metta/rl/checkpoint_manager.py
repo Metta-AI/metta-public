@@ -180,24 +180,11 @@ class CheckpointManager:
                     return None
         if raw is None:
             return None
-
-        result = {
-            "optimizer_state": raw.get("optimizer", raw.get("optimizer_state")),
-            "epoch": raw.get("epoch", 0),
-            "agent_step": raw.get("agent_step", 0),
-        }
-<<<<<<< HEAD
-        if "avg_reward" in raw:
-            result["avg_reward"] = raw["avg_reward"]
-        if "stopwatch_state" in raw:
-            result["stopwatch_state"] = raw["stopwatch_state"]
-        if "curriculum_state" in raw:
-            result["curriculum_state"] = raw["curriculum_state"]
-        if "node_states" in raw:
-            result["node_states"] = raw["node_states"]
-        elif "loss_states" in raw:
-            result["node_states"] = raw["loss_states"]
-        return result
+        if "optimizer" not in raw:
+            raw["optimizer"] = raw.get("optimizer_state", {})
+        if "node_states" not in raw:
+            raw["node_states"] = raw.get("loss_states", {})
+        return raw
 
     def save_trainer_state(
         self,
