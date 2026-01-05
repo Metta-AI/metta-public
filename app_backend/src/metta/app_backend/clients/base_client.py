@@ -1,3 +1,4 @@
+import os
 from typing import Type, TypeVar
 
 import httpx
@@ -27,10 +28,15 @@ def get_machine_token(stats_server_uri: str | None = None) -> str | None:
     Returns:
         The machine token or None if not found.
     """
+    # Check env var first (used in containerized environments)
+    env_token = os.environ.get("MACHINE_TOKEN")
+    if env_token and env_token.lower() != "none":
+        return env_token
+
     if not stats_server_uri:
         return None
 
-    # Use the same authenticator pattern as the login script
+    # Fall back to config file (used for local development)
     token = observatory_auth_config.load_token(stats_server_uri)
 
     if not token or token.lower() == "none":
