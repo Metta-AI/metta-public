@@ -181,6 +181,15 @@ def _render_table(title: str, entries: list[dict[str, Any]]) -> None:
 
 
 def submissions_cmd(
+    policy_name: Optional[str] = typer.Argument(
+        None,
+        help="Policy name to filter (e.g., 'my-policy' or 'my-policy:v3')",
+    ),
+    season: Optional[str] = typer.Option(
+        None,
+        "--season",
+        help="Filter by tournament season",
+    ),
     login_server: str = typer.Option(
         DEFAULT_COGAMES_SERVER,
         "--login-server",
@@ -198,22 +207,155 @@ def submissions_cmd(
         help="Print the raw JSON response instead of a table",
     ),
 ) -> None:
-    """Fetch submissions tied to the authenticated user."""
+    """Show your uploaded policies and tournament submissions.
+
+    Examples:
+      cogames submissions                    # All uploads
+      cogames submissions --season beta      # Submissions in beta season
+      cogames submissions my-policy          # Info on a specific policy
+    """
     token = _load_token(login_server)
     if not token:
         return
 
-    payload = _fetch_leaderboard(server, "/leaderboard/v2/users/me", token)
+    if season:
+        _show_season_submissions(server, token, season, policy_name, json_output)
+    else:
+        _show_all_uploads(server, token, policy_name, json_output)
+
+
+def _show_all_uploads(
+    server: str,
+    token: str,
+    policy_name: Optional[str],
+    json_output: bool,
+) -> None:
+    """Show all uploaded policies."""
+    try:
+        response = httpx.get(
+            f"{server}/stats/policies/my-versions",
+            headers={"X-Auth-Token": token},
+            timeout=30.0,
+        )
+    except httpx.HTTPError as exc:
+        console.print(f"[red]Failed to reach {server}:[/red] {exc}")
+        raise typer.Exit(1) from exc
+
+    if response.status_code != 200:
+        console.print(f"[red]Request failed with status {response.status_code}[/red]")
+        console.print(f"[dim]{response.text}[/dim]")
+        raise typer.Exit(1)
+
+    data = response.json()
+    entries = data.get("entries", [])
+
+    if policy_name:
+        name, version = parse_policy_identifier(policy_name)
+        if version:
+            entries = [e for e in entries if e.get("name") == name and e.get("version") == version]
+        else:
+            entries = [e for e in entries if e.get("name") == name]
+
     if json_output:
-        console.print(json.dumps(payload, indent=2))
+        console.print(json.dumps(entries, indent=2))
         return
 
-    entries = payload.get("entries") or []
     if not entries:
-        console.print("[yellow]No submissions found.[/yellow]")
+        if policy_name:
+            console.print(f"[yellow]No uploads found matching '{policy_name}'.[/yellow]")
+        else:
+            console.print("[yellow]No uploads found.[/yellow]")
         return
 
-    _render_table("Your Submissions", entries)
+    table = Table(title="Your Uploaded Policies", box=box.SIMPLE_HEAVY, show_lines=False, pad_edge=False)
+    table.add_column("Policy", style="bold cyan")
+    table.add_column("Version", justify="right")
+    table.add_column("Uploaded", style="green")
+    table.add_column("ID", style="dim")
+
+    for entry in entries:
+        table.add_row(
+            entry.get("name", "?"),
+            str(entry.get("version", "?")),
+            _format_timestamp(entry.get("created_at")),
+            str(entry.get("id", "—")),
+        )
+
+    console.print(table)
+
+
+def _show_season_submissions(
+    server: str,
+    token: str,
+    season: str,
+    policy_name: Optional[str],
+    json_output: bool,
+) -> None:
+    """Show submissions for a specific season."""
+    try:
+        response = httpx.get(
+            f"{server}/tournament/seasons/{season}/policies",
+            headers={"X-Auth-Token": token},
+            timeout=30.0,
+        )
+    except httpx.HTTPError as exc:
+        console.print(f"[red]Failed to reach {server}:[/red] {exc}")
+        raise typer.Exit(1) from exc
+
+    if response.status_code == 404:
+        console.print(f"[red]Season '{season}' not found[/red]")
+        raise typer.Exit(1)
+
+    if response.status_code != 200:
+        console.print(f"[red]Request failed with status {response.status_code}[/red]")
+        console.print(f"[dim]{response.text}[/dim]")
+        raise typer.Exit(1)
+
+    entries = response.json()
+
+    if policy_name:
+        name, version = parse_policy_identifier(policy_name)
+        if version:
+            entries = [
+                e
+                for e in entries
+                if e.get("policy", {}).get("name") == name and e.get("policy", {}).get("version") == version
+            ]
+        else:
+            entries = [e for e in entries if e.get("policy", {}).get("name") == name]
+
+    if json_output:
+        console.print(json.dumps(entries, indent=2))
+        return
+
+    if not entries:
+        if policy_name:
+            console.print(f"[yellow]No submissions found for '{policy_name}' in season '{season}'.[/yellow]")
+        else:
+            console.print(f"[yellow]No submissions found in season '{season}'.[/yellow]")
+        return
+
+    table = Table(title=f"Submissions in '{season}'", box=box.SIMPLE_HEAVY, show_lines=False, pad_edge=False)
+    table.add_column("Policy", style="bold cyan")
+    table.add_column("Version", justify="right")
+    table.add_column("Pools", style="white")
+    table.add_column("Matches", justify="right")
+    table.add_column("Entered", style="green")
+
+    for entry in entries:
+        policy = entry.get("policy", {})
+        pools = entry.get("pools", [])
+        pool_names = [p.get("pool_name", "?") for p in pools]
+        total_matches = sum(p.get("completed", 0) + p.get("failed", 0) + p.get("pending", 0) for p in pools)
+        table.add_row(
+            policy.get("name", "?"),
+            str(policy.get("version", "?")),
+            ", ".join(pool_names) if pool_names else "—",
+            str(total_matches),
+            _format_timestamp(entry.get("entered_at")),
+        )
+
+    console.print(table)
 
 
 def leaderboard_cmd(
