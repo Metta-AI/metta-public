@@ -140,6 +140,7 @@ class Trainer:
         self._context.slot_id_lookup = slot_state["slot_lookup"]
         self._context.loss_profile_lookup = slot_state["loss_profile_lookup"]
         self._context.policy_slots = slot_state["slots"]
+        self._context.slot_policies = slot_state["slot_policies"]
         self._assign_loss_profiles(losses, slot_state["loss_profile_lookup"])
 
         self._train_epoch_callable: Callable[[], None] = self._run_epoch
