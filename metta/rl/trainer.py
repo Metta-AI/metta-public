@@ -6,7 +6,9 @@ from torchrl.data import Composite, UnboundedDiscrete
 
 from metta.agent.policy import Policy
 from metta.common.util.log_config import getRankAwareLogger
-from metta.rl.slot import LossProfileConfig, PolicySlotConfig, SlotControllerPolicy, SlotRegistry
+from metta.rl.slot_config import LossProfileConfig, resolve_policy_slots
+from metta.rl.slot_controller import SlotControllerPolicy
+from metta.rl.slot_registry import SlotRegistry
 from metta.rl.system_config import SystemConfig
 from metta.rl.trainer_config import TrainerConfig
 from metta.rl.training import (
@@ -74,7 +76,6 @@ class Trainer:
         slot_state = self._build_slot_state(self._policy)
         if len(slot_state["slots"]) > 1 or not slot_state["slots"][0].use_trainer_policy:
             self._policy = SlotControllerPolicy(
-                slot_lookup=slot_state["slot_lookup"],
                 slots=slot_state["slots"],
                 slot_policies=slot_state["slot_policies"],
                 policy_env_info=self._env.policy_env_info,
@@ -92,13 +93,10 @@ class Trainer:
         if parallel_agents is None:
             parallel_agents = batch_info.num_envs * self._env.policy_env_info.num_agents
 
-        base_spec = self._policy.get_agent_experience_spec()
-        slot_metadata = {
-            "slot_id": UnboundedDiscrete(shape=torch.Size([]), dtype=torch.int64),
-            "loss_profile_id": UnboundedDiscrete(shape=torch.Size([]), dtype=torch.int64),
-            "is_trainable_agent": UnboundedDiscrete(shape=torch.Size([]), dtype=torch.bool),
-        }
-        policy_experience_spec = Composite({**dict(base_spec.items()), **slot_metadata})
+        policy_experience_spec = self._extend_policy_experience_spec(
+            self._policy.get_agent_experience_spec(),
+            include_slot_metadata=True,
+        )
 
         self._experience = Experience.from_losses(
             total_agents=parallel_agents,
@@ -109,15 +107,25 @@ class Trainer:
             policy_experience_spec=policy_experience_spec,
             losses=losses,
             device=self._device,
+            sampling_config=self._cfg.sampling,
         )
 
         self.optimizer = create_optimizer(self._cfg.optimizer, self._policy)
         self._is_schedulefree = is_schedulefree_optimizer(self.optimizer)
 
         self._state = TrainerState()
+        reward_centering = self._cfg.advantage.reward_centering
+        self._state.avg_reward = torch.full(
+            (parallel_agents,),
+            float(reward_centering.initial_reward_mean),
+            device=self._device,
+            dtype=torch.float32,
+        )
 
         # Extract curriculum from environment if available
         curriculum = getattr(self._env, "_curriculum", None)
+
+        self._train_epoch_callable: Callable[[], None] = self._run_epoch
 
         self._context = ComponentContext(
             state=self._state,
@@ -128,21 +136,18 @@ class Trainer:
             config=self._cfg,
             stopwatch=self.timer,
             distributed=self._distributed_helper,
+            get_train_epoch_fn=lambda: self._train_epoch_callable,
+            set_train_epoch_fn=self._set_train_epoch_callable,
             run_name=self._run_name,
             curriculum=curriculum,
         )
-        self._context.get_train_epoch_fn = lambda: self._train_epoch_callable
-        self._context.set_train_epoch_fn = self._set_train_epoch_callable
         self._context.slot_id_per_agent = slot_state["slot_ids"]
         self._context.loss_profile_id_per_agent = slot_state["loss_profile_ids"]
         self._context.trainable_agent_mask = slot_state["trainable_mask"]
         self._context.slot_id_lookup = slot_state["slot_lookup"]
         self._context.loss_profile_lookup = slot_state["loss_profile_lookup"]
         self._context.policy_slots = slot_state["slots"]
-        self._context.slot_policies = slot_state["slot_policies"]
         self._assign_loss_profiles(losses, slot_state["loss_profile_lookup"])
-
-        self._train_epoch_callable: Callable[[], None] = self._run_epoch
 
         self.core_loop = CoreTrainingLoop(
             policy=self._policy,
@@ -245,9 +250,6 @@ class Trainer:
 
         # Training phase
         with self.timer("_train"):
-            if self._context.training_env_id is None:
-                raise RuntimeError("Training environment slice unavailable for training phase")
-
             # ScheduleFree optimizer is in train mode for training phase
             if self._is_schedulefree:
                 self.optimizer.train()
@@ -308,30 +310,23 @@ class Trainer:
         component.register(self._context)
 
     def _build_slot_state(self, trainer_policy: Policy) -> dict[str, Any]:
-        slots_cfg = list(self._cfg.policy_slots or [])
-        trainer_slot_idx = next((idx for idx, slot in enumerate(slots_cfg) if slot.use_trainer_policy), None)
-        if not slots_cfg or trainer_slot_idx is None:
-            slots_cfg.insert(0, PolicySlotConfig(id="main", use_trainer_policy=True, trainable=True))
-        elif trainer_slot_idx != 0:
-            slots_cfg.insert(0, slots_cfg.pop(trainer_slot_idx))
+        num_agents = self._env.policy_env_info.num_agents
+        slots_cfg, slot_lookup, _, slot_ids = resolve_policy_slots(
+            self._cfg.policy_slots,
+            num_agents=num_agents,
+            agent_slot_map=self._cfg.agent_slot_map,
+            ensure_trainer_slot=True,
+        )
 
-        trainer_slot_count = sum(1 for b in slots_cfg if b.use_trainer_policy)
-        if trainer_slot_count > 1:
-            raise ValueError("Only one slot may set use_trainer_policy=True")
-
-        slot_lookup: dict[str, int] = {}
         slot_policies: dict[int, Policy] = {}
-        for slot in slots_cfg:
-            if slot.id in slot_lookup:
-                raise ValueError(f"Duplicate policy slot id '{slot.id}'")
-            slot_lookup[slot.id] = len(slot_lookup)
+        for idx, slot in enumerate(slots_cfg):
             if slot.use_trainer_policy:
                 self._set_trainable_flag(trainer_policy, slot.trainable)
-                slot_policies[slot_lookup[slot.id]] = trainer_policy
+                slot_policies[idx] = trainer_policy
             else:
                 loaded_policy = self._slot_registry.get(slot, self._env.policy_env_info, self._device)
                 self._set_trainable_flag(loaded_policy, slot.trainable)
-                slot_policies[slot_lookup[slot.id]] = loaded_policy
+                slot_policies[idx] = loaded_policy
 
         # Loss profiles (config-only in Phase 0)
         loss_profiles = dict(self._cfg.loss_profiles)
@@ -341,23 +336,10 @@ class Trainer:
 
         default_slot_profile = next(iter(loss_profiles))
 
-        num_agents = self._env.policy_env_info.num_agents
-        agent_slot_map = self._cfg.agent_slot_map
-        if agent_slot_map is None:
-            agent_slot_map = [slots_cfg[0].id for _ in range(num_agents)]
-        if len(agent_slot_map) != num_agents:
-            raise ValueError(f"agent_slot_map must have length num_agents ({num_agents}); got {len(agent_slot_map)}")
-
-        slot_ids = []
         loss_profile_ids = []
         trainable_mask = []
-        for idx, slot_id_str in enumerate(agent_slot_map):
-            if slot_id_str not in slot_lookup:
-                raise ValueError(f"agent_slot_map[{idx}] references unknown slot id '{slot_id_str}'")
-            b_idx = slot_lookup[slot_id_str]
-            slot = slots_cfg[b_idx]
-            slot_ids.append(b_idx)
-
+        for slot_idx in slot_ids:
+            slot = slots_cfg[slot_idx]
             profile_name = slot.loss_profile or default_slot_profile
             if profile_name not in loss_profile_lookup:
                 # Auto-register profile if referenced but not defined
@@ -378,6 +360,21 @@ class Trainer:
             "trainable_mask": trainable_tensor,
             "slot_policies": slot_policies,
         }
+
+    def _extend_policy_experience_spec(self, base_spec: Composite, include_slot_metadata: bool) -> Composite:
+        """Append slot/loss-profile metadata to the policy experience spec when requested."""
+
+        if not include_slot_metadata:
+            return base_spec
+
+        extras = {
+            "slot_id": UnboundedDiscrete(shape=torch.Size([]), dtype=torch.int64),
+            "loss_profile_id": UnboundedDiscrete(shape=torch.Size([]), dtype=torch.int64),
+            "is_trainable_agent": UnboundedDiscrete(shape=torch.Size([]), dtype=torch.bool),
+        }
+        merged = dict(base_spec.items())
+        merged.update(extras)
+        return Composite(merged)
 
     def _invoke_callback(self, callback_type: TrainerCallback, infos: Optional[list[dict[str, Any]]] = None) -> None:
         """Invoke all registered callbacks of the specified type.
