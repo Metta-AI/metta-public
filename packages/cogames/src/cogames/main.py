@@ -36,7 +36,14 @@ from cogames import game, verbose
 from cogames import play as play_module
 from cogames import train as train_module
 from cogames.cli.base import console
-from cogames.cli.leaderboard import leaderboard_cmd, seasons_cmd, submissions_cmd
+from cogames.cli.leaderboard import (
+    leaderboard_cmd,
+    lookup_policy_version_id,
+    parse_policy_identifier,
+    seasons_cmd,
+    submissions_cmd,
+    submit_to_season,
+)
 from cogames.cli.login import DEFAULT_COGAMES_SERVER, perform_login
 from cogames.cli.mission import (
     describe_mission,
@@ -52,7 +59,7 @@ from cogames.cli.policy import (
     policy_arg_example,
     policy_arg_w_proportion_example,
 )
-from cogames.cli.submit import DEFAULT_SUBMIT_SERVER, submit_command, upload_policy, validate_policy_spec
+from cogames.cli.submit import DEFAULT_SUBMIT_SERVER, upload_policy, validate_policy_spec
 from cogames.curricula import make_rotation
 from cogames.device import resolve_training_device
 from mettagrid.mapgen.mapgen import MapGen
@@ -995,32 +1002,16 @@ def upload_cmd(
         console.print(f"  cogames submit {result.name} --season <season-name>")
 
 
-@app.command(name="submit", help="Submit a policy to CoGames competitions")
+@app.command(name="submit", help="Submit an uploaded policy to a tournament season")
 def submit_cmd(
-    ctx: typer.Context,
-    policy: str = typer.Option(
+    policy_name: str = typer.Argument(
         ...,
-        "--policy",
-        "-p",
-        help=f"Policy specification: {policy_arg_example}",
+        help="Policy name (e.g., 'my-policy' or 'my-policy:v3' for specific version)",
     ),
-    name: str = typer.Option(
+    season: str = typer.Option(
         ...,
-        "--name",
-        "-n",
-        help="Policy name for the submission",
-    ),
-    init_kwarg: Optional[list[str]] = typer.Option(  # noqa: B008
-        None,
-        "--init-kwarg",
-        "-k",
-        help="Policy init kwargs as key=value (can be repeated)",
-    ),
-    include_files: Optional[list[str]] = typer.Option(  # noqa: B008
-        None,
-        "--include-files",
-        "-f",
-        help="Files or directories to include in submission (can be specified multiple times)",
+        "--season",
+        help="Tournament season name (required)",
     ),
     login_server: str = typer.Option(
         DEFAULT_COGAMES_SERVER,
@@ -1031,50 +1022,57 @@ def submit_cmd(
         DEFAULT_SUBMIT_SERVER,
         "--server",
         "-s",
-        help="Submission server URL",
-    ),
-    dry_run: bool = typer.Option(
-        False,
-        "--dry-run",
-        help="Run validation only without submitting",
-    ),
-    skip_validation: bool = typer.Option(
-        False,
-        "--skip-validation",
-        help="Skip policy validation in isolated environment",
-    ),
-    setup_script: Optional[str] = typer.Option(
-        None,
-        "--setup-script",
-        help="Path to a Python setup script to run before loading the policy",
+        help="Server URL",
     ),
 ) -> None:
-    """Submit a policy to CoGames competitions.
+    """Submit an uploaded policy to a tournament season.
 
-    This command validates your policy, creates a submission package,
-    and uploads it to the CoGames server.
+    First upload your policy with 'cogames upload', then submit it to
+    a tournament season with this command.
 
-    The policy will be tested in an isolated environment before submission
-    (unless --skip-validation is used).
+    Examples:
+      cogames submit my-policy --season beta
+      cogames submit my-policy:v3 --season beta
     """
-    init_kwargs: dict[str, str] = {}
-    if init_kwarg:
-        for kv in init_kwarg:
-            key, val = _parse_init_kwarg(kv)
-            init_kwargs[key] = val
+    from cogames.cli.login import CoGamesAuthenticator
 
-    submit_command(
-        ctx=ctx,
-        policy=policy,
-        name=name,
-        include_files=include_files,
-        login_server=login_server,
-        server=server,
-        dry_run=dry_run,
-        skip_validation=skip_validation,
-        init_kwargs=init_kwargs if init_kwargs else None,
-        setup_script=setup_script,
-    )
+    authenticator = CoGamesAuthenticator()
+    if not authenticator.has_saved_token(login_server):
+        console.print("[red]Error:[/red] Not authenticated.")
+        console.print("Please run: [cyan]cogames login[/cyan]")
+        raise typer.Exit(1)
+
+    token = authenticator.load_token(login_server)
+    if not token:
+        console.print(f"[red]Error:[/red] Token not found for {login_server}")
+        raise typer.Exit(1)
+
+    try:
+        name, version = parse_policy_identifier(policy_name)
+    except ValueError as e:
+        console.print(f"[red]Error:[/red] {e}")
+        raise typer.Exit(1) from None
+
+    version_str = f" v{version}" if version else " (latest)"
+    console.print(f"[bold]Submitting {name}{version_str} to season '{season}'[/bold]\n")
+
+    policy_version_id = lookup_policy_version_id(server, token, name, version)
+    if policy_version_id is None:
+        version_hint = f" v{version}" if version else ""
+        console.print(f"[red]Policy '{name}'{version_hint} not found.[/red]")
+        console.print("\nDid you upload it first? Use: [cyan]cogames upload[/cyan]")
+        raise typer.Exit(1)
+
+    console.print(f"[dim]Found policy version: {policy_version_id}[/dim]")
+
+    pools = submit_to_season(server, token, season, policy_version_id)
+    if pools is None:
+        console.print("\n[red]Submission failed.[/red]")
+        raise typer.Exit(1)
+
+    console.print(f"\n[bold green]Submitted to season '{season}'[/bold green]")
+    if pools:
+        console.print(f"[dim]Pools: {', '.join(pools)}[/dim]")
 
 
 @app.command(name="docs", help="Print documentation")
