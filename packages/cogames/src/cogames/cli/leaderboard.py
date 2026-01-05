@@ -177,3 +177,67 @@ def leaderboard_cmd(
 
     table_title = "Public Leaderboard" if view == "public" else "My Leaderboard Entries"
     _render_table(table_title, entries)
+
+
+def seasons_cmd(
+    login_server: str = typer.Option(
+        DEFAULT_COGAMES_SERVER,
+        "--login-server",
+        help="Login/authentication server URL",
+    ),
+    server: str = typer.Option(
+        DEFAULT_SUBMIT_SERVER,
+        "--server",
+        "-s",
+        help="Observatory API base URL",
+    ),
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        help="Print the raw JSON response instead of a table",
+    ),
+) -> None:
+    """List available tournament seasons."""
+    token = _load_token(login_server)
+    if not token:
+        return
+
+    try:
+        response = httpx.get(
+            f"{server}/tournament/seasons",
+            headers={"X-Auth-Token": token},
+            timeout=30.0,
+        )
+    except httpx.HTTPError as exc:
+        console.print(f"[red]Failed to reach {server}:[/red] {exc}")
+        raise typer.Exit(1) from exc
+
+    if response.status_code != 200:
+        console.print(f"[red]Request failed with status {response.status_code}[/red]")
+        console.print(f"[dim]{response.text}[/dim]")
+        raise typer.Exit(1)
+
+    seasons = response.json()
+
+    if json_output:
+        console.print(json.dumps(seasons, indent=2))
+        return
+
+    if not seasons:
+        console.print("[yellow]No seasons found.[/yellow]")
+        return
+
+    table = Table(title="Tournament Seasons", box=box.SIMPLE_HEAVY, show_lines=False, pad_edge=False)
+    table.add_column("Season", style="bold cyan")
+    table.add_column("Description", style="white")
+    table.add_column("Pools", style="dim")
+
+    for season in seasons:
+        name = season.get("name", "?")
+        desc = season.get("description", {})
+        summary = desc.get("summary", "") if isinstance(desc, dict) else ""
+        pools = season.get("pools", [])
+        pools_str = ", ".join(pools) if pools else "—"
+        table.add_row(name, summary, pools_str)
+
+    console.print(table)
