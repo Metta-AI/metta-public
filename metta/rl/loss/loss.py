@@ -120,6 +120,14 @@ class LossConfig(Config):
         raise NotImplementedError("Subclasses must implement create method")
 
 
+@dataclass(frozen=True)
+class MaskMeta:
+    agent_mask: Optional[torch.Tensor]
+    agent_axis: Optional[int]
+    mask_flat: Optional[torch.Tensor]
+    mask_shape: tuple[int, ...]
+
+
 @dataclass(slots=True)
 class Loss:
     """Base class coordinating rollout and training behaviour for concrete losses."""
@@ -131,13 +139,13 @@ class Loss:
     instance_name: str
     cfg: LossConfig
 
+    trainable_only: bool = False
+    loss_profiles: set[int] | None = None
     policy_experience_spec: Composite | None = None
     replay: Experience | None = None
     loss_tracker: dict[str, list[float]] | None = None
     _zero_tensor: Tensor | None = None
     _context: ComponentContext | None = None
-    trainable_only: bool = False
-    loss_profiles: set[int] | None = None
 
     _state_attrs: set[str] = field(default_factory=set, init=False, repr=False)
 
@@ -198,8 +206,7 @@ class Loss:
         ctx = self._ensure_context(context)
         if not self._loss_gate_allows("train", ctx):
             return self._zero(), shared_loss_data, False
-        filtered = self._filter_minibatch(shared_loss_data)
-        return self.run_train(filtered, ctx, mb_idx)
+        return self.run_train(shared_loss_data, ctx, mb_idx)
 
     def run_train(
         self,
@@ -267,73 +274,186 @@ class Loss:
     def attach_replay_buffer(self, experience: Experience) -> None:
         """Attach the replay buffer to the loss."""
         self.replay = experience
-        self.policy_experience_spec = experience.policy_experience_spec
+        # Align with replay layout so slot metadata survives policy TD prep
+        spec = getattr(experience, "experience_spec", None)
+        if spec is None:
+            spec = getattr(experience.buffer, "spec", None)
+        if spec is not None:
+            self.policy_experience_spec = spec
 
     def _filter_minibatch(self, shared_loss_data: TensorDict) -> TensorDict:
-        """Filter minibatch rows by slot profile/trainable flags."""
+        """Filter minibatch rows by slot profile/trainable flags.
+
+        Returns a clone of ``shared_loss_data`` with mask metadata attached at
+        ``_applied_mask`` so downstream consumers can apply the same masking to
+        auxiliary tensors (e.g., advantages, priorities).
+        """
 
         mb = shared_loss_data["sampled_mb"]
 
-        profiles = getattr(self, "loss_profiles", None)
         mask = None
-        if profiles is not None:
-            pid = mb["loss_profile_id"]
-            mask = torch.isin(pid, torch.as_tensor(list(profiles), device=pid.device))
-
+        if (profiles := getattr(self, "loss_profiles", None)) is not None:
+            mask = torch.isin(mb["loss_profile_id"], torch.as_tensor(list(profiles), device=mb.device))
         if getattr(self, "trainable_only", False):
-            train_mask = mb["is_trainable_agent"]
-            mask = train_mask if mask is None else mask & train_mask
-
+            mask = mb["is_trainable_agent"] if mask is None else mask & mb["is_trainable_agent"]
         if mask is None:
             return shared_loss_data
+        mask_shape = mask.shape
 
-        if mask.dim() == 1:
-            row_mask = mask
-        elif mask.dim() == len(mb.batch_size):
-            row_mask = mask.any(dim=-1)
-        else:
-            raise ValueError(
-                "loss_profile_id/is_trainable_agent must be row-aligned scalars; "
-                f"got mask shape {tuple(mask.shape)} for minibatch {tuple(mb.batch_size)}"
-            )
+        agent_mask = None
+        agent_axis = None
+        if mask.dim() == 2:
+            # If each row is constant across time, drop non-trainable agents but keep time intact.
+            first_step = mask[:, :1]
+            if torch.equal(mask, first_step.expand_as(mask)):
+                agent_mask = mask[:, 0]
+                agent_axis = 0
+            else:
+                # Fallback for [envs, agents] style masks: constant across rows, keep agent axis.
+                first_row = mask[0]
+                if torch.equal(mask, first_row.expand_as(mask)):
+                    agent_mask = first_row
+                    agent_axis = 1
+        elif mask.dim() > 2:
+            mask_2d = mask.reshape(-1, mask_shape[-1])
+            if mask_2d.numel() > 0:
+                first_row = mask_2d[0]
+                if torch.equal(mask_2d, first_row.expand_as(mask_2d)):
+                    agent_mask = first_row
+                    agent_axis = -1
 
         filtered = shared_loss_data.clone()
-        filtered["sampled_mb"] = mb[row_mask]
 
-        for key, value in list(filtered.items()):
-            if key == "sampled_mb":
-                continue
-            filtered[key] = self._apply_row_mask(value, row_mask)
+        if agent_mask is not None:
+            # Preserve leading batch dims, drop non-trainable agents.
+            agent_idx = agent_mask.nonzero(as_tuple=False).squeeze(-1)
+
+            def _mask_agent_tensor(t: torch.Tensor) -> torch.Tensor:
+                lead = len(mask_shape)
+                if t.dim() < lead:
+                    return t
+                if tuple(t.shape[:lead]) != mask_shape:
+                    return t
+                rest_shape = t.shape[lead:]
+                if agent_axis in (0, -lead):
+                    t_sel = t.index_select(0, agent_idx)
+                    new_shape = (int(agent_idx.numel()), *mask_shape[1:], *rest_shape)
+                    return t_sel.reshape(new_shape)
+                if agent_axis in (lead - 1, -1):
+                    t_view = t.reshape(-1, mask_shape[-1], *rest_shape)
+                    t_sel = t_view.index_select(1, agent_idx)
+                    new_shape = (*mask_shape[:-1], int(agent_idx.numel()), *rest_shape)
+                    return t_sel.reshape(new_shape)
+                return t
+
+            if agent_axis in (0, -len(mask_shape)):
+                new_batch = (int(agent_idx.numel()), *mask_shape[1:])
+            else:
+                new_batch = (*mask_shape[:-1], int(agent_idx.numel()))
+            filtered["sampled_mb"] = TensorDict(
+                {k: _mask_agent_tensor(v) for k, v in mb.items()},
+                batch_size=new_batch,
+                device=mb.device,
+            )
+            mask_meta = MaskMeta(agent_mask=agent_mask, agent_axis=agent_axis, mask_flat=None, mask_shape=mask_shape)
+            for key, value in list(filtered.items()):
+                if key == "sampled_mb":
+                    continue
+                filtered[key] = self._apply_row_mask(value, mask_meta)
+
+            filtered["_applied_mask"] = NonTensorData(mask_meta)
+        else:
+            # Mixed mask across batch: flatten and mask.
+            mask_flat = mask.flatten()
+            mb_flat = mb.flatten()
+
+            filtered["sampled_mb"] = mb_flat[mask_flat]
+
+            mask_meta = MaskMeta(agent_mask=None, agent_axis=None, mask_flat=mask_flat, mask_shape=mask_shape)
+            for key, value in list(filtered.items()):
+                if key == "sampled_mb":
+                    continue
+                filtered[key] = self._apply_row_mask(value, mask_meta)
+
+            filtered["_applied_mask"] = NonTensorData(mask_meta)
 
         return filtered
 
-    def _apply_row_mask(self, value: Any, row_mask: torch.Tensor) -> Any:
-        rows = row_mask.numel()
+    def _apply_row_mask(self, value: Any, mask_meta: MaskMeta) -> Any:
+        """Apply either a flattened mask or per-agent mask to a value."""
+
+        agent_mask = mask_meta.agent_mask
+        agent_axis = mask_meta.agent_axis
+        mask_flat = mask_meta.mask_flat
+        mask_shape = mask_meta.mask_shape
+
+        def apply_flat(t: torch.Tensor) -> torch.Tensor:
+            """Mask tensors when mask varies within the batch/agent grid."""
+
+            assert mask_flat is not None
+            target = mask_flat.numel()
+            lead = len(mask_shape)
+
+            if tuple(t.shape[:lead]) == mask_shape:
+                return t.reshape(target, *t.shape[lead:])[mask_flat]
+
+            if t.shape and t.shape[0] == target:
+                return t[mask_flat]
+
+            if lead > 1 and t.shape and t.shape[0] == mask_shape[0]:
+                repeat = int(target // t.shape[0])
+                expanded = t.repeat_interleave(repeat, dim=0)
+                return expanded[mask_flat]
+
+            return t
+
+        def apply_agent(t: torch.Tensor) -> torch.Tensor:
+            assert agent_mask is not None
+            agent_idx = agent_mask.nonzero(as_tuple=False).squeeze(-1)
+            lead = len(mask_shape)
+            if t.dim() < lead:
+                return t
+            if tuple(t.shape[:lead]) != mask_shape:
+                return t
+            if agent_axis in (0, -lead):
+                return t.index_select(0, agent_idx)
+            if agent_axis in (lead - 1, -1):
+                return t.index_select(lead - 1, agent_idx)
+            return t
+
+        masker = apply_agent if agent_mask is not None else apply_flat
+
+        def apply_tensordict(td: TensorDict) -> TensorDict:
+            if agent_mask is not None:
+                agent_idx = agent_mask.nonzero(as_tuple=False).squeeze(-1)
+                if agent_axis in (0, -len(mask_shape)):
+                    new_batch = (int(agent_idx.numel()), *mask_shape[1:])
+                else:
+                    new_batch = (*mask_shape[:-1], int(agent_idx.numel()))
+                masked = TensorDict({}, batch_size=new_batch, device=td.device)
+                for key in td.keys(include_nested=True, leaves_only=True):
+                    item = td.get(key)
+                    if isinstance(item, torch.Tensor):
+                        masked.set(key, apply_agent(item))
+                    else:
+                        masked.set(key, item)
+                return masked
+            assert mask_flat is not None
+            return td.flatten()[mask_flat]
 
         if isinstance(value, NonTensorData):
             data = value.data
-            if hasattr(data, "shape") and getattr(data, "shape", None):
-                if data.shape[0] != rows:
-                    return value
-                mask = row_mask.to(device=getattr(data, "device", row_mask.device))
-                return NonTensorData(data[mask])
-            bool_mask = row_mask.cpu().tolist()
-            if len(data) != rows:
-                return value
-            return NonTensorData([entry for entry, keep in zip(data, bool_mask, strict=False) if keep])
-
+            return NonTensorData(masker(data)) if hasattr(data, "shape") else value
+        if isinstance(value, TensorDict):
+            return apply_tensordict(value)
         if isinstance(value, torch.Tensor):
-            if value.shape[:1] != (rows,):
-                raise ValueError(f"Row-aligned tensor expected leading dim {rows}, got {value.shape[0]}")
-            return value[row_mask]
-
+            return masker(value)
         if hasattr(value, "batch_size"):
-            bs = value.batch_size
-            if len(bs) < 1 or bs[0] != rows:
-                raise ValueError(f"Row-aligned object expected batch[0]=={rows}, got {bs}")
-            return value[row_mask]
-
-        raise TypeError(f"Unsupported row-aligned value type: {type(value).__name__}")
+            try:
+                return masker(value)
+            except Exception:
+                return value
+        return value
 
     # End utility helpers
 
