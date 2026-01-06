@@ -68,27 +68,6 @@ def create_episode_job(job: JobRequest) -> str:
             )
             volume_mounts.append(client.V1VolumeMount(name=vol_name, mount_path=container_path))
 
-    tolerations: list[client.V1Toleration] | None = (
-        [
-            client.V1Toleration(
-                key="workload-type",
-                operator="Equal",
-                value="jobs",
-                effect="NoSchedule",
-            )
-        ]
-        if not cfg.LOCAL_DEV
-        else None
-    )
-
-    node_selector = (
-        {
-            "workload-type": "jobs",
-        }
-        if not cfg.LOCAL_DEV
-        else None
-    )
-
     k8s_job = client.V1Job(
         metadata=client.V1ObjectMeta(
             name=job_name,
@@ -104,23 +83,15 @@ def create_episode_job(job: JobRequest) -> str:
             # Longer TTL gives watcher time to catch up if it restarts
             ttl_seconds_after_finished=3600,
             template=client.V1PodTemplateSpec(
-                metadata=client.V1ObjectMeta(
-                    labels=labels,
-                    annotations={
-                        "karpenter.sh/do-not-disrupt": "true",
-                    },
-                ),
+                metadata=client.V1ObjectMeta(labels=labels),
                 spec=client.V1PodSpec(
                     restart_policy="Never",
-                    service_account_name="episode-runner" if not cfg.LOCAL_DEV else None,
-                    volumes=volumes,
-                    tolerations=tolerations,
-                    node_selector=node_selector,
+                    volumes=volumes if volumes else None,
                     containers=[
                         client.V1Container(
                             name="worker",
                             image=cfg.EPISODE_RUNNER_IMAGE,
-                            image_pull_policy="IfNotPresent" if cfg.LOCAL_DEV else "Always",
+                            image_pull_policy="IfNotPresent",
                             command=[
                                 "uv",
                                 "run",
@@ -139,10 +110,10 @@ def create_episode_job(job: JobRequest) -> str:
                                 if cfg.LOCAL_DEV and cfg.LOCAL_DEV_AWS_PROFILE
                                 else []
                             ),
-                            volume_mounts=volume_mounts,
+                            volume_mounts=volume_mounts if volume_mounts else None,
                             resources=client.V1ResourceRequirements(
-                                requests={"cpu": "3", "memory": ("8Gi" if cfg.LOCAL_DEV else "16Gi")},
-                                limits={"cpu": "4", "memory": ("12Gi" if cfg.LOCAL_DEV else "24Gi")},
+                                requests={"cpu": "3", "memory": "3Gi"},
+                                limits={"cpu": "4", "memory": "6Gi"},
                             ),
                         )
                     ],

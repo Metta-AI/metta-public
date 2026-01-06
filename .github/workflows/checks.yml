@@ -94,6 +94,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       has_relevant_changes: ${{ steps.check_py_files.outputs.has_relevant_changes }}
+      observatory_has_changes: ${{ steps.check_observatory_files.outputs.has_relevant_changes }}
       app_backend_has_changes: ${{ steps.check_app_backend_files.outputs.has_relevant_changes }}
       run_test: ${{ steps.determine_tasks.outputs.run_test }}
       run_benchmark: ${{ steps.determine_tasks.outputs.run_benchmark }}
@@ -110,8 +111,16 @@ jobs:
         id: check_py_files
         uses: ./.github/actions/file-changes
         with:
-          patterns: "**/*.py,**/*.cpp,**/*.hpp,**/*.toml,**/conftest.py,**/pyproject.toml,**/pytest.ini,.github/workflows/*.yml"
-          specific_files: "uv.lock,README.md"
+          patterns: "**/*.py,**/*.cpp,**/*.hpp,**/*.md,**/*.toml,**/conftest.py,**/pyproject.toml,**/pytest.ini,.github/workflows/*.yml"
+          specific_files: "uv.lock"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check for observatory file changes
+        id: check_observatory_files
+        uses: ./.github/actions/file-changes
+        with:
+          patterns: "observatory/**/*.ts,observatory/**/*.tsx,observatory/**/*.js,observatory/**/*.jsx"
+          specific_files: "observatory/package.json,observatory/tsconfig.json,observatory/tsconfig.node.json"
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Check for app_backend file changes
@@ -129,8 +138,8 @@ jobs:
             # Use workflow dispatch inputs for manual runs
             RUN_TEST="${{ github.event.inputs.run_test }}"
             RUN_BENCHMARK="${{ github.event.inputs.run_benchmark }}"
-          elif [[ "${{ steps.check_py_files.outputs.has_relevant_changes }}" == "false" ]]; then
-            # Skip everything when no relevant files changed (PRs, merge queue, pushes)
+          elif [[ "${{ github.event_name }}" == "pull_request" && "${{ steps.check_py_files.outputs.has_relevant_changes }}" == "false" ]]; then
+            # Skip everything for PRs with no relevant changes=
             RUN_TEST="false"
             RUN_BENCHMARK="false"
             echo "::notice title=Skipping Tasks::Skipping all tasks because no relevant files have changed"
@@ -177,13 +186,46 @@ jobs:
       - name: Run linting and formatting
         run: uv run python .github/scripts/run_ci_stage.py lint
 
+  observatory-typescript-check:
+    name: "Observatory TypeScript Check"
+    needs: [graphite-ci-optimizer, setup-checks]
+    if: |
+      (needs.graphite-ci-optimizer.outputs.should_skip == 'false') &&
+      (needs.setup-checks.outputs.observatory_has_changes == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --filter @softmax/observatory
+
+      - name: TypeScript compilation check
+        run: |
+          cd observatory
+          pnpm run type-check
+
+      - name: Run linting
+        run: |
+          cd observatory
+          pnpm run lint
+
   python-tests:
     name: "Tests - Python"
     needs: [graphite-ci-optimizer, setup-checks]
     if: |
       (needs.graphite-ci-optimizer.outputs.should_skip == 'false') &&
       (needs.setup-checks.outputs.run_test == 'true')
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-8core
     timeout-minutes: 30
     steps:
       - name: Checkout code
@@ -215,8 +257,6 @@ jobs:
 
       - name: Run Python tests and benchmarks
         shell: bash
-        env:
-          DD_CIVISIBILITY_LOG_LEVEL: warning
         run: |
           set -eo pipefail
           ARGS=()
@@ -260,7 +300,7 @@ jobs:
     if: |
       (needs.graphite-ci-optimizer.outputs.should_skip == 'false') &&
       (needs.setup-checks.outputs.run_test == 'true')
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-4core
     timeout-minutes: 10
     steps:
       - name: Checkout code
