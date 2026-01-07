@@ -148,13 +148,13 @@ def train(
         policy_architecture = CortexBaseConfig(stack_cfg=stack_cfg, dtype=dtype)
 
     losses_config = LossesConfig()
-    default_teacher_steps = 600_000_000
+    default_teacher_steps = 1_000_000_000
     teacher = teacher or TeacherConfig(
         policy_uri="s3://softmax-public/policies/subho.abes.vit_baseline/subho.abes.vit_baseline:v2340.mpt",
         mode="eer_kickstarter",
     )
-    losses_config.sliced_kickstarter.action_loss_coef = 1.0
-    losses_config.sliced_kickstarter.value_loss_coef = 0.0
+    # losses_config.eer_kickstarter.action_loss_coef = 1.0
+    # losses_config.eer_kickstarter.value_loss_coef = 0.0
 
     trainer_cfg = TrainerConfig(losses=losses_config)
     trainer_cfg = trainer_cfg.model_copy(update=trainer_updates)

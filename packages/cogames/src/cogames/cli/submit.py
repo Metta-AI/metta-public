@@ -1,7 +1,5 @@
 """Policy submission command for CoGames."""
 
-from __future__ import annotations
-
 import os
 import shutil
 import subprocess
@@ -10,19 +8,14 @@ import uuid
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import httpx
 import typer
 from rich.console import Console
 
 from cogames.cli.base import console
-from cogames.cli.login import DEFAULT_COGAMES_SERVER
+from cogames.cli.login import DEFAULT_COGAMES_SERVER, CoGamesAuthenticator
 from cogames.cli.policy import PolicySpec, get_policy_spec
-
-if TYPE_CHECKING:
-    from cogames.cli.client import TournamentServerClient
-
 from mettagrid.policy.loader import initialize_or_load_policy
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 from mettagrid.policy.submission import POLICY_SPEC_FILENAME, SubmissionPolicySpec
@@ -38,19 +31,29 @@ class UploadResult:
 
 
 def validate_paths(paths: list[str], console: Console) -> list[Path]:
-    """Validate paths are within CWD and return them as relative paths."""
-    cwd = Path.cwd().resolve()
+    """Validate that all paths are relative and within CWD.
+
+    Ensures paths don't escape the current working directory using '../'.
+    Returns list of resolved Path objects.
+    """
+    cwd = Path.cwd()
     validated_paths = []
 
     for path_str in paths:
-        raw_path = Path(path_str).expanduser()
+        path = Path(path_str)
+
+        # Check if path is absolute
+        if path.is_absolute():
+            console.print(f"[red]Error:[/red] Path must be relative: {path_str}")
+            raise ValueError(f"Absolute paths not allowed: {path_str}")
 
         # Resolve the path and check it's within CWD
         try:
-            resolved = raw_path.resolve() if raw_path.is_absolute() else (cwd / raw_path).resolve()
-            relative = resolved.relative_to(cwd)
+            resolved = (cwd / path).resolve()
+            # Check if resolved path is under CWD
+            resolved.relative_to(cwd)
         except ValueError:
-            console.print(f"[red]Error:[/red] Path must be within the current directory: {path_str}")
+            console.print(f"[red]Error:[/red] Path escapes current directory: {path_str}")
             raise ValueError(f"Path escapes CWD: {path_str}") from None
 
         # Check if path exists
@@ -58,87 +61,9 @@ def validate_paths(paths: list[str], console: Console) -> list[Path]:
             console.print(f"[red]Error:[/red] Path does not exist: {path_str}")
             raise FileNotFoundError(f"Path not found: {path_str}")
 
-        validated_paths.append(relative)
+        validated_paths.append(path)
 
     return validated_paths
-
-
-def _maybe_resolve_checkpoint_bundle_uri(policy: str) -> tuple[Path, bool] | None:
-    """Return (local_zip_path, cleanup) if policy points to a checkpoint bundle URI."""
-    from mettagrid.policy.prepare_policy_spec import download_policy_spec_from_s3_as_zip
-    from mettagrid.util.uri_resolvers.schemes import parse_uri, resolve_uri
-
-    first = policy.split(",", 1)[0].strip()
-    parsed = parse_uri(first, allow_none=True, default_scheme=None)
-    if parsed is None or parsed.scheme not in {"file", "s3"}:
-        return None
-
-    resolved = resolve_uri(first)
-    if resolved.scheme == "s3":
-        if not resolved.canonical.endswith(".zip"):
-            raise ValueError("S3 policy specs must be .zip bundles.")
-        return download_policy_spec_from_s3_as_zip(resolved.canonical), False
-
-    local_path = resolved.local_path
-    if local_path is None:
-        raise ValueError(f"Cannot resolve local path for URI: {policy}")
-    if not local_path.exists():
-        raise FileNotFoundError(f"Bundle path not found: {local_path}")
-    if local_path.is_dir():
-        return _zip_directory_bundle(local_path), True
-    if local_path.suffix == ".zip":
-        return local_path, False
-    raise ValueError("Checkpoint bundle must be a directory or .zip file.")
-
-
-def _zip_directory_bundle(bundle_dir: Path) -> Path:
-    zip_fd, zip_path = tempfile.mkstemp(suffix=".zip", prefix="cogames_bundle_")
-    os.close(zip_fd)
-
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-        for file_path in bundle_dir.rglob("*"):
-            if file_path.is_file():
-                zipf.write(file_path, arcname=file_path.relative_to(bundle_dir))
-
-    return Path(zip_path)
-
-
-def validate_bundle_in_isolation(policy_zip: Path, console: Console) -> bool:
-    """Validate a checkpoint bundle zip works in isolated environment."""
-    console.print("[dim]Testing policy bundle can run 10 steps on machina_1...[/dim]")
-
-    temp_dir = None
-    try:
-        temp_dir = create_temp_validation_env()
-        bundle_name = policy_zip.name
-        shutil.copy2(policy_zip, temp_dir / bundle_name)
-
-        env = os.environ.copy()
-        env["UV_NO_CACHE"] = "1"
-
-        res = subprocess.run(
-            ["uv", "run", "cogames", "validate-policy", f"file://./{bundle_name}"],
-            cwd=temp_dir,
-            capture_output=True,
-            text=True,
-            timeout=300,
-            env=env,
-        )
-        if res.returncode != 0:
-            console.print("[red]Validation failed[/red]")
-            console.print(f"\n[red]Error:[/red]\n{res.stderr}")
-            if res.stdout:
-                console.print(f"\n[dim]Output:[/dim]\n{res.stdout}")
-            return False
-
-        console.print("[green]Validation passed[/green]")
-        return True
-    except subprocess.TimeoutExpired:
-        console.print("[red]Validation timed out after 5 minutes[/red]")
-        return False
-    finally:
-        if temp_dir and temp_dir.exists():
-            shutil.rmtree(temp_dir)
 
 
 def get_latest_cogames_version() -> str:
@@ -148,7 +73,7 @@ def get_latest_cogames_version() -> str:
     return response.json()["info"]["version"]
 
 
-def create_temp_validation_env() -> Path:
+def create_temp_validation_env(console: Console) -> Path:
     """Create a temporary directory with a minimal pyproject.toml.
 
     The pyproject.toml depends on the latest published cogames package.
@@ -171,10 +96,11 @@ build-backend = "setuptools.build_meta"
     pyproject_path = temp_dir / "pyproject.toml"
     pyproject_path.write_text(pyproject_content)
 
+    console.print(f"[dim]Created validation environment: {temp_dir}[/dim]")
     return temp_dir
 
 
-def copy_files_maintaining_structure(files: list[Path], dest_dir: Path) -> None:
+def copy_files_maintaining_structure(files: list[Path], dest_dir: Path, console: Console) -> None:
     """Copy files to destination, maintaining directory structure.
 
     If a file is 'train_dir/model.pt', it will be copied to 'dest_dir/train_dir/model.pt'.
@@ -183,8 +109,12 @@ def copy_files_maintaining_structure(files: list[Path], dest_dir: Path) -> None:
         dest_path = dest_dir / file_path
 
         if file_path.is_dir():
+            # Copy entire directory
+            console.print(f"[dim]Copying directory: {file_path}[/dim]")
             shutil.copytree(file_path, dest_path, dirs_exist_ok=True)
         else:
+            # Copy single file
+            console.print(f"[dim]Copying file: {file_path}[/dim]")
             dest_path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(file_path, dest_path)
 
@@ -234,13 +164,16 @@ def validate_policy_in_isolation(
             parts.append(f"kw.{key}={value}")
         return ",".join(parts)
 
-    console.print("[dim]Testing policy can run 10 steps on machina_1...[/dim]")
-
     temp_dir = None
     try:
-        temp_dir = create_temp_validation_env()
-        copy_files_maintaining_structure(include_files, temp_dir)
+        # Create temp validation environment
+        temp_dir = create_temp_validation_env(console)
 
+        # Copy include files maintaining structure
+        console.print("[yellow]Copying files to validation environment...[/yellow]")
+        copy_files_maintaining_structure(include_files, temp_dir, console)
+
+        # Build cogames eval command
         policy_arg = _format_policy_arg(policy_spec)
 
         def _run_from_tmp_dir(cmd: list[str]) -> subprocess.CompletedProcess:
@@ -255,13 +188,16 @@ def validate_policy_in_isolation(
                 env=env,
             )
             if not res.returncode == 0:
-                console.print("[red]Validation failed[/red]")
-                console.print(f"\n[red]Error:[/red]\n{res.stderr}")
+                console.print("[red]✗ Setting up validation environment failed![/red]")
+                console.print("\n[red]Error output:[/red]")
+                console.print(res.stderr)
                 if res.stdout:
-                    console.print(f"\n[dim]Output:[/dim]\n{res.stdout}")
-                raise Exception("Validation failed")
+                    console.print("\n[dim]Standard output:[/dim]")
+                    console.print(res.stdout)
+                raise Exception("Setting up validation environment failed")
             return res
 
+        console.print("[yellow] Validating policy...[/yellow]")
         _run_from_tmp_dir(["uv", "run", "cogames", "version"])
 
         validate_cmd = [
@@ -274,24 +210,30 @@ def validate_policy_in_isolation(
         if setup_script:
             validate_cmd.extend(["--setup-script", setup_script])
 
-        _run_from_tmp_dir(validate_cmd)
+        result = _run_from_tmp_dir(validate_cmd)
 
-        console.print("[green]Validation passed[/green]")
+        console.print(f"[dim]Validation result: {result.stdout.strip()}[/dim]")
+
+        console.print("[green]✓ Validation passed![/green]")
         return True
 
     except subprocess.TimeoutExpired:
-        console.print("[red]Validation timed out after 5 minutes[/red]")
+        console.print("[red]✗ Validation timed out after 5 minutes[/red]")
         return False
-    except Exception:
+    except Exception as e:
+        console.print(f"[red]✗ Validation error: {e}[/red]")
         return False
     finally:
+        # Clean up temp directory
         if temp_dir and temp_dir.exists():
             shutil.rmtree(temp_dir)
+            console.print("[dim]Cleaned up validation environment[/dim]")
 
 
 def create_submission_zip(
     include_files: list[Path],
     policy_spec: PolicySpec,
+    console: Console,
     setup_script: str | None = None,
 ) -> Path:
     """Create a zip file containing all include-files.
@@ -299,8 +241,11 @@ def create_submission_zip(
     Maintains directory structure exactly as provided.
     Returns path to created zip file.
     """
+    # Create temp zip file
     zip_fd, zip_path = tempfile.mkstemp(suffix=".zip", prefix="cogames_submission_")
     os.close(zip_fd)
+
+    console.print("[yellow]Creating submission zip...[/yellow]")
 
     submission_spec = SubmissionPolicySpec(
         class_path=policy_spec.class_path,
@@ -314,45 +259,59 @@ def create_submission_zip(
 
         for file_path in include_files:
             if file_path.is_dir():
+                # Add all files in directory recursively
                 for root, _, files in os.walk(file_path):
                     for file in files:
                         file_full_path = Path(root) / file
-                        zipf.write(file_full_path, arcname=file_full_path)
+                        arcname = file_full_path
+                        console.print(f"[dim]  Adding: {arcname}[/dim]")
+                        zipf.write(file_full_path, arcname=arcname)
             else:
+                # Add single file
+                console.print(f"[dim]  Adding: {file_path}[/dim]")
                 zipf.write(file_path, arcname=file_path)
 
+    console.print(f"[green]✓ Created zip: {zip_path}[/green]")
     return Path(zip_path)
 
 
 def upload_submission(
-    client: TournamentServerClient,
     zip_path: Path,
     submission_name: str,
+    token: str,
+    submit_server_url: str,
     console: Console,
 ) -> UploadResult | None:
     """Upload submission to CoGames backend using a presigned S3 URL."""
-    console.print("[bold]Uploading[/bold]")
+    console.print("[yellow]Uploading submission...[/yellow]")
+
+    headers = {"X-Auth-Token": token}
 
     try:
-        presigned_data = client.get_presigned_upload_url()
+        presigned_response = httpx.post(
+            f"{submit_server_url}/stats/policies/submit/presigned-url",
+            headers=headers,
+            timeout=60.0,
+        )
+
+        if presigned_response.status_code != 200:
+            console.print(f"[red]✗ Failed to get upload URL ({presigned_response.status_code})[/red]")
+            console.print(f"[red]Response: {presigned_response.text}[/red]")
+            return None
+
+        presigned_data = presigned_response.json()
         upload_url = presigned_data.get("upload_url")
         upload_id = presigned_data.get("upload_id")
 
         if not upload_url or not upload_id:
-            console.print("[red]Upload URL missing from response[/red]")
+            console.print("[red]✗ Upload URL missing from response[/red]")
             return None
     except httpx.TimeoutException:
-        console.print("[red]Timed out while requesting upload URL[/red]")
-        return None
-    except httpx.HTTPStatusError as exc:
-        console.print(f"[red]Failed to get upload URL ({exc.response.status_code})[/red]")
-        console.print(f"[dim]{exc.response.text}[/dim]")
+        console.print("[red]✗ Timed out while requesting presigned URL[/red]")
         return None
     except Exception as e:
-        console.print(f"[red]Error requesting upload URL: {e}[/red]")
+        console.print(f"[red]✗ Error requesting presigned URL: {e}[/red]")
         return None
-
-    console.print("[dim]Uploading to storage...[/dim]")
 
     try:
         with open(zip_path, "rb") as f:
@@ -360,92 +319,60 @@ def upload_submission(
                 upload_url,
                 content=f,
                 headers={"Content-Type": "application/zip"},
-                timeout=600.0,
+                timeout=600.0,  # Allow large uploads
             )
         upload_response.raise_for_status()
     except httpx.TimeoutException:
-        console.print("[red]Upload timed out after 10 minutes[/red]")
+        console.print("[red]✗ Upload timed out after 10 minutes[/red]")
         return None
     except httpx.HTTPStatusError as exc:
-        console.print(f"[red]Upload failed with status {exc.response.status_code}[/red]")
-        console.print(f"[dim]{exc.response.text}[/dim]")
+        console.print(f"[red]✗ Upload failed with status {exc.response.status_code}[/red]")
+        console.print(f"[red]Response: {exc.response.text}[/red]")
         return None
     except Exception as e:
-        console.print(f"[red]Upload error: {e}[/red]")
+        console.print(f"[red]✗ Upload error: {e}[/red]")
         return None
 
-    console.print("[dim]Registering policy...[/dim]")
+    console.print("[dim]  Uploaded successfully. Registering...[/dim]")
 
     try:
-        result = client.complete_policy_upload(upload_id, submission_name)
-        submission_id = result.get("id")
-        name = result.get("name")
-        version = result.get("version")
-        if submission_id is not None and name is not None and version is not None:
-            try:
-                return UploadResult(
-                    policy_version_id=uuid.UUID(str(submission_id)),
-                    name=name,
-                    version=version,
-                )
-            except ValueError:
-                console.print(f"[red]Invalid submission ID returned: {submission_id}[/red]")
-                return None
+        complete_response = httpx.post(
+            f"{submit_server_url}/stats/policies/submit/complete",
+            json={"upload_id": upload_id, "name": submission_name},
+            headers=headers,
+            timeout=120.0,
+        )
 
-        console.print("[red]Missing fields in response[/red]")
+        if complete_response.status_code == 200:
+            result = complete_response.json()
+            console.print("[green]✓ Submitted successfully![/green]")
+            submission_id = result.get("id")
+            name = result.get("name")
+            version = result.get("version")
+            if submission_id is not None and name is not None and version is not None:
+                try:
+                    return UploadResult(
+                        policy_version_id=uuid.UUID(str(submission_id)),
+                        name=name,
+                        version=version,
+                    )
+                except ValueError:
+                    console.print(f"[red]✗ Invalid submission ID returned: {submission_id}[/red]")
+                    return None
+
+            console.print("[red]✗ Missing fields in response[/red]")
+            return None
+
+        console.print(f"[red]✗ Submission finalize failed with status {complete_response.status_code}[/red]")
+        console.print(f"[red]Response: {complete_response.text}[/red]")
         return None
+
     except httpx.TimeoutException:
-        console.print("[red]Registration timed out[/red]")
-        return None
-    except httpx.HTTPStatusError as exc:
-        console.print(f"[red]Registration failed with status {exc.response.status_code}[/red]")
-        console.print(f"[dim]{exc.response.text}[/dim]")
+        console.print("[red]✗ Finalizing submission timed out[/red]")
         return None
     except Exception as e:
-        console.print(f"[red]Registration error: {e}[/red]")
+        console.print(f"[red]✗ Submission finalize error: {e}[/red]")
         return None
-
-
-def _upload_policy_bundle(
-    bundle_result: tuple[Path, bool],
-    *,
-    client: TournamentServerClient,
-    name: str,
-    console: Console,
-    init_kwargs: dict[str, str] | None,
-    include_files: list[str] | None,
-    setup_script: str | None,
-    skip_validation: bool,
-    dry_run: bool,
-) -> UploadResult | None:
-    bundle_zip, cleanup_bundle_zip = bundle_result
-
-    try:
-        if init_kwargs or include_files or setup_script:
-            console.print("[red]Error:[/red] Extra files/kwargs are not supported when uploading a bundle URI.")
-            console.print("Upload the bundle as-is, or use class=... with local files to build a new submission zip.")
-            return None
-
-        if not skip_validation:
-            if not validate_bundle_in_isolation(bundle_zip, console):
-                console.print("\n[red]Upload aborted due to validation failure.[/red]")
-                return None
-        else:
-            console.print("[dim]Skipping validation[/dim]")
-
-        if dry_run:
-            console.print("[green]Dry run complete[/green]")
-            return None
-
-        with client:
-            result = upload_submission(client, bundle_zip, name, console)
-        if not result:
-            console.print("\n[red]Upload failed.[/red]")
-            return None
-        return result
-    finally:
-        if cleanup_bundle_zip and bundle_zip.exists():
-            bundle_zip.unlink()
 
 
 def upload_policy(
@@ -465,33 +392,25 @@ def upload_policy(
     Returns UploadResult with policy_version_id, name, and version on success.
     Returns None on failure.
     """
-    from cogames.cli.client import TournamentServerClient
-
     if dry_run:
-        console.print("[dim]Dry run mode - no upload[/dim]\n")
+        console.print("[bold]CoGames Policy Upload (DRY RUN)[/bold]\n")
+        console.print("[yellow]Running in dry-run mode - validation only, no upload[/yellow]\n")
+    else:
+        console.print("[bold]CoGames Policy Upload[/bold]\n")
 
-    client = TournamentServerClient.from_login(server_url=server, login_server=login_server)
-    if not client:
+    if skip_validation:
+        console.print("[yellow]Skipping policy validation (--skip-validation)[/yellow]\n")
+
+    authenticator = CoGamesAuthenticator()
+    if not authenticator.has_saved_token(login_server):
+        console.print("[red]Error:[/red] Not authenticated.")
+        console.print("Please run: [cyan]cogames login[/cyan]")
         return None
 
-    try:
-        bundle_result = _maybe_resolve_checkpoint_bundle_uri(policy)
-    except Exception as e:
-        console.print(f"[red]Error resolving checkpoint bundle:[/red] {e}")
+    token = authenticator.load_token(login_server)
+    if not token:
+        console.print(f"[red]Error:[/red] Token not found for {login_server}")
         return None
-
-    if bundle_result is not None:
-        return _upload_policy_bundle(
-            bundle_result,
-            client=client,
-            name=name,
-            console=console,
-            init_kwargs=init_kwargs,
-            include_files=include_files,
-            setup_script=setup_script,
-            skip_validation=skip_validation,
-            dry_run=dry_run,
-        )
 
     try:
         policy_spec = get_policy_spec(ctx, policy)
@@ -506,37 +425,16 @@ def upload_policy(
             data_path=policy_spec.data_path,
             init_kwargs=merged_kwargs,
         )
-
-    cwd = Path.cwd().resolve()
-    if policy_spec.data_path:
-        try:
-            resolved = Path(policy_spec.data_path).expanduser().resolve()
-            data_rel = str(resolved.relative_to(cwd))
-        except ValueError:
-            console.print("[red]Error:[/red] Policy weights path must be within the current directory.")
-            console.print(f"[dim]{policy_spec.data_path}[/dim]")
-            return None
-        policy_spec = PolicySpec(
-            class_path=policy_spec.class_path,
-            data_path=data_rel,
-            init_kwargs=policy_spec.init_kwargs,
-        )
-
-    setup_script_rel: str | None = None
-    if setup_script:
-        try:
-            resolved = Path(setup_script).expanduser().resolve()
-            setup_script_rel = str(resolved.relative_to(cwd))
-        except ValueError:
-            console.print("[red]Error:[/red] Setup script path must be within the current directory.")
-            console.print(f"[dim]{setup_script}[/dim]")
-            return None
+        console.print("\n[bold]Policy init_kwargs:[/bold]")
+        for key, value in init_kwargs.items():
+            console.print(f"  {key}: {value}")
+        console.print()
 
     files_to_include = []
     if policy_spec.data_path:
         files_to_include.append(policy_spec.data_path)
-    if setup_script_rel:
-        files_to_include.append(setup_script_rel)
+    if setup_script:
+        files_to_include.append(setup_script)
     if include_files:
         files_to_include.extend(include_files)
 
@@ -547,28 +445,37 @@ def upload_policy(
         except (ValueError, FileNotFoundError):
             return None
 
+        console.print("\n[bold]Files to include:[/bold]")
+        for path in validated_paths:
+            console.print(f"  - {path}")
+        console.print()
+
     if not skip_validation:
-        if not validate_policy_in_isolation(policy_spec, validated_paths, console, setup_script=setup_script_rel):
+        if not validate_policy_in_isolation(policy_spec, validated_paths, console, setup_script=setup_script):
             console.print("\n[red]Upload aborted due to validation failure.[/red]")
             return None
     else:
-        console.print("[dim]Skipping validation[/dim]")
+        console.print("[yellow]Policy validation skipped[/yellow]")
 
     try:
-        zip_path = create_submission_zip(validated_paths, policy_spec, setup_script=setup_script_rel)
+        zip_path = create_submission_zip(validated_paths, policy_spec, console, setup_script=setup_script)
     except Exception as e:
         console.print(f"[red]Error creating zip:[/red] {e}")
         return None
 
     if dry_run:
-        console.print("[green]Dry run complete[/green]")
+        if skip_validation:
+            console.print("\n[green]Dry run complete - validation skipped, zip created![/green]")
+        else:
+            console.print("\n[green]Dry run complete - validation passed, zip created![/green]")
+        console.print("[dim]Skipping upload (dry-run mode)[/dim]")
         if zip_path.exists():
             zip_path.unlink()
+            console.print("[dim]Cleaned up temporary zip file[/dim]")
         return None
 
     try:
-        with client:
-            result = upload_submission(client, zip_path, name, console)
+        result = upload_submission(zip_path, name, token, server, console)
         if not result:
             console.print("\n[red]Upload failed.[/red]")
             return None
@@ -576,3 +483,4 @@ def upload_policy(
     finally:
         if zip_path.exists():
             zip_path.unlink()
+            console.print("[dim]Cleaned up temporary zip file[/dim]")
