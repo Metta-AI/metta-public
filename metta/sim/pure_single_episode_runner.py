@@ -8,7 +8,7 @@ from pydantic import BaseModel, model_validator
 from mettagrid import MettaGridConfig
 from mettagrid.policy.loader import AgentPolicy, PolicyEnvInterface, initialize_or_load_policy
 from mettagrid.policy.prepare_policy_spec import download_policy_spec_from_s3_as_zip
-from mettagrid.simulator.replay_log_writer import EpisodeReplay, InMemoryReplayWriter
+from mettagrid.simulator.replay_log_writer import EpisodeReplay, StreamingReplayWriter
 from mettagrid.simulator.rollout import Rollout
 from mettagrid.types import EpisodeStats
 from mettagrid.util.file import write_data
@@ -136,9 +136,9 @@ def run_pure_single_episode(
         )
         for agent_id, assignment in enumerate(job.assignments)
     ]
-    replay_writer: InMemoryReplayWriter | None = None
+    replay_writer: StreamingReplayWriter | None = None
     if job.replay_uri is not None:
-        replay_writer = InMemoryReplayWriter()
+        replay_writer = StreamingReplayWriter()
 
     rollout = Rollout(
         job.env,

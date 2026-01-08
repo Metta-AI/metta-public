@@ -3,8 +3,10 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+import tempfile
 import uuid
 import zlib
+from pathlib import Path
 from typing import Any, Dict, List
 
 import numpy as np
@@ -224,3 +226,137 @@ class EpisodeReplay:
                     field_name,
                     index,
                 )
+
+
+class StreamingReplayWriter(SimulatorEventHandler):
+    """EventHandler that streams replay data to disk to minimize memory usage.
+
+    Instead of accumulating all object states in memory, this writer streams
+    step data to a temporary file and reconstructs the final replay at episode end.
+    """
+
+    def __init__(self, temp_dir: str | Path | None = None):
+        super().__init__()
+        self._temp_dir = Path(temp_dir) if temp_dir else None
+        self._temp_file: Any = None
+        self._header: dict[str, Any] | None = None
+        self._step = 0
+        self._total_rewards: np.ndarray | None = None
+        self._completed_replays: list[EpisodeReplay] = []
+
+    def on_episode_start(self) -> None:
+        self._temp_file = tempfile.NamedTemporaryFile(
+            mode="w",
+            suffix=".jsonl",
+            dir=self._temp_dir,
+            delete=False,
+        )
+        self._step = 0
+        self._total_rewards = np.zeros(self._sim.num_agents)
+
+        EpisodeReplay._validate_non_empty_string_list(self._sim.action_names, "action_names")
+        EpisodeReplay._validate_non_empty_string_list(self._sim.resource_names, "item_names")
+
+        self._header = {
+            "version": 3,
+            "action_names": self._sim.action_names,
+            "item_names": self._sim.resource_names,
+            "type_names": self._sim.object_type_names,
+            "map_size": [self._sim.map_width, self._sim.map_height],
+            "num_agents": self._sim.num_agents,
+            "max_steps": self._sim.config.game.max_steps,
+            "mg_config": self._sim.config.model_dump(mode="json"),
+        }
+
+    def on_step(self) -> None:
+        assert self._temp_file is not None
+        assert self._total_rewards is not None
+
+        actions = self._sim._c_sim.actions()
+        rewards = self._sim._c_sim.rewards()
+        self._total_rewards += rewards
+
+        if self._step == 0:
+            grid_objects = self._sim.grid_objects()
+        else:
+            grid_objects = self._sim.grid_objects(ignore_types=list(EpisodeReplay.STATIC_OBJECT_TYPES))
+
+        step_data: dict[int, dict[str, Any]] = {}
+        for obj_id, grid_object in grid_objects.items():
+            step_data[obj_id] = format_grid_object(
+                grid_object,
+                actions,
+                self._sim.action_success,
+                rewards,
+                self._total_rewards,
+            )
+
+        self._temp_file.write(json.dumps({"step": self._step, "objects": step_data}) + "\n")
+        self._step += 1
+
+    def on_episode_end(self) -> None:
+        assert self._temp_file is not None
+        assert self._header is not None
+
+        self._temp_file.close()
+        temp_path = self._temp_file.name
+
+        try:
+            replay = self._build_replay_from_stream(temp_path)
+            self._completed_replays.append(replay)
+        finally:
+            Path(temp_path).unlink(missing_ok=True)
+            self._temp_file = None
+
+    def _build_replay_from_stream(self, temp_path: str) -> EpisodeReplay:
+        assert self._header is not None
+
+        objects: list[dict[str, Any]] = []
+        object_id_to_index: dict[int, int] = {}
+
+        with open(temp_path) as f:
+            for line in f:
+                step_record = json.loads(line)
+                step = step_record["step"]
+                step_objects = step_record["objects"]
+
+                for obj_id_str, obj_data in step_objects.items():
+                    obj_id = int(obj_id_str)
+                    idx = object_id_to_index.get(obj_id)
+                    if idx is None:
+                        idx = len(objects)
+                        object_id_to_index[obj_id] = idx
+                        objects.append({})
+
+                    self._seq_key_merge(objects[idx], step, obj_data)
+
+        replay = _StreamedEpisodeReplay(self._header, objects, self._step)
+        return replay
+
+    def _seq_key_merge(self, grid_object: dict, step: int, update_object: dict):
+        for key, value in update_object.items():
+            if key not in grid_object:
+                if step == 0:
+                    grid_object[key] = [[step, value]]
+                else:
+                    grid_object[key] = [[0, 0], [step, value]]
+            else:
+                if grid_object[key][-1][1] != value:
+                    grid_object[key].append([step, value])
+        for key in grid_object.keys():
+            if key not in update_object:
+                if grid_object[key][-1][1] != 0:
+                    grid_object[key].append([step, 0])
+
+    def get_completed_replays(self) -> list[EpisodeReplay]:
+        return self._completed_replays
+
+
+class _StreamedEpisodeReplay(EpisodeReplay):
+    """EpisodeReplay built from streamed data rather than live simulation."""
+
+    def __init__(self, header: dict[str, Any], objects: list[dict[str, Any]], step: int):
+        self.step = step
+        self.objects = objects
+        self.replay_data = {**header, "objects": objects}
+        self.set_compression("zlib")
