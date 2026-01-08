@@ -132,7 +132,7 @@ class CoreTrainingLoop:
                 td["t_in_row"] = t_in_row
                 self.add_last_action_to_td(td)
                 ensure_sequence_metadata(td, batch_size=td.batch_size.numel(), time_steps=1)
-                self._inject_slot_metadata(td)
+                self._inject_slot_metadata(td, training_env_id)
 
             # Allow losses to mutate td (policy inference, bookkeeping, etc.)
             with context.stopwatch("_rollout.inference"):
@@ -188,17 +188,14 @@ class CoreTrainingLoop:
         context.training_env_id = last_env_id
         return RolloutResult(raw_infos=raw_infos, agent_steps=total_steps, training_env_id=last_env_id)
 
-    def _inject_slot_metadata(self, td: TensorDict, env_slice: slice | None = None) -> None:
+    def _inject_slot_metadata(self, td: TensorDict, _training_env_id: slice | None = None) -> None:
         ctx = self.context
         slot_ids = ctx.slot_id_per_agent
         if slot_ids is None:
             return
 
         num_agents = ctx.env.policy_env_info.num_agents
-        if env_slice is None:
-            num_envs = td.batch_size.numel() // num_agents
-        else:
-            num_envs = env_slice.stop - env_slice.start
+        num_envs = td.batch_size.numel() // num_agents
         device = td.device
 
         def _expand(meta: torch.Tensor) -> torch.Tensor:
