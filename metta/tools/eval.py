@@ -117,8 +117,10 @@ class EvaluateTool(Tool):
         # Configure doxascope logger and create event handler if provided
         if self.doxascope_logger and policy_uris:
             # Extract object_type_names from the first simulation's environment config
-            sim_configs = self._to_simulation_run_configs()
-            object_type_names = list(sim_configs[0].env.game.objects.keys()) if sim_configs else None
+            sim_run_configs = [
+                sim.to_simulation_run_config() if isinstance(sim, SimulationConfig) else sim for sim in self.simulations
+            ]
+            object_type_names = list(sim_run_configs[0].env.game.objects.keys()) if sim_run_configs else None
             # Use the original policy URI (not resolved S3 URI) for output directory naming
             self.doxascope_logger.configure(
                 policy_uri=policy_uris[0],
