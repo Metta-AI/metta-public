@@ -25,6 +25,10 @@ class JobDispatchConfig(BaseSettings):
     LOCAL_DEV_MOUNTS: str = ""
     LOCAL_DEV_AWS_PROFILE: str = ""
 
+    # Use Argo Workflows instead of K8s Jobs
+    USE_ARGO: bool = False
+    ARGO_SERVER_URL: str = "https://argo-server.argo.svc.cluster.local:2746"
+
 
 @lru_cache
 def get_dispatch_config() -> JobDispatchConfig:

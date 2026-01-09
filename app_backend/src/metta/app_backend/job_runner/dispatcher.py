@@ -33,6 +33,12 @@ def get_k8s_client() -> client.BatchV1Api:
 
 
 def dispatch_job(job: JobRequest) -> str:
+    cfg = get_dispatch_config()
+    if cfg.USE_ARGO:
+        from metta.app_backend.job_runner.argo_dispatcher import dispatch_job as argo_dispatch
+
+        return argo_dispatch(job)
+
     if job.job_type == JobType.episode:
         return create_episode_job(job)
     raise ValueError(f"Unknown job type: {job.job_type}")

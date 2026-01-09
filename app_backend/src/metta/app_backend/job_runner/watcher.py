@@ -28,6 +28,7 @@ from metta.common.util.log_config import init_logging, suppress_noisy_logs
 logger = logging.getLogger(__name__)
 
 WATCH_TIMEOUT_SECONDS = 30
+RECONCILE_INTERVAL_SECONDS = 60
 
 
 @functools.cache
@@ -42,17 +43,17 @@ def _get_k8s_clients() -> tuple[client.CoreV1Api, client.BatchV1Api]:
     return client.CoreV1Api(), client.BatchV1Api()
 
 
-# ADDED: Pod created (usually starts in Pending phase)
-# MODIFIED: Pod state changed (phase transitions, container status updates)
-# DELETED: Pod removed from cluster
+# ADDED: Job created
+# MODIFIED: Job state changed (status updates)
+# DELETED: Job removed from cluster
 # BOOKMARK: Internal watch checkpoint (no actual change, just resourceVersion update)
 # ERROR: Watch stream error
-K8sPodWatchEventType = Literal["ADDED", "MODIFIED", "DELETED", "BOOKMARK", "ERROR"]
+K8sJobWatchEventType = Literal["ADDED", "MODIFIED", "DELETED", "BOOKMARK", "ERROR"]
 
 
-class K8sPodWatchEvent(TypedDict):
-    type: K8sPodWatchEventType
-    object: client.V1Pod
+class K8sJobWatchEvent(TypedDict):
+    type: K8sJobWatchEventType
+    object: client.V1Job
 
 
 def run_watcher():
@@ -65,10 +66,17 @@ def run_watcher():
     stats_client._validate_authenticated()
     logger.info(f"Watcher started: stats_server_uri={cfg.STATS_SERVER_URI}, namespace={JOB_NAMESPACE}")
 
+    last_reconcile = 0.0
+
     try:
         while True:
             try:
-                _watch_pods(stats_client)
+                _watch_jobs(stats_client)
+
+                now = time.monotonic()
+                if now - last_reconcile >= RECONCILE_INTERVAL_SECONDS:
+                    _reconcile_stale_jobs(stats_client)
+                    last_reconcile = now
             except Exception as e:
                 logger.error(f"Watch error, restarting: {e}", exc_info=True)
                 time.sleep(1)
@@ -76,115 +84,147 @@ def run_watcher():
         stats_client.close()
 
 
-def _watch_pods(stats_client: StatsClient):
+def _watch_jobs(stats_client: StatsClient):
     label_selector = f"{LABEL_APP}={LABEL_APP_VALUE}"
-    core_v1, _ = _get_k8s_clients()
+    _, batch_v1 = _get_k8s_clients()
 
-    pod_list = core_v1.list_namespaced_pod(namespace=JOB_NAMESPACE, label_selector=label_selector)
-    if not pod_list.metadata or not pod_list.metadata.resource_version:
-        logger.error(f"Invalid pod list: {pod_list}")
+    job_list = batch_v1.list_namespaced_job(namespace=JOB_NAMESPACE, label_selector=label_selector)
+    if not job_list.metadata or not job_list.metadata.resource_version:
+        logger.error(f"Invalid job list: {job_list}")
         return
 
-    for pod in pod_list.items:
-        _handle_pod_state(stats_client, pod)
+    for k8s_job in job_list.items:
+        _handle_job_state(stats_client, k8s_job)
 
-    resource_version = pod_list.metadata.resource_version
-    logger.info(f"Starting pod watch from resourceVersion={resource_version}")
+    resource_version = job_list.metadata.resource_version
+    logger.info(f"Starting job watch from resourceVersion={resource_version}")
     update_heartbeat()
 
     w = watch.Watch()
-    event: K8sPodWatchEvent
+    event: K8sJobWatchEvent
     for event in w.stream(  # type: ignore[assignment]
-        core_v1.list_namespaced_pod,
+        batch_v1.list_namespaced_job,
         namespace=JOB_NAMESPACE,
         label_selector=label_selector,
         resource_version=resource_version,
         timeout_seconds=WATCH_TIMEOUT_SECONDS,
     ):
         update_heartbeat()
-        event_type, pod = event["type"], event["object"]
+        event_type, k8s_job = event["type"], event["object"]
         if event_type in ("ADDED", "MODIFIED"):
-            _handle_pod_state(stats_client, pod)
+            _handle_job_state(stats_client, k8s_job)
         elif event_type == "DELETED":
-            _handle_pod_deleted(stats_client, pod)
+            _handle_job_deleted(stats_client, k8s_job)
 
 
-def _get_job_info(pod: client.V1Pod) -> tuple[UUID, str] | None:
-    if not pod.metadata or not pod.metadata.labels:
+@trace("tournament.job.reconcile")
+def _reconcile_stale_jobs(stats_client: StatsClient):
+    """Check for jobs marked running that have no corresponding K8s job."""
+    _, batch_v1 = _get_k8s_clients()
+    label_selector = f"{LABEL_APP}={LABEL_APP_VALUE}"
+
+    try:
+        k8s_jobs = batch_v1.list_namespaced_job(namespace=JOB_NAMESPACE, label_selector=label_selector)
+    except Exception as e:
+        logger.error(f"Failed to list k8s jobs for reconciliation: {e}")
+        return
+
+    active_job_ids: set[UUID] = set()
+    for k8s_job in k8s_jobs.items:
+        info = _get_job_info(k8s_job)
+        if info:
+            active_job_ids.add(info[0])
+
+    try:
+        running_jobs = stats_client.list_jobs(statuses=[JobStatus.running, JobStatus.dispatched])
+    except Exception as e:
+        logger.error(f"Failed to list running jobs for reconciliation: {e}")
+        return
+
+    stale_count = 0
+    for job in running_jobs:
+        if job.id not in active_job_ids:
+            logger.warning(f"Reconciliation: job {job.id} marked {job.status} but no k8s job found, marking failed")
+            _update_job_status(stats_client, job.id, JobStatus.failed, error="K8s job not found (reconciliation)")
+            stale_count += 1
+
+    if stale_count > 0:
+        logger.info(f"Reconciliation complete: marked {stale_count} stale jobs as failed")
+
+
+def _get_job_info(k8s_job: client.V1Job) -> tuple[UUID, str] | None:
+    if not k8s_job.metadata or not k8s_job.metadata.labels:
         return None
-    job_id_str = pod.metadata.labels.get(LABEL_JOB_ID)
+    job_id_str = k8s_job.metadata.labels.get(LABEL_JOB_ID)
     if not job_id_str:
         return None
-    return UUID(job_id_str), pod.metadata.name or "unknown"
+    return UUID(job_id_str), k8s_job.metadata.name or "unknown"
+
+
+def _is_job_complete(k8s_job: client.V1Job) -> bool:
+    if not k8s_job.status or not k8s_job.status.conditions:
+        return False
+    return any(c.type == "Complete" and c.status == "True" for c in k8s_job.status.conditions)
+
+
+def _is_job_failed(k8s_job: client.V1Job) -> bool:
+    if not k8s_job.status or not k8s_job.status.conditions:
+        return False
+    return any(c.type == "Failed" and c.status == "True" for c in k8s_job.status.conditions)
+
+
+def _get_job_error(k8s_job: client.V1Job) -> str:
+    if k8s_job.status and k8s_job.status.conditions:
+        for c in k8s_job.status.conditions:
+            if c.type == "Failed" and c.status == "True":
+                if c.message:
+                    return c.message
+                if c.reason:
+                    return c.reason
+    return "Job failed"
 
 
 @trace("tournament.job.status_update")
-def _handle_pod_state(stats_client: StatsClient, pod: client.V1Pod):
-    info = _get_job_info(pod)
-    if not info or not pod.status:
+def _handle_job_state(stats_client: StatsClient, k8s_job: client.V1Job):
+    info = _get_job_info(k8s_job)
+    if not info:
         return
 
-    job_id, pod_name = info
-    phase = pod.status.phase
+    job_id, k8s_job_name = info
 
     span = otel_trace.get_current_span()
     if span.is_recording():
         span.set_attribute("job.id", str(job_id))
-        span.set_attribute("pod.name", pod_name)
-        span.set_attribute("pod.phase", phase)
+        span.set_attribute("k8s_job.name", k8s_job_name)
 
-    if phase == "Succeeded":
+    if _is_job_complete(k8s_job):
         _update_job_status(stats_client, job_id, JobStatus.completed)
-        _delete_k8s_job_for_pod(pod)
-        logger.info(f"Job {job_id} completed (pod {pod_name})")
-    elif phase == "Failed":
-        error = _get_pod_error(pod)
+        _delete_k8s_job(k8s_job_name)
+        logger.info(f"Job {job_id} completed (k8s job {k8s_job_name})")
+    elif _is_job_failed(k8s_job):
+        error = _get_job_error(k8s_job)
         _update_job_status(stats_client, job_id, JobStatus.failed, error=error)
-        _delete_k8s_job_for_pod(pod)
-        logger.info(f"Job {job_id} failed (pod {pod_name}): {error}")
-    elif phase == "Running" and _is_container_running(pod):
-        _update_job_status(stats_client, job_id, JobStatus.running, worker=pod_name)
-        logger.debug(f"Job {job_id} running (pod {pod_name})")
+        _delete_k8s_job(k8s_job_name)
+        logger.info(f"Job {job_id} failed (k8s job {k8s_job_name}): {error}")
+    elif k8s_job.status and k8s_job.status.active:
+        _update_job_status(stats_client, job_id, JobStatus.running, worker=k8s_job_name)
+        logger.debug(f"Job {job_id} running (k8s job {k8s_job_name})")
 
 
-def _handle_pod_deleted(stats_client: StatsClient, pod: client.V1Pod):
-    info = _get_job_info(pod)
+def _handle_job_deleted(stats_client: StatsClient, k8s_job: client.V1Job):
+    info = _get_job_info(k8s_job)
     if not info:
         return
 
-    phase = pod.status.phase if pod.status else None
-    if phase in ("Succeeded", "Failed"):
+    if _is_job_complete(k8s_job) or _is_job_failed(k8s_job):
         return
 
-    job_id, pod_name = info
-    _update_job_status(stats_client, job_id, JobStatus.failed, error="Pod deleted unexpectedly")
-    logger.warning(f"Job {job_id} failed: pod {pod_name} deleted unexpectedly (phase={phase})")
+    job_id, k8s_job_name = info
+    _update_job_status(stats_client, job_id, JobStatus.failed, error="K8s job deleted unexpectedly")
+    logger.warning(f"Job {job_id} failed: k8s job {k8s_job_name} deleted unexpectedly")
 
 
-def _is_container_running(pod: client.V1Pod) -> bool:
-    if not pod.status or not pod.status.container_statuses:
-        return False
-    return any(cs.state and cs.state.running for cs in pod.status.container_statuses)
-
-
-def _get_pod_error(pod: client.V1Pod) -> str:
-    if pod.status and pod.status.container_statuses:
-        for cs in pod.status.container_statuses:
-            if cs.state and cs.state.terminated and cs.state.terminated.reason:
-                return cs.state.terminated.reason
-    return (pod.status.message if pod.status else None) or "Pod failed"
-
-
-def _get_job_name_for_pod(pod: client.V1Pod) -> str | None:
-    if not pod.metadata or not pod.metadata.owner_references:
-        return None
-    return next((ref.name for ref in pod.metadata.owner_references if ref.kind == "Job"), None)
-
-
-def _delete_k8s_job_for_pod(pod: client.V1Pod):
-    job_name = _get_job_name_for_pod(pod)
-    if not job_name:
-        return
+def _delete_k8s_job(job_name: str):
     try:
         _, batch_v1 = _get_k8s_clients()
         batch_v1.delete_namespaced_job(name=job_name, namespace=JOB_NAMESPACE, propagation_policy="Background")

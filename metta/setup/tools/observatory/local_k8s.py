@@ -11,7 +11,10 @@ repo_root = get_repo_root()
 
 CONTEXT = "orbstack"
 NAMESPACE = "jobs"
+ARGO_NAMESPACE = "argo"
 IMAGE = "metta-policy-evaluator-local:latest"
+ARGO_VERSION = "v3.6.2"
+ARGO_INSTALL_URL = f"https://github.com/argoproj/argo-workflows/releases/download/{ARGO_VERSION}/install.yaml"
 
 
 def _check_orbstack() -> None:
@@ -58,11 +61,61 @@ def _build_image() -> None:
             subprocess.run(["docker", "rmi", old_id], capture_output=True)
 
 
+def _install_argo() -> None:
+    info("Creating argo namespace...")
+    result = subprocess.run(
+        ["kubectl", "--context", CONTEXT, "create", "namespace", ARGO_NAMESPACE],
+        capture_output=True,
+    )
+    if result.returncode != 0 and b"already exists" not in result.stderr:
+        error(f"Failed to create namespace {ARGO_NAMESPACE}")
+        raise typer.Exit(1)
+
+    info(f"Installing Argo Workflows {ARGO_VERSION}...")
+    subprocess.run(
+        ["kubectl", "--context", CONTEXT, "apply", "-n", ARGO_NAMESPACE, "-f", ARGO_INSTALL_URL],
+        check=True,
+    )
+
+    info("Patching argo-server for local access...")
+    subprocess.run(
+        [
+            "kubectl", "--context", CONTEXT, "-n", ARGO_NAMESPACE,
+            "patch", "deployment", "argo-server",
+            "--type=json",
+            "-p", '[{"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--auth-mode=server"}]',
+        ],
+        check=True,
+    )
+
+    info("Granting workflow permissions in jobs namespace...")
+    subprocess.run(
+        [
+            "kubectl", "--context", CONTEXT, "create", "rolebinding",
+            "argo-workflow-admin", "-n", NAMESPACE,
+            "--clusterrole=admin",
+            "--serviceaccount=argo:argo-server",
+        ],
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "kubectl", "--context", CONTEXT, "create", "rolebinding",
+            "default-workflow-admin", "-n", NAMESPACE,
+            "--clusterrole=admin",
+            "--serviceaccount=jobs:default",
+        ],
+        capture_output=True,
+    )
+
+
 local_k8s_app = typer.Typer(help="Manage local Kubernetes (OrbStack)", rich_markup_mode="rich", no_args_is_help=True)
 
 
 @local_k8s_app.command(name="setup")
-def cmd_setup():
+def cmd_setup(
+    argo: Annotated[bool, typer.Option("--argo", help="Also install Argo Workflows")] = False,
+):
     """Build image and create jobs namespace."""
     _check_orbstack()
 
@@ -77,6 +130,20 @@ def cmd_setup():
         error(f"Failed to create namespace {NAMESPACE}")
         raise typer.Exit(1)
     success(f"{NAMESPACE} namespace ready")
+
+    if argo:
+        _install_argo()
+        success("Argo Workflows installed")
+        info("Port-forward Argo UI: kubectl --context orbstack -n argo port-forward svc/argo-server 2746:2746")
+
+
+@local_k8s_app.command(name="install-argo")
+def cmd_install_argo():
+    """Install Argo Workflows in the cluster."""
+    _check_orbstack()
+    _install_argo()
+    success("Argo Workflows installed")
+    info("Port-forward Argo UI: kubectl --context orbstack -n argo port-forward svc/argo-server 2746:2746")
 
 
 @local_k8s_app.command(name="clean")

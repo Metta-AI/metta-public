@@ -140,11 +140,15 @@ def _postgres_env() -> dict[str, str]:
 def up(
     services: Annotated[list[str] | None, typer.Argument(help="Services to start (default: all)")] = None,
     tui: Annotated[bool, typer.Option("-t", "--tui", help="Enable TUI mode")] = False,
+    argo: Annotated[bool, typer.Option("--argo", help="Use Argo Workflows (requires: metta observatory local-k8s install-argo)")] = False,
 ):
     compose_file = Path(__file__).parent / "process-compose.yaml"
     env = _postgres_env()
     env["SERVER_HOST"] = LOCALHOST
     env["SERVER_PORT"] = str(SERVER_PORT)
+    if argo:
+        env["USE_ARGO"] = "true"
+        info("Argo Workflows mode enabled")
     cmd = ["process-compose", "-f", str(compose_file), "-p", str(PROCESS_COMPOSE_PORT)]
     if not tui:
         cmd.append("-t=false")
@@ -171,11 +175,16 @@ def postgres(ctx: typer.Context):
 
 @app.command(name="server", help="Run the backend server on host")
 @handle_errors
-def server():
+def server(
+    argo: Annotated[bool, typer.Option("--argo", help="Use Argo Workflows for job dispatch")] = False,
+):
     env = _local_dev_env()
     env["HOST"] = "0.0.0.0"
     env["PORT"] = str(SERVER_PORT)
     env["STATS_SERVER_URI"] = LOCAL_BACKEND_URL_FROM_K8S
+    if argo or os.environ.get("USE_ARGO") == "true":
+        env["USE_ARGO"] = "true"
+        info("Argo Workflows enabled for job dispatch")
 
     info("Starting backend server...")
     subprocess.run(
@@ -187,16 +196,27 @@ def server():
 
 @app.command(name="watcher", help="Run the job watcher on host")
 @handle_errors
-def watcher():
+def watcher(
+    argo: Annotated[bool, typer.Option("--argo", help="Use Argo Workflows watcher")] = False,
+):
     env = _local_dev_env()
     env["STATS_SERVER_URI"] = LOCAL_BACKEND_URL
 
-    info("Starting watcher...")
-    subprocess.run(
-        ["uv", "run", "python", "-m", "metta.app_backend.job_runner.watcher"],
-        env=env,
-        check=True,
-    )
+    if argo or os.environ.get("USE_ARGO") == "true":
+        env["USE_ARGO"] = "true"
+        info("Starting Argo watcher...")
+        subprocess.run(
+            ["uv", "run", "python", "-m", "metta.app_backend.job_runner.argo_watcher"],
+            env=env,
+            check=True,
+        )
+    else:
+        info("Starting watcher...")
+        subprocess.run(
+            ["uv", "run", "python", "-m", "metta.app_backend.job_runner.watcher"],
+            env=env,
+            check=True,
+        )
 
 
 @app.command(name="frontend")
