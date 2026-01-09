@@ -2,7 +2,7 @@ import
   std/[strutils, strformat, os, parseopt],
   opengl, windy, bumpy, vmath, chroma, silky, boxy, webby,
   mettascope/[replays, common, worldmap, panels, objectinfo, envconfig, vibes,
-  footer, timeline, minimap, header, replayloader]
+  footer, timeline, minimap, header, replayloader, configs]
 
 when isMainModule:
   # Build the atlas.
@@ -184,6 +184,9 @@ proc onFrame() =
     window.cursor = sk.cursor
 
 proc initMettascope*() =
+  # Load configuration at startup
+  let config = loadConfig()
+  # TODO: Use config values when needed
 
   window.onFrame = onFrame
 
