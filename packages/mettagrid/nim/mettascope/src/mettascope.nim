@@ -2,7 +2,7 @@ import
   std/[strutils, strformat, os, parseopt],
   opengl, windy, bumpy, vmath, chroma, silky, boxy, webby,
   mettascope/[replays, common, worldmap, panels, objectinfo, envconfig, vibes,
-  footer, timeline, minimap, header, replayloader]
+  footer, timeline, minimap, header, replayloader, aoepanel, commonspanel]
 
 proc buildSilkyAtlas*(imagePath, jsonPath: string) =
   ## Build the silky UI atlas.
@@ -81,7 +81,7 @@ proc replaySwitch(replay: string) =
         common.replay = loadReplay(commandLineReplay)
         onReplayLoaded()
     elif common.replay == nil:
-      let defaultReplay = dataDir / "replays" / "dinky7.json.z"
+      let defaultReplay = dataDir / "replays" / "pens.json.z"
       echo "Loading replay from default file: ", defaultReplay
       common.replay = loadReplay(defaultReplay)
       onReplayLoaded()
@@ -135,8 +135,18 @@ proc drawMinimap(panel: Panel, frameId: string, contentPos: Vec2, contentSize: V
 
   glDisable(GL_SCISSOR_TEST)
 
-proc initPanels() =
+proc registerPanels() =
+  ## Register all panels so they can be restored from saved state.
+  registerPanel("Object", drawObjectInfo)
+  registerPanel("Environment", drawEnvironmentInfo)
+  registerPanel("Collectives", drawCollectivesPanel)
+  registerPanel("Map", drawWorldMap)
+  registerPanel("Minimap", drawMinimap)
+  registerPanel("Vibes", drawVibes)
+  registerPanel("AOE", drawAoePanel)
 
+proc initPanels() =
+  ## Initialize default panel layout.
   rootArea = Area()
   rootArea.split(Vertical)
   rootArea.split = 0.22
@@ -149,11 +159,13 @@ proc initPanels() =
 
   rootArea.areas[0].areas[0].addPanel("Object", drawObjectInfo)
   rootArea.areas[0].areas[0].addPanel("Environment", drawEnvironmentInfo)
+  rootArea.areas[0].areas[0].addPanel("Collectives", drawCollectivesPanel)
 
   rootArea.areas[1].areas[0].addPanel("Map", drawWorldMap)
   rootArea.areas[0].areas[1].addPanel("Minimap", drawMinimap)
 
   rootArea.areas[1].areas[1].addPanel("Vibes", drawVibes)
+  rootArea.areas[1].areas[1].addPanel("AOE", drawAoePanel)
 
 
 proc onFrame() =
@@ -166,15 +178,27 @@ proc onFrame() =
   glClear(GL_COLOR_BUFFER_BIT)
 
   # Header
-  drawHeader()
+  try:
+    drawHeader()
+  except:
+    echo "Error in drawHeader: ", getCurrentExceptionMsg()
 
   # Scrubber
-  drawTimeline(vec2(0, sk.size.y - 64 - 22), vec2(sk.size.x, 32))
+  try:
+    drawTimeline(vec2(0, sk.size.y - 64 - 22), vec2(sk.size.x, 32))
+  except:
+    echo "Error in drawTimeline: ", getCurrentExceptionMsg()
 
   # Footer
-  drawFooter(vec2(0, sk.size.y - 64), vec2(sk.size.x, 64))
+  try:
+    drawFooter(vec2(0, sk.size.y - 64), vec2(sk.size.x, 64))
+  except:
+    echo "Error in drawFooter: ", getCurrentExceptionMsg()
 
-  drawPanels()
+  try:
+    drawPanels()
+  except:
+    echo "Error in drawPanels: ", getCurrentExceptionMsg()
 
   when defined(profile):
     let ms = sk.avgFrameTime * 1000
@@ -187,7 +211,7 @@ proc onFrame() =
   if window.cursor.kind != sk.cursor.kind:
     window.cursor = sk.cursor
 
-proc initMettascope*() =
+proc initMettascope*(useDefaultPanels: bool = true) =
 
   window.onFrame = onFrame
 
@@ -203,7 +227,11 @@ proc initMettascope*() =
     else:
       echo "Ignoring dropped file (not .json.z): ", fileName
 
-  initPanels()
+  # Always register panels so they can be restored from saved state
+  registerPanels()
+
+  if useDefaultPanels:
+    initPanels()
 
   sk = newSilky(dataDir / "silky.atlas.png", dataDir / "silky.atlas.json")
   bxy = newBoxy()
