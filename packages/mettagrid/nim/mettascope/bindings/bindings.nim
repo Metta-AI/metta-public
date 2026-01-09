@@ -1,7 +1,7 @@
 import
   os, genny, openGL, jsony, vmath, windy, silky,
   ../src/mettascope,
-  ../src/mettascope/[replays, common, worldmap, timeline, envconfig, vibes]
+  ../src/mettascope/[replays, common, worldmap, timeline, envconfig, vibes, configs]
 
 type
   ActionRequest* = object
@@ -28,9 +28,11 @@ proc init(dataDir: string, replay: string): RenderResponse =
     playMode = Realtime
     setDataDir(dataDir)
     common.replay = loadReplayString(replay, "MettaScope")
+    let config = loadConfig()
+
     window = newWindow(
       "MettaScope",
-      ivec2(1200, 800),
+      ivec2(config.windowWidth, config.windowHeight),
       vsync = true
     )
     makeContextCurrent(window)

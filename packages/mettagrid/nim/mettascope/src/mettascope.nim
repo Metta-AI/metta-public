@@ -5,6 +5,8 @@ import
   footer, timeline, minimap, header, replayloader, configs]
 
 when isMainModule:
+  let config = loadConfig()
+
   # Build the atlas.
   var builder = newAtlasBuilder(1024, 4)
   builder.addDir(dataDir / "theme/", dataDir / "theme/")
@@ -18,7 +20,7 @@ when isMainModule:
 
   window = newWindow(
     "MettaScope",
-    ivec2(1200, 800),
+    ivec2(config.windowWidth, config.windowHeight),
     vsync = true
   )
   makeContextCurrent(window)
@@ -50,6 +52,13 @@ proc parseUrlParams() =
   ## Parse URL parameters.
   let url = parseUrl(window.url)
   commandLineReplay = url.query["replay"]
+
+proc applyConfig*(config: MettascopeConfig) =
+  ## Apply configuration values to the current application state.
+  ## Currently a placeholder for future config application needs.
+  ## 
+  ## TODO silky panels logic goes here
+  discard
 
 proc replaySwitch(replay: string) =
   ## Load the replay.
@@ -189,6 +198,13 @@ proc initMettascope*() =
   # TODO: Use config values when needed
 
   window.onFrame = onFrame
+
+  window.onResize = proc() =
+    ## Save window size to config when window is resized.
+    var currentConfig = loadConfig()
+    currentConfig.windowWidth = window.size.x.int32
+    currentConfig.windowHeight = window.size.y.int32
+    saveConfig(currentConfig)
 
   window.onFileDrop = proc(fileName: string, fileData: string) =
     echo "File dropped: ", fileName, " (", fileData.len, " bytes)"

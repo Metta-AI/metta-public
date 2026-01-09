@@ -6,8 +6,6 @@ type
   MettascopeConfig* = object
     windowWidth*: int32
     windowHeight*: int32
-    vsync*: bool
-    theme*: string
 
 proc getConfigPath*(): string =
   ## Returns the config file path for mettascope.
@@ -22,6 +20,7 @@ proc ensureConfigDir*() =
 proc saveConfig*(config: MettascopeConfig) =
   ## Saves config to file, creating directory if needed.
   ensureConfigDir()
+  echo config.toJson()
   writeFile(getConfigPath(), config.toJson())
 
 proc loadConfig*(): MettascopeConfig =
@@ -35,9 +34,7 @@ proc loadConfig*(): MettascopeConfig =
     # Create default config
     result = MettascopeConfig(
       windowWidth: 1200,
-      windowHeight: 800,
-      vsync: true,
-      theme: "dark"
+      windowHeight: 800
     )
     # Save the default config
     saveConfig(result)
@@ -54,8 +51,6 @@ when isMainModule:
   echo "Current config values:"
   echo "  windowWidth: " & $config.windowWidth
   echo "  windowHeight: " & $config.windowHeight
-  echo "  vsync: " & $config.vsync
-  echo "  theme: \"" & config.theme & "\""
 
   echo ""
   echo "Config file path: " & getConfigPath()
