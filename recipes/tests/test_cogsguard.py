@@ -9,6 +9,8 @@ import random
 
 import pytest
 
+from cogames.cogs_vs_clips.stations import COGSGUARD_ELEMENTS, COGSGUARD_GEAR
+
 # Import after cogsguard to avoid circular import issues
 from mettagrid.simulator import Simulation
 from recipes.experiment import cogsguard
@@ -31,11 +33,11 @@ class TestCogsguardEnvironment:
         assert "hp" in env_config.game.resource_names
 
         # Check gear resources
-        for gear_type in cogsguard.gear:
+        for gear_type in COGSGUARD_GEAR:
             assert gear_type in env_config.game.resource_names
 
         # Check element resources
-        for element in cogsguard.elements:
+        for element in COGSGUARD_ELEMENTS:
             assert element in env_config.game.resource_names
 
     def test_environment_simulation_runs(self) -> None:
@@ -90,28 +92,29 @@ class TestCogsguardEnvironment:
 
         # Check that key object types exist
         assert "wall" in objects
-        assert "assembler" in objects  # nexus
-        assert "charger" in objects  # supply depot
+        assert "assembler" in objects  # hub
+        assert "junction" in objects  # clips junction
         assert "chest" in objects
 
         # Check extractors for all elements
-        for element in cogsguard.elements:
+        for element in COGSGUARD_ELEMENTS:
             assert f"{element}_extractor" in objects
 
         # Check gear stations
-        for gear_type in cogsguard.gear:
+        for gear_type in COGSGUARD_GEAR:
             assert f"{gear_type}_station" in objects
 
     def test_collectives_configured(self) -> None:
         """Test that collectives are properly configured."""
         env_config = cogsguard.make_env(num_agents=4, max_steps=100)
 
-        collective_names = [c.name for c in env_config.game.collectives]
+        # collectives is a dict[str, CollectiveConfig]
+        collective_names = list(env_config.game.collectives.keys())
         assert "cogs" in collective_names
         assert "clips" in collective_names
 
         # Check cogs collective has initial resources
-        cogs = next(c for c in env_config.game.collectives if c.name == "cogs")
+        cogs = env_config.game.collectives["cogs"]
         assert cogs.inventory.initial.get("carbon", 0) > 0
         assert cogs.inventory.initial.get("heart", 0) > 0
 

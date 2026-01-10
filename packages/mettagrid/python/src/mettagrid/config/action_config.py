@@ -13,7 +13,7 @@ from pydantic import Field
 
 from mettagrid.base_config import Config
 from mettagrid.config.vibes import VIBES, Vibe
-from mettagrid.simulator import Action
+from mettagrid.simulator.types import Action  # Import from types to avoid circular import
 
 # ===== Direction Types =====
 
