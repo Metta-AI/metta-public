@@ -125,6 +125,10 @@ class AgentConfig(Config):
         default_factory=list,
         description="Handlers triggered when another agent moves onto this agent",
     )
+    damage: Optional[DamageConfig] = Field(
+        default=None,
+        description="Damage configuration: when threshold is reached, removes resources randomly",
+    )
 
     @model_validator(mode="after")
     def add_collective_tag(self) -> "AgentConfig":
