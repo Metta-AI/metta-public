@@ -80,7 +80,7 @@ class StateTracker:
             # Discover chargers
             if "charger" in tag_name:
                 if world_pos not in state.discovered_chargers:
-                    state.discovered_chargers.add(world_pos)
+                    state.discovered_chargers.append(world_pos)
                     self._logger.info(f"  ★ DISCOVERED charger at {world_pos}")
 
                     # Create charger info entry

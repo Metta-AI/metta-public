@@ -277,16 +277,20 @@ class StationFinder:
             if extractor is None:
                 continue  # Not discovered yet
 
-            # Update state from observation
-            for feature_value in tok.feature_values:
-                feature_name = feature_value.feature.name
+            # Update state from observation - scan all tokens at this location
+            obs_r, obs_c = tok.location
+            for t in obs.tokens:
+                if t.location != (obs_r, obs_c):
+                    continue
+
+                feature_name = t.feature.name
 
                 if feature_name == "cooldown_remaining":
-                    extractor.cooldown_remaining = feature_value.value
+                    extractor.cooldown_remaining = t.value
                 elif feature_name == "clipped":
-                    extractor.clipped = bool(feature_value.value)
+                    extractor.clipped = bool(t.value)
                 elif feature_name == "remaining_uses":
-                    extractor.remaining_uses = feature_value.value
+                    extractor.remaining_uses = t.value
 
             extractor.last_seen_step = state.step_count
 

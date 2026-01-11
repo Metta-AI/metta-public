@@ -104,6 +104,10 @@ class EnergyManager:
                 best_score = score
                 best_charger = charger_pos
 
+        if best_charger is None:
+            # Fallback: return first charger if somehow none were scored
+            return state.discovered_chargers[0]
+
         return best_charger
 
     def track_charger_approach(self, state: HarvestState, charger_pos: tuple[int, int]):

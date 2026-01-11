@@ -86,6 +86,18 @@ class PhaseExecutor:
         # Update teammate observations before executing phase
         self.team_coordinator.update_teammate_observations(state, obs)
 
+        # STUCK RECOVERY: If stuck, clear cached paths and try exploration
+        if state.stuck_recovery_active:
+            state.cached_path = None
+            state.cached_path_target = None
+
+            # Try exploration-based movement using map manager
+            direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager)
+            if direction is not None:
+                # Successfully found exploration direction - exit stuck recovery
+                state.stuck_recovery_active = False
+                return direction, "Stuck recovery: exploring in new direction"
+
         # Dispatch to phase-specific handler
         if state.phase == HarvestPhase.GATHER:
             return self.do_gather(state, obs)
@@ -212,6 +224,11 @@ class PhaseExecutor:
             action = self.pathfinding_manager.navigate_to_position(state, target)
             if action:
                 return action.name, "exploring_for_unclaimed_extractors"
+
+        # Fallback: If frontier-based exploration fails, try directional exploration
+        direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager)
+        if direction:
+            return direction, "exploring_in_direction_for_extractors"
 
         return "noop", "no_extractors_available_waiting"
 

@@ -8,6 +8,7 @@ from typing import Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .state import HarvestState
+    from .map import MapManager
 
 
 class ResourceManager:

@@ -333,6 +333,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Execute current phase using phase executor
         action_name, reason = self.phase_executor.execute_phase(state, obs)
 
+        # DEBUG: Always log for first 20 steps to diagnose issues
+        if state.step_count < 20:
+            self._logger.warning(f"  DEBUG Step {state.step_count}: phase={state.phase.value}, action_name={action_name}, reason={reason}")
+
         # Convert action name to Action object
         action = self._convert_action_name_to_action(action_name)
         state.last_action = action

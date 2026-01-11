@@ -44,7 +44,15 @@ def main():
     console.print("\n[bold cyan]Performance Analysis:[/bold cyan]")
     if results and results[0].policy_summaries:
         summary = results[0].policy_summaries[0]
-        console.print(f"Average Reward: {summary.avg_reward:.2f}")
+
+        # Calculate average reward from per_episode_per_policy_avg_rewards
+        if results[0].per_episode_per_policy_avg_rewards:
+            episode_rewards = [rewards[0] for rewards in results[0].per_episode_per_policy_avg_rewards.values() if rewards and rewards[0] is not None]
+            avg_reward = sum(episode_rewards) / len(episode_rewards) if episode_rewards else 0
+        else:
+            avg_reward = 0
+
+        console.print(f"Average Reward: {avg_reward:.2f}")
         console.print(f"Agent Count: {summary.agent_count}")
 
         if summary.avg_agent_metrics:

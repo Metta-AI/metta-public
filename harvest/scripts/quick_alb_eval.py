@@ -49,19 +49,29 @@ results = evaluate(
 console.print("\n[bold cyan]Results Summary:[/bold cyan]")
 for i, summary in enumerate(results):
     mission_name = missions[i][0]
-    avg_reward = summary.policy_summaries[0].avg_reward if summary.policy_summaries else 0
-    
+
+    # Get average reward from per_episode_per_policy_avg_rewards
+    if summary.per_episode_per_policy_avg_rewards:
+        episode_rewards = [rewards[0] for rewards in summary.per_episode_per_policy_avg_rewards.values() if rewards and rewards[0] is not None]
+        avg_reward = sum(episode_rewards) / len(episode_rewards) if episode_rewards else 0
+    else:
+        avg_reward = 0
+
     # Extract key metrics
     policy_stats = summary.policy_summaries[0].avg_agent_metrics if summary.policy_summaries else {}
     hearts_gained = policy_stats.get('heart.gained', 0)
     hearts_deposited = policy_stats.get('chest.heart.deposited_by_agent', 0)
-    
+
     console.print(f"\n[bold]{mission_name}[/bold]")
     console.print(f"  Reward: {avg_reward:.2f}")
     console.print(f"  Hearts gained: {hearts_gained:.1f}")
     console.print(f"  Hearts deposited: {hearts_deposited:.1f}")
 
-total_score = sum(summary.policy_summaries[0].avg_reward if summary.policy_summaries else 0 
-                  for summary in results)
+# Calculate total score from per_episode rewards
+total_score = 0
+for summary in results:
+    if summary.per_episode_per_policy_avg_rewards:
+        episode_rewards = [rewards[0] for rewards in summary.per_episode_per_policy_avg_rewards.values() if rewards and rewards[0] is not None]
+        total_score += sum(episode_rewards) / len(episode_rewards) if episode_rewards else 0
 avg_score = total_score / len(results) if results else 0
 console.print(f"\n[bold]Average Score: {avg_score:.2f}[/bold]")

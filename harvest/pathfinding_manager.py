@@ -67,6 +67,7 @@ class PathfindingManager:
         # Compute path
         if state.path_cache is not None:
             # Use fast pathfinding with cache
+            from .pathfinding_fast import compute_goal_cells_fast
             from .types import CellType
 
             goal_cells = compute_goal_cells_fast(
@@ -80,22 +81,42 @@ class PathfindingManager:
             )
 
             if goal_cells:
-                path = self._reconstruct_path_from_goal_cells(state, goal_cells, current_pos)
+                # Use fast pathfinding
+                path = state.path_cache.shortest_path_fast(
+                    current_pos,
+                    goal_cells,
+                    state.occupancy,
+                    CellType,
+                    state.agent_occupancy,
+                    allow_goal_block=False
+                )
 
                 # Cache the path
-                if use_cache:
+                if use_cache and path:
                     self._cache_path(state, goal, path, reach_adjacent)
 
-                return path
+                return path if path else None
         else:
             # Fall back to basic pathfinding
             from .pathfinding import shortest_path
+            from .types import CellType
+
+            # Compute goal cells based on reach_adjacent
+            if reach_adjacent:
+                goal_cells = []
+                for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+                    gr, gc = goal[0] + dr, goal[1] + dc
+                    if 0 <= gr < state.map_height and 0 <= gc < state.map_width:
+                        goal_cells.append((gr, gc))
+            else:
+                goal_cells = [goal]
 
             path = shortest_path(
+                state,
                 current_pos,
-                goal,
-                state.occupancy,
-                reach_adjacent=reach_adjacent
+                goal_cells,
+                allow_goal_block=False,
+                cell_type=CellType
             )
 
             # Cache the path
@@ -169,49 +190,6 @@ class PathfindingManager:
         state.cached_path_target = goal
         state.cached_path_reach_adjacent = reach_adjacent
 
-    def _reconstruct_path_from_goal_cells(
-        self,
-        state: HarvestState,
-        goal_cells: dict,
-        start: tuple[int, int]
-    ) -> list[tuple[int, int]]:
-        """Reconstruct path from goal cells dict.
-
-        Args:
-            state: Agent state
-            goal_cells: Goal cells from pathfinding
-            start: Start position
-
-        Returns:
-            Path as list of positions
-        """
-        path = []
-        current = start
-
-        # Follow the path by finding next cell with decreasing distance
-        max_steps = 500  # Prevent infinite loops
-        steps = 0
-
-        while current in goal_cells and goal_cells[current] > 0 and steps < max_steps:
-            # Find best neighbor (with lowest distance to goal)
-            best_neighbor = None
-            best_distance = goal_cells[current]
-
-            for direction, (dr, dc) in self._move_deltas.items():
-                neighbor = (current[0] + dr, current[1] + dc)
-
-                if neighbor in goal_cells and goal_cells[neighbor] < best_distance:
-                    best_neighbor = neighbor
-                    best_distance = goal_cells[neighbor]
-
-            if best_neighbor is None:
-                break  # Reached goal
-
-            path.append(best_neighbor)
-            current = best_neighbor
-            steps += 1
-
-        return path
 
     def get_next_move_from_path(
         self,

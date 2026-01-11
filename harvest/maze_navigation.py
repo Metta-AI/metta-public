@@ -25,7 +25,7 @@ class WallFollowMode(Enum):
 class MazeNavigator:
     """Advanced maze navigation algorithms for systematic exploration."""
 
-    def __init__(self, logger, obs_hr: int = None, obs_wr: int = None, tag_names: dict = None):
+    def __init__(self, logger, obs_hr: Optional[int] = None, obs_wr: Optional[int] = None, tag_names: Optional[dict] = None):
         """Initialize maze navigator.
 
         Args:
@@ -379,9 +379,21 @@ class MazeNavigator:
         if state.current_obs is None:
             return True
 
-        # Use configured observation dimensions
-        obs_hr = self._obs_hr if self._obs_hr is not None else state.current_obs.height // 2
-        obs_wr = self._obs_wr if self._obs_wr is not None else state.current_obs.width // 2
+        # Use configured observation dimensions or calculate from tokens
+        if self._obs_hr is not None and self._obs_wr is not None:
+            obs_hr = self._obs_hr
+            obs_wr = self._obs_wr
+        else:
+            # Calculate from token positions (observation is typically square)
+            if state.current_obs.tokens:
+                max_r = max(tok.location[0] for tok in state.current_obs.tokens)
+                max_c = max(tok.location[1] for tok in state.current_obs.tokens)
+                obs_hr = max_r // 2
+                obs_wr = max_c // 2
+            else:
+                # Default fallback
+                obs_hr = 3
+                obs_wr = 3
 
         dir_offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
         dr, dc = dir_offsets[direction]

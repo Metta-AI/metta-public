@@ -110,6 +110,10 @@ class HarvestState:
     germanium: int = 0
     silicon: int = 0
     hearts: int = 0
+    decoder: int = 0
+    modulator: int = 0
+    resonator: int = 0
+    scrambler: int = 0
 
     # Discovered objects
     extractors: dict[str, list] = field(
@@ -122,6 +126,17 @@ class HarvestState:
     # CRITICAL: Track ALL discovered chargers for intelligent energy management
     discovered_chargers: list[tuple[int, int]] = field(default_factory=list)
     found_initial_charger: bool = False
+
+    # Legacy fields for compatibility with older managers
+    discovered_extractors: dict[str, set[tuple[int, int]]] = field(
+        default_factory=lambda: {"carbon_extractors": set(), "oxygen_extractors": set(), "germanium_extractors": set(), "silicon_extractors": set()}
+    )
+    discovered_assemblers: set[tuple[int, int]] = field(default_factory=set)
+    discovered_chests: set[tuple[int, int]] = field(default_factory=set)
+
+    # Resource targets
+    target_hearts: int = 1
+    inventory: dict[str, int] = field(default_factory=dict)
 
     # Heart crafting recipe (discovered from assembler)
     heart_recipe: Optional[dict[str, int]] = None

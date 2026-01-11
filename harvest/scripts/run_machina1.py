@@ -17,8 +17,8 @@ logging.basicConfig(
 print("Loading game and policy...")
 
 # Import after logging setup
-from cogames.games import get_game_registry
-from mettagrid.env import Mettagrid
+from cogames.games import get_game_registry  # type: ignore
+from mettagrid.env import Mettagrid  # type: ignore
 from harvest.harvest_policy import HarvestPolicy
 
 # Load machina_1.open_world
@@ -30,8 +30,11 @@ print(f"Map size: {game.map_height}x{game.map_width}")
 # Create environment
 env = Mettagrid(game=game)
 
-# Create policy
-policy = HarvestPolicy()
+# Create policy with PolicyEnvInfo from game
+from mettagrid.config.policy_env_info import PolicyEnvInfo  # type: ignore
+policy_env_info = PolicyEnvInfo.from_game(game)
+harvest_policy_factory = HarvestPolicy(policy_env_info)
+policy = harvest_policy_factory.agent_policy(agent_id=0)
 
 # Run episode
 print("\nStarting episode...")
@@ -44,7 +47,7 @@ step_count = 0
 max_steps = 2000
 
 for step in range(max_steps):
-    action = policy.compute_action_from_observation(obs)
+    action = policy.step(obs)
     obs, reward, terminated, truncated, info = env.step(action)
     total_reward += reward
     step_count = step + 1
