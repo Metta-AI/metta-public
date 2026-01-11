@@ -291,9 +291,14 @@ def change_vibe_action(
         return actions.noop.Noop()
     if not getattr(change_vibe_cfg, "enabled", True):
         return actions.noop.Noop()
-    num_vibes = int(getattr(change_vibe_cfg, "number_of_vibes", 0))
+
+    # CRITICAL FIX: Check vibes list length, not number_of_vibes attribute
+    # The scripted_agent correctly uses len(vibes) while this was using number_of_vibes (which is 0)
+    vibes_list = getattr(change_vibe_cfg, "vibes", [])
+    num_vibes = len(vibes_list)
     if num_vibes <= 1:
         return actions.noop.Noop()
+
     # Raise loudly if the requested vibe isn't registered instead of silently
     # falling back to noop; otherwise config issues become very hard to spot.
     vibe = VIBE_BY_NAME.get(vibe_name)
