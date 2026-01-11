@@ -21,15 +21,35 @@ namespace mettagrid {
 
 // Set up handlers on a GridObject from its config
 static void _set_up_handlers(GridObject* obj, const GridObjectConfig* config) {
-  if (config->handlers.empty()) {
-    return;
+  // on_use handlers
+  if (!config->on_use_handlers.empty()) {
+    std::vector<std::shared_ptr<Handler>> handlers;
+    handlers.reserve(config->on_use_handlers.size());
+    for (const auto& handler_config : config->on_use_handlers) {
+      handlers.push_back(std::make_shared<Handler>(handler_config));
+    }
+    obj->set_on_use_handlers(std::move(handlers));
   }
-  std::vector<std::shared_ptr<Handler>> handlers;
-  handlers.reserve(config->handlers.size());
-  for (const auto& handler_config : config->handlers) {
-    handlers.push_back(std::make_shared<Handler>(handler_config));
+
+  // on_update handlers
+  if (!config->on_update_handlers.empty()) {
+    std::vector<std::shared_ptr<Handler>> handlers;
+    handlers.reserve(config->on_update_handlers.size());
+    for (const auto& handler_config : config->on_update_handlers) {
+      handlers.push_back(std::make_shared<Handler>(handler_config));
+    }
+    obj->set_on_update_handlers(std::move(handlers));
   }
-  obj->set_handlers(std::move(handlers));
+
+  // AOE handlers
+  if (!config->aoe_handlers.empty()) {
+    std::vector<std::shared_ptr<Handler>> handlers;
+    handlers.reserve(config->aoe_handlers.size());
+    for (const auto& handler_config : config->aoe_handlers) {
+      handlers.push_back(std::make_shared<Handler>(handler_config));
+    }
+    obj->set_aoe_handlers(std::move(handlers));
+  }
 }
 
 // Create a GridObject from config (without handlers)
