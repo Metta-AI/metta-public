@@ -59,6 +59,7 @@ from .utils import (
     change_vibe_action,
     parse_observation,
     read_inventory_from_obs,
+    update_agent_position,
 )
 
 
@@ -209,8 +210,30 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         state.current_obs = obs
         state.agent_occupancy.clear()
 
+        # Update agent position based on last action before any other logic
+        move_deltas = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
+        update_agent_position(state, move_deltas=move_deltas)
+
         # Ensure managers are initialized (should be done in initial_agent_state)
         assert self.position_tracker is not None, "position_tracker not initialized"
+
+        # Verify the move actually succeeded and correct position if it failed
+        if state.last_action and state.last_action.name.startswith("move_"):
+            direction = state.last_action.name[5:]  # Remove "move_" prefix
+            move_succeeded = self.position_tracker.verify_move(state, direction, move_deltas)
+            if not move_succeeded:
+                # Move failed - revert the position update
+                dr, dc = move_deltas.get(direction, (0, 0))
+                state.row -= dr
+                state.col -= dc
+                # Clear cached path after 3 consecutive failures - it's likely blocked
+                if state.consecutive_failed_moves >= 3:
+                    state.cached_path = None
+                    state.cached_path_target = None
+                    if self._should_log_this_step(state):
+                        self._logger.debug(f"  POSITION: Cleared cached path after {state.consecutive_failed_moves} failures")
+                if self._should_log_this_step(state):
+                    self._logger.debug(f"  POSITION CORRECTED: Move {direction} failed, reverted to ({state.row},{state.col})")
         assert self.oscillation_detector is not None, "oscillation_detector not initialized"
         assert self.object_discovery is not None, "object_discovery not initialized"
         assert self.phase_manager is not None, "phase_manager not initialized"
@@ -247,6 +270,23 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Update map from current observation
         self.map_manager.update_from_observation(state)
 
+        # CRITICAL: Sync state.occupancy from map_manager.grid for pathfinding
+        # Convert MapCellType values to CellType values
+        from .map import MapCellType
+        from .types import CellType
+        for r in range(state.map_height):
+            for c in range(state.map_width):
+                map_cell = self.map_manager.grid[r][c]
+                if map_cell == MapCellType.FREE:
+                    state.occupancy[r][c] = CellType.FREE.value
+                elif map_cell in (MapCellType.WALL,):
+                    state.occupancy[r][c] = CellType.OBSTACLE.value
+                elif map_cell == MapCellType.UNKNOWN:
+                    state.occupancy[r][c] = CellType.FREE.value  # Treat unknown as free for pathfinding
+                else:
+                    # Stations and extractors are walkable
+                    state.occupancy[r][c] = CellType.FREE.value
+
         # Detect mission profile early (step 3) for better initial thresholds
         if state.mission_profile is None and state.step_count >= 3:
             state.mission_profile = self.phase_manager.create_mission_profile(state, self.map_manager)
@@ -267,21 +307,77 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Track position history for stuck detection
         current_pos = (state.row, state.col)
+
+        # CRITICAL: Detect failed moves and mark obstacles
+        # If we tried to move but didn't reach the target, that cell is blocked
+        if state.intended_target is not None:
+            if current_pos != state.intended_target:
+                # Move failed - check if it's a permanent obstacle before marking
+                tr, tc = state.intended_target
+                # Don't mark stations/extractors as walls - they're navigable objects
+                is_station = (
+                    (tr, tc) in self.map_manager.assemblers or
+                    (tr, tc) in self.map_manager.chests or
+                    (tr, tc) in self.map_manager.chargers
+                )
+                is_extractor = (
+                    (tr, tc) in self.map_manager.carbon_extractors or
+                    (tr, tc) in self.map_manager.oxygen_extractors or
+                    (tr, tc) in self.map_manager.germanium_extractors or
+                    (tr, tc) in self.map_manager.silicon_extractors
+                )
+                if not is_station and not is_extractor and 0 <= tr < state.map_width and 0 <= tc < state.map_height:
+                    # Likely a real wall or another agent - mark as obstacle
+                    self.map_manager.mark_wall(tr, tc)
+                    self._logger.warning(f"  🚧 WALL DETECTED: Tried {state.intended_target}, stayed at {current_pos}, marking as obstacle")
+                    # CRITICAL: Immediately update occupancy grid so pathfinding sees the wall
+                    from .types import CellType
+                    state.occupancy[tr][tc] = CellType.OBSTACLE.value
+                # Clear cached path since we hit an obstacle
+                state.cached_path = None
+                state.cached_path_target = None
+            state.intended_target = None  # Clear for next step
+
         self.position_tracker.update_position_history(state)
 
         # Detect and handle stuck/oscillation using oscillation detector
-        is_stuck = (
-            self.oscillation_detector.detect_stuck_in_loop(state) or
-            self.oscillation_detector.detect_stuck_in_small_area(state) or
-            self.oscillation_detector.detect_stuck_at_position(state)
-        )
-        if is_stuck:
-            self._logger.warning(f"  ⚠️ STUCK/OSCILLATION DETECTED at step {state.step_count}")
-            state.stuck_recovery_active = True
+        # Skip detection if already in recovery mode OR if intentionally stationary
+        if not state.stuck_recovery_active and not state.using_object_this_step:
+            is_stuck = (
+                self.oscillation_detector.detect_stuck_in_loop(state) or
+                self.oscillation_detector.detect_stuck_in_small_area(state) or
+                self.oscillation_detector.detect_stuck_at_position(state)
+            )
+            if is_stuck:
+                self._logger.warning(f"  ⚠️ STUCK/OSCILLATION DETECTED at step {state.step_count}")
+                state.stuck_recovery_active = True
+                # Clear cached paths and resource claims to force fresh navigation
+                state.cached_path = None
+                state.cached_path_target = None
+                # CRITICAL: Blacklist currently claimed extractors before clearing claims
+                # This prevents immediately reclaiming the same unreachable extractor
+                # BUT: Only blacklist if we have multiple extractors available
+                all_known_extractors = (
+                    len(self.map_manager.carbon_extractors) +
+                    len(self.map_manager.oxygen_extractors) +
+                    len(self.map_manager.germanium_extractors) +
+                    len(self.map_manager.silicon_extractors)
+                )
+                # Only blacklist if we have at least 2 extractors
+                if all_known_extractors >= 2:
+                    for pos in list(state.resource_claims.keys()):
+                        state.blacklisted_extractors[pos] = state.step_count
+                        self._logger.warning(f"  🚫 BLACKLISTED: Extractor at {pos} (failed to reach, blacklisted for 20 steps)")
+                else:
+                    self._logger.warning(f"  ⚠️ NOT BLACKLISTING: Only {all_known_extractors} extractor(s) known, need to explore more")
+                # Release all resource claims to allow trying different extractors
+                state.resource_claims.clear()
+                if self._should_log_this_step(state):
+                    self._logger.debug(f"  STUCK: Cleared cached paths and resource claims")
 
-        # Position-based stuck detection
+        # Position-based stuck detection - be less aggressive
         same_position_count = sum(1 for pos in state.position_history if pos == current_pos)
-        if same_position_count >= 5:
+        if same_position_count >= 8:  # Increased from 5 to 8
             if state.using_object_this_step:
                 # Intentionally stationary - reset counters
                 state.consecutive_failed_moves = 0
@@ -293,10 +389,14 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 if self._should_log_this_step(state):
                     self._logger.debug(f"  STUCK: same position for {same_position_count} steps")
         else:
-            # Moving successfully
-            state.consecutive_failed_moves = 0
-            state.total_steps_without_motion = 0
-            state.last_motion_step = state.step_count
+            # Moving or oscillating - only fully reset if making good progress
+            if same_position_count <= 2:  # Actually moving well
+                state.consecutive_failed_moves = 0
+                state.total_steps_without_motion = 0
+                state.last_motion_step = state.step_count
+                # Exit stuck recovery mode when we successfully move
+                state.stuck_recovery_active = False
+                state.forced_exploration_direction = None  # Clear forced direction
 
         # Early termination if stuck too long
         if state.total_steps_without_motion > 1000:
@@ -313,7 +413,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Discover objects using object discovery manager
         self.object_discovery.discover_objects_from_observation(state, obs, self._tag_names)
 
-        # Note: Station position verification is handled by object_discovery
+        # Verify and correct station positions to prevent drift
+        self._verify_and_correct_station_positions(state, obs)
 
         # Update phase using phase manager
         new_phase = self.phase_manager.determine_next_phase(state, state.mission_profile)
@@ -333,13 +434,18 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Execute current phase using phase executor
         action_name, reason = self.phase_executor.execute_phase(state, obs)
 
-        # DEBUG: Always log for first 20 steps to diagnose issues
-        if state.step_count < 20:
-            self._logger.warning(f"  DEBUG Step {state.step_count}: phase={state.phase.value}, action_name={action_name}, reason={reason}")
-
         # Convert action name to Action object
         action = self._convert_action_name_to_action(action_name)
         state.last_action = action
+
+        # Store intended target position for failed move detection
+        if action_name in ("north", "south", "east", "west") or action_name.startswith("move_"):
+            direction = action_name.replace("move_", "")
+            if direction in self._move_deltas:
+                dr, dc = self._move_deltas[direction]
+                state.intended_target = (state.row + dr, state.col + dc)
+        else:
+            state.intended_target = None
 
         if self._should_log_this_step(state):
             self._logger.debug(f"  ACTION: {action.name} ({reason})")
@@ -359,6 +465,55 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             protocol_output_prefix=self._protocol_output_prefix,
             tag_names=self._tag_names,
         )
+
+    def _verify_and_correct_station_positions(self, state: HarvestState, obs: AgentObservation) -> None:
+        """Proactively verify all station positions match observation and correct any drift.
+
+        This prevents position drift from corrupting the map by checking ALL visible stations
+        every step and updating state.stations if they don't match reality.
+
+        Args:
+            state: Agent state
+            obs: Current observation
+        """
+        if not obs or not obs.tokens:
+            return
+
+        # Check each known station type
+        for station_type in ["assembler", "chest", "charger"]:
+            known_pos = state.stations.get(station_type)
+            if not known_pos:
+                continue
+
+            # Find this station in observation
+            for tok in obs.tokens:
+                if tok.feature.name == "tag":
+                    tag_name = self._tag_names.get(tok.value, "").lower()
+                    if station_type in tag_name:
+                        # Calculate world position from observation
+                        obs_r, obs_c = tok.location
+                        observed_world_r = obs_r - self._obs_hr + state.row
+                        observed_world_c = obs_c - self._obs_wr + state.col
+                        observed_pos = (observed_world_r, observed_world_c)
+
+                        # If map position doesn't match observation, FIX IT
+                        if known_pos != observed_pos:
+                            self._logger.warning(
+                                f"  🔧 DRIFT FIX: {station_type} map says {known_pos} but obs shows {observed_pos}"
+                            )
+                            state.stations[station_type] = observed_pos
+                            # Also update map_manager
+                            if station_type == "assembler" and known_pos in self.map_manager.assemblers:
+                                self.map_manager.assemblers.remove(known_pos)
+                                self.map_manager.assemblers.add(observed_pos)
+                            elif station_type == "chest" and known_pos in self.map_manager.chests:
+                                self.map_manager.chests.remove(known_pos)
+                                self.map_manager.chests.add(observed_pos)
+                            elif station_type == "charger" and known_pos in self.map_manager.chargers:
+                                self.map_manager.chargers.remove(known_pos)
+                                self.map_manager.chargers.add(observed_pos)
+                            self._logger.info(f"  ✅ FIXED: {station_type} now at {observed_pos}")
+                        break
 
     def _get_vibe_for_phase(self, state: HarvestState) -> str:
         """Get the vibe to broadcast for the current phase."""

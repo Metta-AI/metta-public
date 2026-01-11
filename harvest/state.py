@@ -151,6 +151,7 @@ class HarvestState:
     last_action: "Action" = field(default_factory=lambda: Action(name="noop"))
     current_glyph: str = "default"
     using_object_this_step: bool = False
+    intended_target: Optional[tuple[int, int]] = None  # For failed move detection
 
     # Path caching
     cached_path: Optional[list[tuple[int, int]]] = None
@@ -234,6 +235,9 @@ class HarvestState:
     resource_claims: dict[tuple[int, int], ResourceClaim] = field(default_factory=dict)
     craft_queue: list[CraftQueueEntry] = field(default_factory=list)
     last_broadcast_vibe: Optional[str] = None
+
+    # STUCK RECOVERY: Temporarily blacklist extractors that we failed to reach
+    blacklisted_extractors: dict[tuple[int, int], int] = field(default_factory=dict)  # position -> step when blacklisted
 
 
 # Needed to avoid circular import with Action

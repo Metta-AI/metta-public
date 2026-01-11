@@ -217,6 +217,25 @@ class PhaseExecutor:
                 return "noop", "claim_failed_extractor_taken"
 
         # No unclaimed extractors available - explore to find more
+
+        # When stuck, use forced direction consistently to avoid oscillation
+        if state.stuck_recovery_active and state.forced_exploration_direction:
+            # Stick with forced direction for at least 10 steps
+            steps_in_recovery = state.step_count - state.last_motion_step
+            if steps_in_recovery < 10:
+                return state.forced_exploration_direction, "stuck_recovery_forced_direction"
+            else:
+                # After 10 steps, try a new direction
+                directions = ["north", "south", "east", "west"]
+                try:
+                    current_idx = directions.index(state.forced_exploration_direction)
+                    state.forced_exploration_direction = directions[(current_idx + 1) % 4]
+                except ValueError:
+                    state.forced_exploration_direction = directions[0]
+                return state.forced_exploration_direction, "stuck_recovery_new_direction"
+
+        # CRITICAL: Use ONLY frontier-based exploration to avoid strategy conflicts
+        # Directional exploration was causing north-south oscillation
         target = self.pathfinding_manager.find_exploration_target(
             state, self.map_manager, self.exploration_manager
         )
@@ -225,12 +244,11 @@ class PhaseExecutor:
             if action:
                 return action.name, "exploring_for_unclaimed_extractors"
 
-        # Fallback: If frontier-based exploration fails, try directional exploration
-        direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager)
-        if direction:
-            return direction, "exploring_in_direction_for_extractors"
-
-        return "noop", "no_extractors_available_waiting"
+        # If no frontier target, just pick a random direction for this step
+        # (better than oscillating between strategies)
+        import random
+        direction = random.choice(["north", "south", "east", "west"])
+        return direction, "random_exploration_no_frontier"
 
     def do_assemble(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
         """Execute ASSEMBLE phase: craft hearts at the assembler.

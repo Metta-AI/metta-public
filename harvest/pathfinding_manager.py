@@ -152,21 +152,23 @@ class PathfindingManager:
         if state.cached_path_reach_adjacent != reach_adjacent:
             return False
 
-        # Check if cached path is still valid (starts from current position)
+        # Check if cached path is still valid
         if len(state.cached_path) == 0:
             return False
 
         current_pos = (state.row, state.col)
 
-        # Path should start near current position
-        if len(state.cached_path) > 0:
-            # If we're still on the path, it's valid
-            if current_pos in state.cached_path:
-                return True
+        # Path is valid if:
+        # 1. We're on the path, OR
+        # 2. We're adjacent to any position on the path (allows for minor deviations), OR
+        # 3. We're within 2 steps of the path start (allows for position tracking errors)
+        if current_pos in state.cached_path:
+            return True
 
-            # If we're very close to path start, it's valid
-            path_start = state.cached_path[0]
-            if abs(path_start[0] - current_pos[0]) + abs(path_start[1] - current_pos[1]) <= 1:
+        # Check if adjacent to path
+        for path_pos in state.cached_path[:3]:  # Check first 3 steps of path
+            manhattan = abs(path_pos[0] - current_pos[0]) + abs(path_pos[1] - current_pos[1])
+            if manhattan <= 2:  # Within 2 steps
                 return True
 
         return False

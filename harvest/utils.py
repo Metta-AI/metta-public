@@ -313,7 +313,7 @@ def change_vibe_action(
 
 
 def update_agent_position(
-    state: SimpleAgentState,
+    state: Union[SimpleAgentState, "HarvestState"],
     *,
     move_deltas: dict[str, tuple[int, int]],
 ) -> None:

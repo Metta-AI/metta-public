@@ -45,17 +45,17 @@ class OscillationDetector:
         Returns:
             True if stuck in loop
         """
-        if len(state.position_history) < 8:
+        if len(state.position_history) < 12:  # Increased from 8 to 12
             return False
 
-        # Check if last 8 positions only contain 2-3 unique positions
-        recent_positions = state.position_history[-8:]
+        # Check if last 12 positions only contain 2-3 unique positions
+        recent_positions = state.position_history[-12:]
         unique_positions = set(recent_positions)
 
-        if len(unique_positions) <= 3:
+        if len(unique_positions) <= 2:  # More strict - only 2 positions
             self._logger.info(
                 f"  STUCK: Loop detected! Only {len(unique_positions)} unique positions "
-                f"in last 8 steps: {unique_positions}"
+                f"in last 12 steps: {unique_positions}"
             )
             return True
 

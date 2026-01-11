@@ -370,6 +370,19 @@ class TeamCoordinator:
 
         Returns True if claim succeeded, False if already claimed.
         """
+        # CRITICAL: Check if extractor is blacklisted (failed to reach recently)
+        if extractor_pos in state.blacklisted_extractors:
+            blacklist_age = state.step_count - state.blacklisted_extractors[extractor_pos]
+            if blacklist_age < 20:  # Blacklist for 20 steps
+                self._logger.warning(
+                    f"  ❌ CLAIM BLOCKED: Extractor {extractor_pos} is blacklisted "
+                    f"(failed {blacklist_age} steps ago)"
+                )
+                return False
+            else:
+                # Blacklist expired, remove it
+                del state.blacklisted_extractors[extractor_pos]
+
         # Check if already claimed by another agent
         if extractor_pos in state.resource_claims:
             claim = state.resource_claims[extractor_pos]
@@ -437,11 +450,12 @@ class TeamCoordinator:
         state: HarvestState,
         resource_type: str
     ) -> list[ExtractorInfo]:
-        """Get list of extractors not claimed by teammates."""
+        """Get list of extractors not claimed by teammates and not blacklisted."""
         extractors = state.extractors.get(resource_type, [])
         return [
             extractor for extractor in extractors
             if not self.is_extractor_claimed(state, extractor.position, by_other=True)
+            and extractor.position not in state.blacklisted_extractors  # Don't return blacklisted extractors
         ]
 
     # ========================================================================
