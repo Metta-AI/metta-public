@@ -118,13 +118,13 @@ class PhaseExecutor:
             return "noop", f"Unknown phase: {state.phase}"
 
     def do_gather(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
-        """Execute GATHER phase: collect carbon and oxygen from extractors.
+        """Execute GATHER phase: collect all resources (carbon, oxygen, germanium, silicon) from extractors.
 
         Strategy:
         1. Check if we have unclaimed extractors for needed resources
-        2. Claim the closest unclaimed extractor
+        2. Claim the closest unclaimed extractor for the highest priority needed resource
         3. Navigate to claimed extractor
-        4. Use NOOP when adjacent to extract
+        4. Move INTO extractor cell to extract resource
         5. Coordinate with teammates to avoid claiming same extractor
 
         Args:
@@ -134,18 +134,33 @@ class PhaseExecutor:
         Returns:
             Tuple of (action_name, reason)
         """
-        # Determine which resources we need
+        # Determine which resources we need (check ALL 4 resources)
         recipe_carbon = state.heart_recipe.get("carbon", 1) if state.heart_recipe else 1
         recipe_oxygen = state.heart_recipe.get("oxygen", 1) if state.heart_recipe else 1
+        recipe_germanium = state.heart_recipe.get("germanium", 1) if state.heart_recipe else 1
+        recipe_silicon = state.heart_recipe.get("silicon", 1) if state.heart_recipe else 1
+
         carbon_needed = state.carbon < recipe_carbon
         oxygen_needed = state.oxygen < recipe_oxygen
+        germanium_needed = state.germanium < recipe_germanium
+        silicon_needed = state.silicon < recipe_silicon
 
-        if not carbon_needed and not oxygen_needed:
+        # Check if ALL resources are collected
+        if not carbon_needed and not oxygen_needed and not germanium_needed and not silicon_needed:
             # Should have already transitioned to ASSEMBLE phase
             return "noop", "gather_complete_but_phase_not_updated"
 
-        # Find unclaimed extractors for needed resources
-        needed_type = "carbon" if carbon_needed else "oxygen"
+        # Prioritize which resource to collect: carbon -> oxygen -> germanium -> silicon
+        if carbon_needed:
+            needed_type = "carbon"
+        elif oxygen_needed:
+            needed_type = "oxygen"
+        elif germanium_needed:
+            needed_type = "germanium"
+        else:
+            needed_type = "silicon"
+
+        # Find unclaimed extractors for needed resource type
         unclaimed_extractors = self.team_coordinator.get_unclaimed_extractors(state, needed_type)
 
         # Filter to only extractors we need
@@ -154,6 +169,10 @@ class PhaseExecutor:
             if carbon_needed and extractor.resource_type in ("carbon", "carbon_a"):
                 target_extractors.append(extractor)
             elif oxygen_needed and extractor.resource_type in ("oxygen", "oxygen_a"):
+                target_extractors.append(extractor)
+            elif germanium_needed and extractor.resource_type in ("germanium", "germanium_a"):
+                target_extractors.append(extractor)
+            elif silicon_needed and extractor.resource_type in ("silicon", "silicon_a"):
                 target_extractors.append(extractor)
 
         # If we have a claimed extractor, navigate to it

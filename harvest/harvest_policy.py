@@ -286,8 +286,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 elif map_cell == MapCellType.UNKNOWN:
                     state.occupancy[r][c] = CellType.FREE.value  # Treat unknown as free for pathfinding
                 else:
-                    # Stations and extractors are walkable
-                    state.occupancy[r][c] = CellType.FREE.value
+                    # Stations and extractors are OBSTACLES for pathfinding - can't path THROUGH them
+                    # They are valid as destinations (you move adjacent/onto them to use)
+                    # But pathfinding must not route through these cells
+                    state.occupancy[r][c] = CellType.OBSTACLE.value
 
         # Detect mission profile early (step 3) for better initial thresholds
         if state.mission_profile is None and state.step_count >= 3:
