@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Optional, Sequence
 
+import metta.tools as tools
 from metta.cogworks.curriculum.curriculum import CurriculumConfig
 from metta.rl.training.teacher import TeacherConfig
 from recipes.experiment import cogs_v_clips
 from recipes.experiment.losses.cmpo import cmpo_losses
-import metta.tools as tools
+
 
 def train(
     num_cogs: int = 4,

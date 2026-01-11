@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 import metta.cogworks.curriculum as cc
+import metta.tools as tools
 import mettagrid.builder.envs as eb
 from metta.cogworks.curriculum.curriculum import (
     CurriculumAlgorithmConfig,
@@ -19,7 +20,7 @@ from mettagrid.mapgen.mapgen import MapGen
 from mettagrid.mapgen.scenes.mean_distance import MeanDistance
 from recipes.experiment.architectures import get_architecture
 from recipes.experiment.cfg import NAVIGATION_EVALS
-import metta.tools as tools
+
 
 def make_nav_eval_env(env: MettaGridConfig) -> MettaGridConfig:
     """Set the heart reward to 0.333 for normalization"""

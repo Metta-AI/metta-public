@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 import metta.cogworks.curriculum as cc
+import metta.tools as tools
 import mettagrid.builder.envs as eb
 from metta.cogworks.curriculum.curriculum import (
     CurriculumAlgorithmConfig,
@@ -12,7 +13,6 @@ from metta.cogworks.curriculum.learning_progress_algorithm import LearningProgre
 from metta.rl.training import EvaluatorConfig, TrainingEnvironmentConfig
 from metta.sim.simulation_config import SimulationConfig
 from mettagrid import MettaGridConfig
-import metta.tools as tools
 
 # TODO(dehydration): make sure this trains as well as main on arena
 # it's possible the maps are now different

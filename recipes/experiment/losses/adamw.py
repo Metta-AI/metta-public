@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
+import metta.tools as tools
 from metta.rl.trainer_config import OptimizerConfig, TrainerConfig
 from metta.rl.training import EvaluatorConfig, TrainingEnvironmentConfig
 from recipes.experiment.arena import (
     make_curriculum,
     simulations,
 )
-
-import metta.tools as tools
 
 DEFAULT_LR = OptimizerConfig.model_fields["learning_rate"].default
 

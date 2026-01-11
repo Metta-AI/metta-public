@@ -4,6 +4,7 @@ from typing import Any, Optional
 
 from cortex.config import CortexStackConfig
 
+import metta.tools as tools
 from metta.agent.components.cortex import CortexTDConfig
 from metta.agent.policies.cortex import CortexBaseConfig
 from metta.agent.policy import PolicyArchitecture
@@ -22,7 +23,6 @@ from recipes.prod.arena_basic_easy_shaped import (
     train as base_train,
 )
 
-import metta.tools as tools
 
 def _override_cortex_stack(policy_cfg: CortexBaseConfig, stack: Any) -> CortexBaseConfig:
     """Replace the stack inside any CortexTD components in the policy config."""

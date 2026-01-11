@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+import metta.tools as tools
 from metta.agent.policies.smollm import SmolLLMConfig
 from metta.agent.policy import PolicyArchitecture
 from metta.cogworks.curriculum.curriculum import CurriculumConfig
@@ -22,7 +23,6 @@ from recipes.prod.arena_basic_easy_shaped import (
 from recipes.prod.arena_basic_easy_shaped import (
     train as base_train,
 )
-import metta.tools as tools
 
 DEFAULT_LORA_TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj"]
 

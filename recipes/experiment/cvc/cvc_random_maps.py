@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Optional, Sequence
 
 import metta.cogworks.curriculum as cc
+import metta.tools as tools
 from cogames.cogs_vs_clips.evals.integrated_evals import EVAL_MISSIONS
 from cogames.cogs_vs_clips.mission import Mission, NumCogsVariant
 from cogames.cogs_vs_clips.sites import HELLO_WORLD
@@ -31,7 +32,7 @@ from mettagrid.config.mettagrid_config import ProtocolConfig
 from mettagrid.mapgen.mapgen import MapGen
 from mettagrid.mapgen.scenes.random import Random
 from recipes.experiment import cogs_v_clips
-import metta.tools as tools
+
 
 def _make_assembler_protocols(
     vibes_required: list[str],

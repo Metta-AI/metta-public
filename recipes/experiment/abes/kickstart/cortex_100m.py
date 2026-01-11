@@ -8,6 +8,7 @@ from typing import Optional, Sequence
 from cortex.stacks import build_cortex_auto_config
 
 import metta.cogworks.curriculum as cc
+import metta.tools as tools
 import mettagrid.builder.envs as eb
 from metta.agent.policies.cortex import CortexBaseConfig
 from metta.agent.policy import PolicyArchitecture
@@ -26,7 +27,7 @@ from metta.sweep.core import Distribution as D
 from metta.sweep.core import SweepParameters as SP
 from metta.sweep.core import make_sweep
 from mettagrid import MettaGridConfig
-import metta.tools as tools
+
 
 def _trainer_and_env_overrides() -> tuple[dict[str, object], dict[str, object]]:
     trainer_updates = {

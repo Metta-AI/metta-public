@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Callable
 
+import metta.tools as tools
 from metta.agent.policies.agalite import AGaLiTeConfig
 from metta.agent.policy import PolicyArchitecture
 from metta.cogworks.curriculum.curriculum import CurriculumConfig
@@ -21,7 +22,6 @@ from recipes.prod.arena_basic_easy_shaped import (
 from recipes.prod.arena_basic_easy_shaped import (
     train as base_train,
 )
-import metta.tools as tools
 
 _POLICY_PRESETS: dict[str, Callable[[], PolicyArchitecture]] = {
     "agalite": AGaLiTeConfig,

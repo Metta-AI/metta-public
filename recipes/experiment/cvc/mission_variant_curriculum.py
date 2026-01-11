@@ -13,6 +13,7 @@ import time
 from typing import NamedTuple, Optional, Sequence
 
 import metta.cogworks.curriculum as cc
+import metta.tools as tools
 from cogames.cogs_vs_clips.variants import VARIANTS
 from metta.cogworks.curriculum.curriculum import (
     CurriculumAlgorithmConfig,
@@ -27,7 +28,6 @@ from mettagrid.config import vibes
 from mettagrid.config.mettagrid_config import AssemblerConfig, MettaGridConfig
 from recipes.experiment import cogs_v_clips
 from recipes.experiment.architectures import get_architecture
-import metta.tools as tools
 
 # Diagnostic missions where scripted agents can get reward
 DIAGNOSTIC_MISSIONS: tuple[str, ...] = (

@@ -12,6 +12,7 @@ import time
 from typing import Optional, Sequence
 
 import metta.cogworks.curriculum as cc
+import metta.tools as tools
 from cogames.cogs_vs_clips.evals.diagnostic_evals import (
     DIAGNOSTIC_EVALS,
 )
@@ -36,7 +37,6 @@ from metta.rl.trainer_config import TrainerConfig
 from metta.rl.training import EvaluatorConfig, TrainingEnvironmentConfig
 from metta.sim.simulation_config import SimulationConfig
 from recipes.experiment import cogs_v_clips
-import metta.tools as tools
 
 # Create mission name mapping for eval missions and training facility missions
 _MISSION_BY_NAME: dict[str, Mission] = {}

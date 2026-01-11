@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import metta.tools as tools
 from metta.sim.simulation_config import SimulationConfig
 from recipes.prod import arena_basic_easy_shaped as arena
-import metta.tools as tools
 
 # CI-friendly runtime: tiny steps and small batches.
 

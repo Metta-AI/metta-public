@@ -11,6 +11,7 @@ import logging
 from typing import Optional, Sequence
 
 import metta.cogworks.curriculum as cc
+import metta.tools as tools
 from cogames.cogs_vs_clips.mission import MAP_MISSION_DELIMITER
 from cogames.cogs_vs_clips.variants import VARIANTS
 from metta.agent.policies.vit_size_2 import ViTSize2Config
@@ -32,8 +33,6 @@ from recipes.experiment.cogs_v_clips import (
     make_eval_suite,
     make_training_env,
 )
-
-import metta.tools as tools
 
 logger = logging.getLogger(__name__)
 

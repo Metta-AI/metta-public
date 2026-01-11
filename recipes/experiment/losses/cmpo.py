@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import metta.tools as tools
 from metta.agent.policies.vit import ViTDefaultConfig
 from metta.rl.loss.cmpo import CMPOConfig
 from metta.rl.loss.losses import LossesConfig
@@ -10,7 +11,7 @@ from metta.rl.training import EvaluatorConfig, TrainingEnvironmentConfig
 from recipes.experiment.arena import make_curriculum, simulations
 from recipes.experiment.arena import train_shaped as base_train_shaped
 from recipes.prod.arena_basic_easy_shaped import train as arena_basic_easy_shaped_train
-import metta.tools as tools
+
 
 def cmpo_losses() -> LossesConfig:
     losses = LossesConfig()

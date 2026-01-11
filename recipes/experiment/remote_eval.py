@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from metta.sim.remote import SimulationList
 import metta.tools as tools
+from metta.sim.remote import SimulationList
+
 
 # Used by eval_task_worker.py
 def eval(

@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Optional
 
 import metta.cogworks.curriculum as cc
+import metta.tools as tools
 import mettagrid.builder.envs as eb
 from devops.stable.registry import ci_job, stable_job
 from devops.stable.runner import AcceptanceCriterion
@@ -27,7 +28,7 @@ from metta.sweep.core import Distribution as D
 from metta.sweep.core import SweepParameters as SP
 from metta.sweep.core import make_sweep
 from mettagrid import MettaGridConfig
-import metta.tools as tools
+
 
 def mettagrid(num_agents: int = 24) -> MettaGridConfig:
     arena_env = eb.make_arena(num_agents=num_agents)

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Optional, Sequence
 
 import metta.cogworks.curriculum as cc
+import metta.tools as tools
 import mettagrid.builder.envs as eb
 from metta.cogworks.curriculum.curriculum import (
     CurriculumAlgorithmConfig,
@@ -16,7 +17,7 @@ from metta.sweep.core import SweepParameters as SP
 from metta.sweep.core import grid_search
 from mettagrid import MettaGridConfig
 from recipes.experiment.architectures import architecture_names, get_architecture
-import metta.tools as tools
+
 
 def mettagrid(num_agents: int = 24) -> MettaGridConfig:
     arena_env = eb.make_arena(num_agents=num_agents)

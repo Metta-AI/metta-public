@@ -12,6 +12,7 @@ import logging
 from typing import TYPE_CHECKING, Optional, Sequence
 
 import metta.cogworks.curriculum as cc
+import metta.tools as tools
 from cogames.cli.mission import find_mission, parse_variants
 
 # eval_missions.py was deleted - missions moved to integrated_evals.py
@@ -32,7 +33,6 @@ from metta.rl.training.scheduler import LossRunGate, SchedulerConfig, ScheduleRu
 from metta.rl.training.teacher import TeacherConfig, apply_teacher_phase
 from metta.sim.simulation_config import SimulationConfig
 from mettagrid.config.mettagrid_config import MettaGridConfig
-import metta.tools as tools
 
 if TYPE_CHECKING:
     from metta.sweep.core import ParameterSpec

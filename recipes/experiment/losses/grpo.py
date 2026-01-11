@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import metta.tools as tools
 from metta.agent.policies.vit_grpo import ViTGRPOConfig
 from metta.rl.loss.grpo import GRPOConfig
 from metta.rl.loss.losses import LossesConfig
@@ -18,7 +19,6 @@ from recipes.prod.arena_basic_easy_shaped import (
     train as arena_basic_easy_shaped_train,
 )
 
-import metta.tools as tools
 
 def train(
     enable_detailed_slice_logging: bool = False,

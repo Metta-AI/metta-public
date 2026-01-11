@@ -6,6 +6,7 @@ from typing import Optional, Sequence
 
 from cortex.stacks import build_cortex_auto_config
 
+import metta.tools as tools
 from metta.agent.policies.cortex import CortexBaseConfig
 from metta.agent.policy import PolicyArchitecture
 from metta.rl.training.scheduler import LossRunGate, ScheduleRule
@@ -20,7 +21,6 @@ from recipes.experiment.cogs_v_clips import (
     train_single_mission,
 )
 
-import metta.tools as tools
 
 def train(
     num_cogs: int = 4,

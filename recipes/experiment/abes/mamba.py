@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
+import metta.tools as tools
 from metta.agent.policy import PolicyArchitecture
 from metta.cogworks.curriculum.curriculum import CurriculumConfig
 from metta.rl.trainer_config import TorchProfilerConfig
@@ -23,8 +24,6 @@ from recipes.prod.arena_basic_easy_shaped import (
 from recipes.prod.arena_basic_easy_shaped import (
     train as base_train,
 )
-
-import metta.tools as tools
 
 logger = logging.getLogger(__name__)
 

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Optional, Sequence
 
+import metta.tools as tools
 from metta.agent.policy import PolicyArchitecture
 from metta.rl.training.teacher import TeacherConfig
-import metta.tools as tools
+
 
 def train(
     num_cogs: int = 4,

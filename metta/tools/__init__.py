@@ -4,7 +4,7 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from metta.tools.eval import EvalWithResultTool, EvaluateTool
+    from metta.tools.eval import EvaluateTool, EvalWithResultTool
     from metta.tools.play import PlayTool
     from metta.tools.replay import ReplayTool
     from metta.tools.request_remote_eval import RequestRemoteEvalTool
@@ -36,6 +36,7 @@ def __getattr__(name: str) -> object:
 
 def __dir__() -> list[str]:
     return sorted(set(globals()) | set(_TOOL_MODULES))
+
 
 __all__ = [
     "EvalWithResultTool",

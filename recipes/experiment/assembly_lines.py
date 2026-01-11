@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+import metta.tools as tools
 from metta.cogworks.curriculum.curriculum import CurriculumConfig
 from metta.cogworks.curriculum.learning_progress_algorithm import LearningProgressConfig
 from metta.cogworks.curriculum.task_generator import TaskGenerator, TaskGeneratorConfig
@@ -22,7 +23,6 @@ from mettagrid.config.mettagrid_config import (
     ProtocolConfig,
 )
 from recipes.experiment.architectures import get_architecture
-import metta.tools as tools
 
 curriculum_args = {
     "level_0": {
