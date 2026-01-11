@@ -585,13 +585,28 @@ class PathfindingManager:
         if not best_direction:
             self._logger.info(f"  🚨 DESPERATE: Backtracking failed at {current_pos}, trying any reachable direction...")
 
+            # DIAGNOSTIC: Check map grid state to understand the trapping
+            from .map import MapCellType
+            self._logger.info(f"  🔍 MAP GRID DIAGNOSTIC at {current_pos}:")
+            for direction, (dr, dc) in self._move_deltas.items():
+                test_r = current_pos[0] + dr
+                test_c = current_pos[1] + dc
+
+                # Check if position is valid
+                if 0 <= test_r < map_manager.map_height and 0 <= test_c < map_manager.map_width:
+                    cell_type = map_manager.grid[test_r][test_c]
+                    cell_name = cell_type.name if hasattr(cell_type, 'name') else str(cell_type)
+                    is_reach = map_manager.is_reachable_adjacent(test_r, test_c)
+                    self._logger.info(f"    {direction} -> ({test_r},{test_c}): type={cell_name}, reachable={is_reach}")
+                else:
+                    self._logger.info(f"    {direction} -> ({test_r},{test_c}): OUT OF BOUNDS")
+
             # Debug: check what's blocking us
             for direction, (dr, dc) in self._move_deltas.items():
                 test_r = current_pos[0] + dr
                 test_c = current_pos[1] + dc
                 # CRITICAL FIX: Use is_reachable_adjacent() which includes stations
                 is_reach = map_manager.is_reachable_adjacent(test_r, test_c)
-                self._logger.info(f"    {direction} -> ({test_r},{test_c}): reachable={is_reach}")
 
                 if is_reach:
                     best_direction = direction
@@ -602,6 +617,9 @@ class PathfindingManager:
 
             if not best_direction:
                 self._logger.error(f"  💀 COMPLETELY TRAPPED: No reachable directions at {current_pos}!")
+                # Additional diagnostic: check if we've been incorrectly marking cells as DEAD_END
+                self._logger.error(f"  Dead-end positions count: {len(state.dead_end_positions)}")
+                self._logger.error(f"  Recent position history: {state.position_history[-10:]}")
 
         if best_direction:
             # Commit to this direction to avoid oscillation, but not too long to avoid traps

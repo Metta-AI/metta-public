@@ -163,30 +163,30 @@ class PhaseExecutor:
             # Should have already transitioned to ASSEMBLE phase
             return "noop", "gather_complete_but_phase_not_updated"
 
-        # Prioritize which resource to collect: carbon -> oxygen -> germanium -> silicon
-        if carbon_needed:
-            needed_type = "carbon"
-        elif oxygen_needed:
-            needed_type = "oxygen"
-        elif germanium_needed:
-            needed_type = "germanium"
-        else:
-            needed_type = "silicon"
-
-        # Find unclaimed extractors for needed resource type
-        unclaimed_extractors = self.team_coordinator.get_unclaimed_extractors(state, needed_type)
-
-        # Filter to only extractors we need
+        # ADAPTIVE GATHERING: Prioritize resources we need AND have discovered extractors for
+        # This allows agent to gather whatever it finds first, instead of requiring a fixed order
         target_extractors = []
-        for extractor in unclaimed_extractors:
-            if carbon_needed and extractor.resource_type in ("carbon", "carbon_a"):
-                target_extractors.append(extractor)
-            elif oxygen_needed and extractor.resource_type in ("oxygen", "oxygen_a"):
-                target_extractors.append(extractor)
-            elif germanium_needed and extractor.resource_type in ("germanium", "germanium_a"):
-                target_extractors.append(extractor)
-            elif silicon_needed and extractor.resource_type in ("silicon", "silicon_a"):
-                target_extractors.append(extractor)
+        resource_priority = []
+
+        # Build priority list of needed resources
+        if carbon_needed:
+            resource_priority.append("carbon")
+        if oxygen_needed:
+            resource_priority.append("oxygen")
+        if germanium_needed:
+            resource_priority.append("germanium")
+        if silicon_needed:
+            resource_priority.append("silicon")
+
+        # Find unclaimed extractors for ALL needed resource types
+        for resource_type in resource_priority:
+            unclaimed = self.team_coordinator.get_unclaimed_extractors(state, resource_type)
+            for extractor in unclaimed:
+                if extractor.resource_type in (resource_type, f"{resource_type}_a"):
+                    target_extractors.append(extractor)
+
+        # If we found extractors for multiple resource types, prioritize by distance
+        # This makes gathering adaptive: claim whatever we find first!
 
         # If we have a claimed extractor, check if we still need that resource
         my_claim = None
@@ -196,11 +196,17 @@ class PhaseExecutor:
                 break
 
         # Release claim if we no longer need that resource type
-        if my_claim and my_claim.resource_type != needed_type:
-            # Release the claim for the wrong resource type
-            if my_claim.extractor_position in state.resource_claims:
-                del state.resource_claims[my_claim.extractor_position]
-            my_claim = None
+        if my_claim:
+            # Check if we still need this resource
+            claimed_resource = my_claim.resource_type.replace("_a", "")  # Remove suffix
+            current_amount = getattr(state, claimed_resource, 0)
+            needed_amount = state.heart_recipe.get(claimed_resource, 1) if state.heart_recipe else 1
+
+            if current_amount >= needed_amount:
+                # We already have enough of this resource - release the claim
+                if my_claim.extractor_position in state.resource_claims:
+                    del state.resource_claims[my_claim.extractor_position]
+                my_claim = None
 
         if my_claim:
             # Navigate to our claimed extractor
@@ -266,6 +272,47 @@ class PhaseExecutor:
             else:
                 # Claim failed (someone else claimed it)
                 return "noop", "claim_failed_extractor_taken"
+
+        # No unclaimed extractors available - check if we should wait for cooldowns
+        # If all extractors for a needed resource are on cooldown and cooldown is short,
+        # wait near the extractor instead of endless exploration
+
+        # Find extractors on cooldown for resources we need
+        resources_on_cooldown = {}
+        agent_pos = (state.row, state.col)  # Define position variable before lambda
+        for resource_type in resource_priority:
+            all_extractors = state.extractors.get(resource_type, [])
+            if all_extractors:
+                # Find extractor with shortest cooldown
+                min_cooldown = min((ext.cooldown_remaining for ext in all_extractors), default=999)
+                closest_extractor = min(
+                    all_extractors,
+                    key=lambda ext: (
+                        ext.cooldown_remaining,  # Prefer lower cooldown
+                        abs(ext.position[0] - agent_pos[0]) + abs(ext.position[1] - agent_pos[1])  # Then by distance
+                    ),
+                    default=None
+                )
+                if min_cooldown > 0 and min_cooldown < 300:  # Cooldown worth waiting for (255 is standard)
+                    resources_on_cooldown[resource_type] = (closest_extractor, min_cooldown)
+
+        # If we have resources on short cooldown, navigate near the extractor and wait
+        if resources_on_cooldown:
+            # Pick the resource with shortest cooldown
+            best_resource, (best_extractor, cooldown) = min(
+                resources_on_cooldown.items(),
+                key=lambda item: item[1][1]  # Sort by cooldown time
+            )
+
+            # Navigate near the extractor (adjacent, not onto it)
+            action = self.pathfinding_manager.navigate_to_position(
+                state, best_extractor.position, reach_adjacent=True
+            )
+            if action:
+                return action.name, f"wait_for_{best_resource}_cooldown_{cooldown}"
+            else:
+                # Already near it - wait with NOOP
+                return "noop", f"waiting_for_{best_resource}_cooldown_{cooldown}"
 
         # No unclaimed extractors available - explore to find more
 

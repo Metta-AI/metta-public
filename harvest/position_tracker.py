@@ -148,6 +148,9 @@ class PositionTracker:
         - 1+ confirming landmark → accept
         - This is more lenient than requiring 2+ landmarks
 
+        TRUST THE GAME: When we have no landmarks, assume the move succeeded.
+        Absence of evidence is not evidence of failure.
+
         Args:
             state: Agent state
             intended_direction: Direction we tried to move
@@ -158,7 +161,9 @@ class PositionTracker:
         """
         if not state.prev_landmarks:
             self._logger.debug("  LANDMARKS: No prev_landmarks available for verification")
-            return False  # No landmarks to verify with
+            # FIXED: Trust the game when we have no evidence
+            # Returning False here causes position to freeze when agent moves to open areas
+            return True  # Assume move succeeded in absence of evidence
 
         # Expected delta from the move
         expected_dr, expected_dc = move_deltas.get(intended_direction, (0, 0))

@@ -562,10 +562,38 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         break
 
     def _get_vibe_for_phase(self, state: HarvestState) -> str:
-        """Get the vibe to broadcast for the current phase."""
+        """Get the vibe to broadcast for the current phase.
+
+        ADAPTIVE VIBES: Broadcasts the resource we're actually gathering,
+        based on which extractors we've discovered and claimed.
+        """
         if state.phase == HarvestPhase.GATHER:
-            # Broadcast which resource we're gathering
+            # Check if we have an active claim - broadcast that resource
+            for claim in state.resource_claims.values():
+                if claim.agent_id == self._agent_id:
+                    # Broadcasting the resource we're actively gathering
+                    return f"{claim.resource_type}_a"
+
+            # No active claim - broadcast next needed resource based on discoveries
+            # Prioritize resources we need AND have discovered extractors for
             if state.heart_recipe:
+                discovered_resources = []
+
+                # Check which resource types we've discovered extractors for
+                for resource in ["carbon", "oxygen", "germanium", "silicon"]:
+                    needed = state.heart_recipe.get(resource, 0)
+                    current = getattr(state, resource, 0)
+                    if current < needed:
+                        # Check if we've discovered any extractors for this resource
+                        extractor_list = state.extractors.get(resource, [])
+                        if extractor_list and len(extractor_list) > 0:
+                            discovered_resources.append(resource)
+
+                # Broadcast first discovered resource we need
+                if discovered_resources:
+                    return f"{discovered_resources[0]}_a"
+
+                # Fallback: broadcast first needed resource (encourages exploration)
                 for resource in ["carbon", "oxygen", "germanium", "silicon"]:
                     needed = state.heart_recipe.get(resource, 0)
                     current = getattr(state, resource, 0)
