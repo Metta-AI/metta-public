@@ -77,6 +77,13 @@ class ExplorationManager:
 
         # Step 3: Score each direction
         direction_scores = []
+
+        # Define opposite directions for reversal detection
+        opposite_dirs = {
+            "north": "south", "south": "north",
+            "east": "west", "west": "east"
+        }
+
         for direction, target_r, target_c in passable_directions:
             score = 0
 
@@ -108,13 +115,23 @@ class ExplorationManager:
                     # Going deeper into corridor - penalty
                     score -= 30
 
-            # Small random component to break ties
-            score += random.random() * 5
+            # ANTI-OSCILLATION: Penalize direction reversal, but not too heavily
+            # If we just moved north, discourage (but don't block) immediately moving south
+            last_direction = getattr(state, 'last_exploration_direction', None)
+            if last_direction and direction == opposite_dirs.get(last_direction):
+                score -= 50  # Moderate penalty to discourage but not block reversal
+
+            # Smaller random component for better tie-breaking without oscillation
+            score += random.random() * 1  # Reduced from 5 to 1
 
             direction_scores.append((direction, score))
 
         # Pick highest scoring direction
         best_direction = max(direction_scores, key=lambda x: x[1])[0]
+
+        # Track this direction to prevent oscillation in future steps
+        state.last_exploration_direction = best_direction
+
         return best_direction
 
     def detect_corridor(self, state: HarvestState) -> bool:

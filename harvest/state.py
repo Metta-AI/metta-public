@@ -169,6 +169,7 @@ class HarvestState:
     committed_direction_steps: int = 0
     committed_frontier_target: Optional[tuple[int, int]] = None
     frontier_target_commitment_steps: int = 0
+    last_exploration_direction: Optional[str] = None  # For direction reversal penalty
 
     # Current observation
     current_obs: Optional["AgentObservation"] = None
@@ -238,6 +239,11 @@ class HarvestState:
 
     # STUCK RECOVERY: Temporarily blacklist extractors that we failed to reach
     blacklisted_extractors: dict[tuple[int, int], int] = field(default_factory=dict)  # position -> step when blacklisted
+
+    # SMARTER OBSTACLE DETECTION: Track failed move attempts per cell
+    # Don't permanently mark walls after 1 failure - could be temporary (other agent, lag)
+    failed_move_attempts: dict[tuple[int, int], int] = field(default_factory=dict)  # position -> attempt count
+    temporarily_blocked_cells: dict[tuple[int, int], int] = field(default_factory=dict)  # position -> step when blocked
 
 
 # Needed to avoid circular import with Action

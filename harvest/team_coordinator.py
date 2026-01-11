@@ -373,15 +373,18 @@ class TeamCoordinator:
         # CRITICAL: Check if extractor is blacklisted (failed to reach recently)
         if extractor_pos in state.blacklisted_extractors:
             blacklist_age = state.step_count - state.blacklisted_extractors[extractor_pos]
-            if blacklist_age < 20:  # Blacklist for 20 steps
-                self._logger.warning(
+            # Blacklist for 50 steps (increased from 20 to give more time to explore alternatives)
+            # This prevents rapid retry loops while still allowing eventual re-attempts
+            if blacklist_age < 50:
+                self._logger.debug(
                     f"  ❌ CLAIM BLOCKED: Extractor {extractor_pos} is blacklisted "
-                    f"(failed {blacklist_age} steps ago)"
+                    f"({50 - blacklist_age} steps remaining)"
                 )
                 return False
             else:
-                # Blacklist expired, remove it
+                # Blacklist expired, remove it and allow retry
                 del state.blacklisted_extractors[extractor_pos]
+                self._logger.info(f"  ♻️  Blacklist expired for {extractor_pos}, allowing retry")
 
         # Check if already claimed by another agent
         if extractor_pos in state.resource_claims:

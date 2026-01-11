@@ -20,6 +20,7 @@ from .types import CellType
 from .station_finder import StationFinder
 from .pathfinding_manager import PathfindingManager
 from .team_coordinator import TeamCoordinator
+from .utils import use_object_at
 
 if TYPE_CHECKING:
     from mettagrid.simulator import Action
@@ -50,6 +51,8 @@ class PhaseExecutor:
         tag_names: dict[int, str],
         map_manager: "MapManager",
         exploration_manager: "ExplorationManager",
+        actions,  # PolicyEnvInterface.actions
+        move_deltas: dict[str, tuple[int, int]],
     ):
         """Initialize the phase executor with manager dependencies.
 
@@ -60,6 +63,8 @@ class PhaseExecutor:
             tag_names: Mapping of tag IDs to names for observation parsing
             map_manager: Map knowledge manager
             exploration_manager: Exploration strategy manager
+            actions: Action lookup dict
+            move_deltas: Direction to (row, col) delta mapping
         """
         self.station_finder = station_finder
         self.pathfinding_manager = pathfinding_manager
@@ -67,6 +72,8 @@ class PhaseExecutor:
         self.tag_names = tag_names
         self.map_manager = map_manager
         self.exploration_manager = exploration_manager
+        self.actions = actions
+        self.move_deltas = move_deltas
 
     def execute_phase(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
         """Execute the current phase and return the next action.
@@ -163,8 +170,14 @@ class PhaseExecutor:
 
             # Check if we're adjacent to the extractor
             if self.station_finder.is_adjacent_to_station(current_pos, extractor_pos):
-                # Use NOOP to extract resource
-                return "noop", f"extracting_{my_claim.resource_type}_from_{extractor_pos}"
+                # Move INTO the extractor cell to extract resource
+                action = use_object_at(
+                    state, extractor_pos,  # type: ignore
+                    actions=self.actions,
+                    move_deltas=self.move_deltas,
+                    using_for="extractor"
+                )
+                return action.name, f"extracting_{my_claim.resource_type}_from_{extractor_pos}"
             else:
                 # Navigate toward the extractor
                 action = self.pathfinding_manager.navigate_to_position(
@@ -234,21 +247,56 @@ class PhaseExecutor:
                     state.forced_exploration_direction = directions[0]
                 return state.forced_exploration_direction, "stuck_recovery_new_direction"
 
-        # CRITICAL: Use ONLY frontier-based exploration to avoid strategy conflicts
-        # Directional exploration was causing north-south oscillation
+        # OSCILLATION FIX: Check committed exploration strategy FIRST
+        # before trying to find new frontier targets. This prevents rapid
+        # switching between frontier and directional exploration.
+
+        # 1. If we have a committed frontier target, continue pursuing it
+        if state.committed_frontier_target is not None:
+            action = self.pathfinding_manager.navigate_to_position(
+                state, state.committed_frontier_target
+            )
+            if action:
+                state.frontier_target_commitment_steps += 1
+                # Clear commitment after 20 steps or if we reached it
+                current_pos = (state.row, state.col)
+                if (state.frontier_target_commitment_steps >= 20 or
+                    current_pos == state.committed_frontier_target):
+                    state.committed_frontier_target = None
+                    state.frontier_target_commitment_steps = 0
+                return action.name, f"committed_frontier_step_{state.frontier_target_commitment_steps}"
+            else:
+                # Path blocked, clear commitment
+                state.committed_frontier_target = None
+                state.frontier_target_commitment_steps = 0
+
+        # 2. If we have a committed random direction, continue with it
+        if (state.committed_exploration_direction is not None and
+            state.committed_direction_steps > 0):
+            direction = state.committed_exploration_direction
+            state.committed_direction_steps -= 1
+            return direction, f"committed_direction_step_{15 - state.committed_direction_steps}/15"
+
+        # 3. No active commitment - choose a NEW strategy and commit to it
+        # Try frontier-based exploration first
         target = self.pathfinding_manager.find_exploration_target(
             state, self.map_manager, self.exploration_manager
         )
         if target:
+            # Commit to this frontier target for multiple steps
+            state.committed_frontier_target = target
+            state.frontier_target_commitment_steps = 0
             action = self.pathfinding_manager.navigate_to_position(state, target)
             if action:
-                return action.name, "exploring_for_unclaimed_extractors"
+                return action.name, "new_frontier_commitment"
 
-        # If no frontier target, just pick a random direction for this step
-        # (better than oscillating between strategies)
-        import random
-        direction = random.choice(["north", "south", "east", "west"])
-        return direction, "random_exploration_no_frontier"
+        # 4. No frontier - use directional exploration (which sets its own commitment)
+        direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager)
+        if direction:
+            return direction, "new_direction_commitment"
+
+        # 5. Last resort: if all else fails, return noop
+        return "noop", "no_exploration_options_available"
 
     def do_assemble(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
         """Execute ASSEMBLE phase: craft hearts at the assembler.
@@ -324,8 +372,14 @@ class PhaseExecutor:
         if assembler_pos:
             # Check if we're adjacent to assembler
             if self.station_finder.is_adjacent_to_station(current_pos, assembler_pos):
-                # Craft the heart
-                return "noop", "crafting_heart_at_assembler"
+                # Move INTO the assembler cell to craft
+                action = use_object_at(
+                    state, assembler_pos,  # type: ignore
+                    actions=self.actions,
+                    move_deltas=self.move_deltas,
+                    using_for="assembler"
+                )
+                return action.name, "crafting_heart_at_assembler"
             else:
                 # Navigate to assembler
                 action = self.pathfinding_manager.navigate_to_position(
@@ -381,8 +435,14 @@ class PhaseExecutor:
         if chest_pos:
             # Check if we're adjacent to chest
             if self.station_finder.is_adjacent_to_station(current_pos, chest_pos):
-                # Deposit hearts
-                return "noop", "depositing_hearts_in_chest"
+                # Move INTO the chest cell to deposit
+                action = use_object_at(
+                    state, chest_pos,  # type: ignore
+                    actions=self.actions,
+                    move_deltas=self.move_deltas,
+                    using_for="chest"
+                )
+                return action.name, "depositing_hearts_in_chest"
             else:
                 # Navigate to chest
                 action = self.pathfinding_manager.navigate_to_position(
@@ -449,8 +509,14 @@ class PhaseExecutor:
         if charger_pos:
             # Check if we're adjacent to charger
             if self.station_finder.is_adjacent_to_station(current_pos, charger_pos):
-                # Recharge
-                return "noop", "recharging_at_charger"
+                # Move INTO the charger cell to recharge
+                action = use_object_at(
+                    state, charger_pos,  # type: ignore
+                    actions=self.actions,
+                    move_deltas=self.move_deltas,
+                    using_for="charger"
+                )
+                return action.name, "recharging_at_charger"
             else:
                 # Navigate to charger
                 action = self.pathfinding_manager.navigate_to_position(

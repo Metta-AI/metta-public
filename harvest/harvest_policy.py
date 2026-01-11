@@ -93,8 +93,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._protocol_output_prefix = "protocol_output:"
 
         # Logging control
-        self._verbose = False
-        self._log_every_n_steps = 500
+        self._verbose = True
+        self._log_every_n_steps = 1
 
         # Set up logging
         self._logger = logging.getLogger(f"HarvestPolicy.Agent{agent_id}")
@@ -258,6 +258,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 self._tag_names,
                 self.map_manager,
                 self.exploration,
+                self._actions,
+                self._move_deltas,
             )
             self._logger.info(f"  MAP: Initialized {state.map_height}x{state.map_width} map")
 
@@ -308,12 +310,12 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Track position history for stuck detection
         current_pos = (state.row, state.col)
 
-        # CRITICAL: Detect failed moves and mark obstacles
-        # If we tried to move but didn't reach the target, that cell is blocked
+        # SMARTER OBSTACLE DETECTION: Track failed moves, only mark as permanent wall after multiple failures
+        # This prevents temporary blockages (other agents, lag) from permanently blocking extractor access
         if state.intended_target is not None:
             if current_pos != state.intended_target:
-                # Move failed - check if it's a permanent obstacle before marking
                 tr, tc = state.intended_target
+
                 # Don't mark stations/extractors as walls - they're navigable objects
                 is_station = (
                     (tr, tc) in self.map_manager.assemblers or
@@ -326,16 +328,35 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     (tr, tc) in self.map_manager.germanium_extractors or
                     (tr, tc) in self.map_manager.silicon_extractors
                 )
+
                 if not is_station and not is_extractor and 0 <= tr < state.map_width and 0 <= tc < state.map_height:
-                    # Likely a real wall or another agent - mark as obstacle
-                    self.map_manager.mark_wall(tr, tc)
-                    self._logger.warning(f"  🚧 WALL DETECTED: Tried {state.intended_target}, stayed at {current_pos}, marking as obstacle")
-                    # CRITICAL: Immediately update occupancy grid so pathfinding sees the wall
-                    from .types import CellType
-                    state.occupancy[tr][tc] = CellType.OBSTACLE.value
-                # Clear cached path since we hit an obstacle
+                    # Track failed attempts - only mark as permanent wall after 3+ failures
+                    if (tr, tc) not in state.failed_move_attempts:
+                        state.failed_move_attempts[(tr, tc)] = 0
+                    state.failed_move_attempts[(tr, tc)] += 1
+
+                    if state.failed_move_attempts[(tr, tc)] >= 3:
+                        # After 3 failures, this is likely a permanent wall
+                        self.map_manager.mark_wall(tr, tc)
+                        self._logger.warning(f"  🚧 PERMANENT WALL: Tried {state.intended_target} {state.failed_move_attempts[(tr, tc)]} times, marking as obstacle")
+                        from .types import CellType
+                        state.occupancy[tr][tc] = CellType.OBSTACLE.value
+                    else:
+                        # Temporarily blocked - might be another agent or lag
+                        state.temporarily_blocked_cells[(tr, tc)] = state.step_count
+                        self._logger.debug(f"  ⏸️  Temporarily blocked at {state.intended_target} (attempt {state.failed_move_attempts[(tr, tc)]}/3)")
+
+                # Clear cached path since we hit an obstacle (even if temporary)
                 state.cached_path = None
                 state.cached_path_target = None
+            else:
+                # Move succeeded! Clear failed attempt counter for this cell
+                tr, tc = state.intended_target
+                if (tr, tc) in state.failed_move_attempts:
+                    del state.failed_move_attempts[(tr, tc)]
+                if (tr, tc) in state.temporarily_blocked_cells:
+                    del state.temporarily_blocked_cells[(tr, tc)]
+
             state.intended_target = None  # Clear for next step
 
         self.position_tracker.update_position_history(state)

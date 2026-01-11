@@ -281,9 +281,9 @@ class PathfindingManager:
         target = exploration_manager.find_nearest_frontier_cell(state, map_manager)
 
         if target:
-            # Commit to this target for a few steps
+            # Commit to this target for longer to avoid oscillation
             state.committed_frontier_target = target
-            state.frontier_target_commitment_steps = 10
+            state.frontier_target_commitment_steps = 30  # Increased from 10 to reduce direction changes
 
             self._logger.debug(f"  EXPLORE: New frontier target {target}")
             return target
@@ -429,8 +429,14 @@ class PathfindingManager:
         # Try all directions, prefer ones that lead to unexplored areas
         from .map import MapCellType
 
+        # Define opposite directions for anti-oscillation
+        opposite_dirs = {
+            "north": "south", "south": "north",
+            "east": "west", "west": "east"
+        }
+
         best_direction = None
-        best_score = -1
+        best_score = -float('inf')
 
         for direction, (dr, dc) in self._move_deltas.items():
             target_r = current_pos[0] + dr
@@ -450,13 +456,38 @@ class PathfindingManager:
                         if map_manager.grid[look_r][look_c] == MapCellType.UNKNOWN:
                             score += 1
 
+            # ANTI-OSCILLATION: Penalize direction reversal, but not too heavily
+            # Check both last_exploration_direction (from exploration manager)
+            # and committed_exploration_direction (from pathfinding manager)
+            last_dir = getattr(state, 'last_exploration_direction', None)
+            if last_dir and direction == opposite_dirs.get(last_dir):
+                score -= 50  # Moderate penalty to discourage but not block reversal
+
+            # Also check committed direction that just expired
+            committed_dir = getattr(state, 'committed_exploration_direction', None)
+            if committed_dir and direction == opposite_dirs.get(committed_dir):
+                score -= 50  # Moderate penalty
+
             if score > best_score:
                 best_score = score
                 best_direction = direction
 
+        # CRITICAL: Always return a direction even if all are penalized
+        # If no direction found (all blocked by walls), try anyway
+        if not best_direction:
+            # Pick first traversable direction as fallback
+            for direction, (dr, dc) in self._move_deltas.items():
+                target_r = current_pos[0] + dr
+                target_c = current_pos[1] + dc
+                if map_manager.is_traversable(target_r, target_c):
+                    best_direction = direction
+                    break
+
         if best_direction:
-            # Commit to this direction
+            # Commit to this direction for longer to avoid oscillation
             state.committed_exploration_direction = best_direction
-            state.committed_direction_steps = 5
+            state.committed_direction_steps = 15  # Increased from 5 to reduce direction changes
+            # Track for anti-oscillation in future direction choices
+            state.last_exploration_direction = best_direction
 
         return best_direction

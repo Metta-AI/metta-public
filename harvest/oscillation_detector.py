@@ -45,17 +45,37 @@ class OscillationDetector:
         Returns:
             True if stuck in loop
         """
-        if len(state.position_history) < 12:  # Increased from 8 to 12
+        if len(state.position_history) < 20:  # Increased from 12 to 20 for slower loops
             return False
 
-        # Check if last 12 positions only contain 2-3 unique positions
-        recent_positions = state.position_history[-12:]
-        unique_positions = set(recent_positions)
-
-        if len(unique_positions) <= 2:  # More strict - only 2 positions
+        # Check multiple window sizes to catch different oscillation patterns
+        # Fast oscillation: 2 positions in 12 steps (A→B→A→B→A→B)
+        recent_12 = state.position_history[-12:]
+        unique_12 = set(recent_12)
+        if len(unique_12) <= 2:
             self._logger.info(
-                f"  STUCK: Loop detected! Only {len(unique_positions)} unique positions "
-                f"in last 12 steps: {unique_positions}"
+                f"  STUCK: Fast loop detected! Only {len(unique_12)} unique positions "
+                f"in last 12 steps: {unique_12}"
+            )
+            return True
+
+        # Medium oscillation: 3 positions in 18 steps (A→B→C→A→B→C)
+        recent_18 = state.position_history[-18:]
+        unique_18 = set(recent_18)
+        if len(unique_18) <= 3:
+            self._logger.info(
+                f"  STUCK: Medium loop detected! Only {len(unique_18)} unique positions "
+                f"in last 18 steps: {unique_18}"
+            )
+            return True
+
+        # Slow oscillation: 4 positions in 20 steps
+        recent_20 = state.position_history[-20:]
+        unique_20 = set(recent_20)
+        if len(unique_20) <= 4:
+            self._logger.info(
+                f"  STUCK: Slow loop detected! Only {len(unique_20)} unique positions "
+                f"in last 20 steps: {unique_20}"
             )
             return True
 
