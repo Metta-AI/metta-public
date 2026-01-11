@@ -445,6 +445,21 @@ class PathfindingManager:
             if not map_manager.is_traversable(target_r, target_c):
                 continue
 
+            # CRITICAL: Check if this direction leads to a dead end (1x1 trap)
+            # Count traversable neighbors of the target cell
+            traversable_neighbors = 0
+            for check_dr, check_dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+                check_r = target_r + check_dr
+                check_c = target_c + check_dc
+                if map_manager.is_traversable(check_r, check_c):
+                    traversable_neighbors += 1
+
+            # If target has 0 or 1 traversable neighbors, it's a dead end!
+            # (1 neighbor = the cell we came from, 0 = completely surrounded)
+            if traversable_neighbors <= 1:
+                self._logger.debug(f"    {direction} -> ({target_r},{target_c}): DEAD END (only {traversable_neighbors} exits)")
+                continue  # Skip this direction entirely
+
             # Score based on adjacent unknown cells
             score = 0
             for look_dr in [-1, 0, 1]:
@@ -483,10 +498,69 @@ class PathfindingManager:
                     best_direction = direction
                     break
 
+        # DEAD END ESCAPE: If still no direction (completely trapped), backtrack
+        if not best_direction and len(state.position_history) > 1:
+            self._logger.info(f"  🚪 DEAD END: All directions blocked at {current_pos}, backtracking...")
+            # Mark current position as dead end
+            map_manager.mark_dead_end(current_pos[0], current_pos[1])
+            state.dead_end_positions.add(current_pos)
+
+            # Find the direction to the most recent position in history
+            # that is NOT the current position and IS traversable
+            for i in range(len(state.position_history) - 2, -1, -1):
+                prev_pos = state.position_history[i]
+                if prev_pos == current_pos:
+                    continue  # Skip current position
+
+                # Calculate direction to this previous position
+                dr = prev_pos[0] - current_pos[0]
+                dc = prev_pos[1] - current_pos[1]
+
+                # Normalize to a single step (handle diagonal or multi-step gaps)
+                if dr != 0:
+                    dr = 1 if dr > 0 else -1
+                if dc != 0:
+                    dc = 1 if dc > 0 else -1
+
+                # Check if this direction is valid
+                backtrack_r = current_pos[0] + dr
+                backtrack_c = current_pos[1] + dc
+
+                # Only backtrack if the next cell is traversable AND not a known dead-end
+                if (map_manager.is_traversable(backtrack_r, backtrack_c) and
+                    (backtrack_r, backtrack_c) not in state.dead_end_positions):
+                    # Found a backtrack direction!
+                    best_direction = self._delta_to_direction(dr, dc)
+                    if best_direction:
+                        self._logger.info(f"  ↩️  BACKTRACK: Moving {best_direction} to ({backtrack_r},{backtrack_c}), toward {prev_pos}")
+                        break
+
+        # LAST RESORT: If even backtracking failed, try ANY traversable direction (ignore dead-ends)
+        # This is critical to avoid permanent stuck states
+        if not best_direction:
+            self._logger.info(f"  🚨 DESPERATE: Backtracking failed at {current_pos}, trying any traversable direction...")
+
+            # Debug: check what's blocking us
+            for direction, (dr, dc) in self._move_deltas.items():
+                test_r = current_pos[0] + dr
+                test_c = current_pos[1] + dc
+                is_trav = map_manager.is_traversable(test_r, test_c)
+                self._logger.info(f"    {direction} -> ({test_r},{test_c}): traversable={is_trav}")
+
+                if is_trav:
+                    best_direction = direction
+                    self._logger.info(f"  🎲 RANDOM MOVE: Going {best_direction} to ({test_r},{test_c})")
+                    # Clear dead-end markers near this position to allow re-exploration
+                    state.dead_end_positions.discard((test_r, test_c))
+                    break
+
+            if not best_direction:
+                self._logger.error(f"  💀 COMPLETELY TRAPPED: No traversable directions at {current_pos}!")
+
         if best_direction:
-            # Commit to this direction for longer to avoid oscillation
+            # Commit to this direction to avoid oscillation, but not too long to avoid traps
             state.committed_exploration_direction = best_direction
-            state.committed_direction_steps = 15  # Increased from 5 to reduce direction changes
+            state.committed_direction_steps = 5  # Short commitment to allow quick pivot from dead ends
             # Track for anti-oscillation in future direction choices
             state.last_exploration_direction = best_direction
 

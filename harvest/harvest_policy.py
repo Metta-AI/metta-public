@@ -212,7 +212,17 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Update agent position based on last action before any other logic
         move_deltas = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
+
+        # DEBUG: Log position BEFORE update
+        pos_before_update = (state.row, state.col)
+        last_action_name = state.last_action.name if state.last_action else "none"
+
         update_agent_position(state, move_deltas=move_deltas)
+
+        # DEBUG: Log position AFTER update
+        pos_after_update = (state.row, state.col)
+        if self._should_log_this_step(state) and pos_before_update != pos_after_update:
+            self._logger.debug(f"  POSITION UPDATE: {pos_before_update} → {pos_after_update} (action: {last_action_name})")
 
         # Ensure managers are initialized (should be done in initial_agent_state)
         assert self.position_tracker is not None, "position_tracker not initialized"
@@ -224,8 +234,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             if not move_succeeded:
                 # Move failed - revert the position update
                 dr, dc = move_deltas.get(direction, (0, 0))
+                self._logger.debug(f"  POSITION REVERT: ({state.row},{state.col}) - ({dr},{dc}) for failed {direction}")
                 state.row -= dr
                 state.col -= dc
+                self._logger.debug(f"  POSITION AFTER REVERT: ({state.row},{state.col})")
                 # Clear cached path after 3 consecutive failures - it's likely blocked
                 if state.consecutive_failed_moves >= 3:
                     state.cached_path = None
@@ -286,10 +298,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 elif map_cell == MapCellType.UNKNOWN:
                     state.occupancy[r][c] = CellType.FREE.value  # Treat unknown as free for pathfinding
                 else:
-                    # Stations and extractors are OBSTACLES for pathfinding - can't path THROUGH them
-                    # They are valid as destinations (you move adjacent/onto them to use)
-                    # But pathfinding must not route through these cells
-                    state.occupancy[r][c] = CellType.OBSTACLE.value
+                    # Stations and extractors get special STATION designation
+                    # Pathfinding can route TO them but not THROUGH them
+                    # Agents move into station cells to use them
+                    state.occupancy[r][c] = CellType.STATION.value
 
         # Detect mission profile early (step 3) for better initial thresholds
         if state.mission_profile is None and state.step_count >= 3:
@@ -519,23 +531,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         observed_world_c = obs_c - self._obs_wr + state.col
                         observed_pos = (observed_world_r, observed_world_c)
 
-                        # If map position doesn't match observation, FIX IT
-                        if known_pos != observed_pos:
-                            self._logger.warning(
-                                f"  🔧 DRIFT FIX: {station_type} map says {known_pos} but obs shows {observed_pos}"
-                            )
-                            state.stations[station_type] = observed_pos
-                            # Also update map_manager
-                            if station_type == "assembler" and known_pos in self.map_manager.assemblers:
-                                self.map_manager.assemblers.remove(known_pos)
-                                self.map_manager.assemblers.add(observed_pos)
-                            elif station_type == "chest" and known_pos in self.map_manager.chests:
-                                self.map_manager.chests.remove(known_pos)
-                                self.map_manager.chests.add(observed_pos)
-                            elif station_type == "charger" and known_pos in self.map_manager.chargers:
-                                self.map_manager.chargers.remove(known_pos)
-                                self.map_manager.chargers.add(observed_pos)
-                            self._logger.info(f"  ✅ FIXED: {station_type} now at {observed_pos}")
+                        # DISABLED: This drift fix causes catastrophic position accumulation!
+                        # It moves objects to match wrong agent position, creating a death spiral.
+                        # The correct fix would be to adjust state.row/col, not move objects.
+                        # For now, disable and rely on landmark verification.
                         break
 
     def _get_vibe_for_phase(self, state: HarvestState) -> str:

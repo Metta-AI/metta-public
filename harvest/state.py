@@ -221,6 +221,13 @@ class HarvestState:
     # DEAD-END AVOIDANCE: Remember empty positions
     dead_end_positions: set[tuple[int, int]] = field(default_factory=set)
 
+    # COMPREHENSIVE DEAD-END ESCAPE: Junction-based backtracking
+    junction_positions: dict[tuple[int, int], int] = field(default_factory=dict)  # position -> exit_count
+    tried_directions_from_junction: dict[tuple[int, int], set[str]] = field(default_factory=dict)  # junction -> tried directions
+    backtrack_target_junction: Optional[tuple[int, int]] = None  # Current junction we're trying to reach
+    backtrack_path: Optional[list[tuple[int, int]]] = None  # Path to backtrack junction
+    in_dead_end_corridor: bool = False  # Flag indicating we're in a dead-end corridor
+
     # POSITION-BASED STUCK DETECTION: Track recent positions
     position_history: list[tuple[int, int]] = field(default_factory=list)
     forced_exploration_direction: Optional[str] = None

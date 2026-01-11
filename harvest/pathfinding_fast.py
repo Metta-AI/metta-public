@@ -44,20 +44,23 @@ class PathCache:
         queue: deque[tuple[int, int]] = deque()
         sr, sc = station_pos
 
+        # Start BFS from cells adjacent to the station (which is a STATION cell itself)
         for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
             nr, nc = sr + dr, sc + dc
             if 0 <= nr < self.height and 0 <= nc < self.width:
-                if occupancy[nr][nc] == cell_type.FREE.value:
+                # Adjacent cells can be FREE or the station itself
+                if occupancy[nr][nc] in (cell_type.FREE.value, cell_type.STATION.value):
                     distances[nr][nc] = 0
                     came_from[(nr, nc)] = None  # These are the goal positions
                     queue.append((nr, nc))
 
-        # BFS to compute distances
+        # BFS to compute distances - only traverse FREE cells, not STATION cells
         while queue:
             r, c = queue.popleft()
             for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
                 nr, nc = r + dr, c + dc
                 if 0 <= nr < self.height and 0 <= nc < self.width:
+                    # Only expand through FREE cells (not through other STATION cells)
                     if distances[nr][nc] == -1 and occupancy[nr][nc] == cell_type.FREE.value:
                         distances[nr][nc] = distances[r][c] + 1
                         came_from[(nr, nc)] = (r, c)
@@ -128,10 +131,12 @@ class PathCache:
         def is_walkable(r: int, c: int) -> bool:
             if not (0 <= r < self.height and 0 <= c < self.width):
                 return False
-            if (r, c) in goal_set and allow_goal_block:
-                return True
+            # Goals can be blocked or be STATION cells
+            if (r, c) in goal_set:
+                return occupancy[r][c] in (cell_type.FREE.value, cell_type.STATION.value) or allow_goal_block
             if (r, c) in agent_occupancy:
                 return False
+            # Regular cells: only FREE is walkable, not STATION (can't path through stations)
             return occupancy[r][c] == cell_type.FREE.value
 
         while queue:

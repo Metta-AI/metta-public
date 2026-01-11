@@ -83,7 +83,10 @@ class CellType(Enum):
     """Occupancy map cell states."""
 
     FREE = 1  # Passable (can walk through)
-    OBSTACLE = 2  # Impassable (walls, stations, extractors)
+    OBSTACLE = 2  # Impassable (walls)
+    STATION = 3  # Usable objects (extractors, assemblers, chests, chargers)
+                 # Can path TO them, but NOT THROUGH them
+                 # Move into them to use, but character stays adjacent
 
 
 class Phase(Enum):
