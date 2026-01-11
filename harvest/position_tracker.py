@@ -40,7 +40,7 @@ class PositionTracker:
         state: HarvestState,
         obs: AgentObservation,
         tag_names: dict[int, str]
-    ):
+    ) -> bool:
         """Update agent position from observation data.
 
         Uses landmark triangulation to calculate actual position from known landmarks.
@@ -50,10 +50,13 @@ class PositionTracker:
             state: Agent state to update
             obs: Current observation
             tag_names: Mapping of tag IDs to names
+
+        Returns:
+            True if triangulation succeeded, False if no landmarks found
         """
         # Extract position from observation
         if not obs.tokens:
-            return
+            return False
 
         # CRITICAL: Try to triangulate position from known landmarks
         triangulated_pos = self._triangulate_position_from_landmarks(state, obs, tag_names)
@@ -64,17 +67,25 @@ class PositionTracker:
             # Log significant position corrections
             if old_pos != triangulated_pos:
                 distance = abs(old_pos[0] - triangulated_pos[0]) + abs(old_pos[1] - triangulated_pos[1])
-                if distance > 0:
+                if distance > 1:  # Only log if drift > 1 cell
                     self._logger.debug(
                         f"  TRIANGULATION: Corrected position {old_pos} → {triangulated_pos} "
                         f"(drift: {distance} cells)"
                     )
 
-        # Store landmarks for next step's verification
-        self._store_landmarks(state, obs, tag_names)
+            # Store landmarks for next step's verification
+            self._store_landmarks(state, obs, tag_names)
 
-        # Store energy for verification
+            # Store energy for verification
+            state.prev_energy = state.energy
+
+            return True
+
+        # No triangulation available - will use dead reckoning
+        # Store landmarks and energy anyway for verification
+        self._store_landmarks(state, obs, tag_names)
         state.prev_energy = state.energy
+        return False
 
     def verify_move(
         self,
@@ -146,11 +157,17 @@ class PositionTracker:
             True if landmarks confirm the move happened and no contradictions found
         """
         if not state.prev_landmarks:
+            self._logger.debug("  LANDMARKS: No prev_landmarks available for verification")
             return False  # No landmarks to verify with
 
         # Expected delta from the move
         expected_dr, expected_dc = move_deltas.get(intended_direction, (0, 0))
         expected_landmark_delta = (-expected_dr, -expected_dc)  # Landmarks shift opposite
+
+        self._logger.debug(
+            f"  LANDMARKS: Verifying {len(state.prev_landmarks)} landmarks for {intended_direction} move "
+            f"(expected delta: {expected_landmark_delta})"
+        )
 
         matches = 0
         contradictions = 0
@@ -170,9 +187,11 @@ class PositionTracker:
                     # Calculate how landmark shifted in observation
                     landmark_delta = (curr_obs_r - prev_obs_r, curr_obs_c - prev_obs_c)
 
-                    # Check for contradiction: landmark moved wrong direction
-                    if landmark_delta != expected_landmark_delta and landmark_delta != (0, 0):
-                        # CONTRADICTION: Landmark shifted in unexpected direction
+                    # Landmark confirms the INTENDED move
+                    if landmark_delta == expected_landmark_delta:
+                        matches += 1
+                    # Landmark shifted, but not in expected direction (contradiction)
+                    elif landmark_delta != (0, 0):
                         contradictions += 1
                         self._logger.debug(
                             f"  POSITION: CONTRADICTION - landmark shifted {landmark_delta}, "
@@ -180,10 +199,6 @@ class PositionTracker:
                         )
                         # Reject immediately on ANY contradiction (reference pattern)
                         return False
-
-                    # Landmark confirms the move
-                    if landmark_delta == expected_landmark_delta:
-                        matches += 1
 
                     break
 
@@ -229,8 +244,14 @@ class PositionTracker:
             if energy_delta > 0:
                 self._logger.debug(f"  POSITION: Move VERIFIED by energy delta ({energy_delta})")
                 return True
-            # If energy delta is 0, agent might be at max energy or no move happened
-            # Don't verify based on zero delta
+            # If energy delta is 0, could be:
+            # 1. Agent at max energy (moves are free at max energy in some games)
+            # 2. Agent didn't move
+            # Check if at max energy (255 is typical max)
+            if state.energy >= 255:
+                # At max energy, can't use energy to verify
+                # Return False to fall through to landmark verification
+                return False
 
         return False
 
@@ -278,6 +299,11 @@ class PositionTracker:
         # Sort by distance (closest first), keep 5 closest landmarks
         landmarks.sort(key=lambda x: x[2])
         state.prev_landmarks = [(pos, tag) for pos, tag, _ in landmarks[:5]]
+
+        if landmarks:
+            self._logger.debug(
+                f"  LANDMARKS: Stored {len(state.prev_landmarks)} landmarks for verification"
+            )
 
     def update_position_history(self, state: HarvestState):
         """Update position history for stuck detection.
@@ -364,51 +390,51 @@ class PositionTracker:
             return None  # No known landmarks yet
 
         # Find these landmarks in current observation
-        # Track which landmarks we've seen to avoid duplicate votes
-        seen_landmarks: set[tuple[int, int]] = set()
-        position_votes: list[tuple[int, int]] = []
+        # Build observation position -> landmark mapping
+        obs_landmarks: dict[tuple[int, int], list[tuple[tuple[int, int], str]]] = {}
 
         for tok in obs.tokens:
             if tok.feature.name != "tag":
                 continue
 
             tag_name = tag_names.get(tok.value, "").lower()
+            obs_pos = tok.location
 
-            # Check if this is a known landmark
+            # Check if this matches any known landmark
             for landmark_world_pos, landmark_name in known_landmarks.items():
-                # Skip if we've already voted based on this landmark
-                if landmark_world_pos in seen_landmarks:
-                    continue
+                # EXACT match by landmark type
+                landmark_type = landmark_name.lower().replace("_", " ")
+                if landmark_type in tag_name:
+                    if obs_pos not in obs_landmarks:
+                        obs_landmarks[obs_pos] = []
+                    obs_landmarks[obs_pos].append((landmark_world_pos, landmark_name))
 
-                # Match by landmark type (e.g., "charger", "carbon_extractor")
-                if landmark_name.lower() in tag_name or any(
-                    keyword in tag_name for keyword in [
-                        "charger", "assembler", "chest",
-                        "carbon_extractor", "oxygen_extractor",
-                        "germanium_extractor", "silicon_extractor"
-                    ]
-                ):
-                    # Found a known landmark in observation
-                    obs_r, obs_c = tok.location
-                    world_r, world_c = landmark_world_pos
+        # Calculate position from each unique observation position with landmarks
+        position_votes: list[tuple[int, int]] = []
 
-                    # Calculate implied agent position
-                    # Agent is at: landmark_world - (landmark_obs - obs_center)
-                    agent_r = world_r - (obs_r - self._obs_hr)
-                    agent_c = world_c - (obs_c - self._obs_wr)
+        for obs_pos, landmarks in obs_landmarks.items():
+            # Use the first landmark at this observation position
+            landmark_world_pos, landmark_name = landmarks[0]
 
-                    # Mark this landmark as seen
-                    seen_landmarks.add(landmark_world_pos)
+            obs_r, obs_c = obs_pos
+            world_r, world_c = landmark_world_pos
 
-                    position_votes.append((agent_r, agent_c))
-                    break  # Found match for this token
+            # Calculate implied agent position
+            # Agent is at: landmark_world - (landmark_obs - obs_center)
+            agent_r = world_r - (obs_r - self._obs_hr)
+            agent_c = world_c - (obs_c - self._obs_wr)
+
+            position_votes.append((agent_r, agent_c))
 
         if not position_votes:
+            self._logger.debug(f"  TRIANGULATION: No known landmarks visible")
             return None  # Didn't see any known landmarks
 
         # Use consensus position (median to handle outliers)
         if len(position_votes) == 1:
-            return position_votes[0]
+            result = position_votes[0]
+            self._logger.debug(f"  TRIANGULATION: Single landmark → position {result}")
+            return result
 
         # Calculate median position
         rows = sorted(pos[0] for pos in position_votes)
@@ -417,4 +443,6 @@ class PositionTracker:
         median_r = rows[len(rows) // 2]
         median_c = cols[len(cols) // 2]
 
-        return (median_r, median_c)
+        result = (median_r, median_c)
+        self._logger.debug(f"  TRIANGULATION: {len(position_votes)} landmarks → position {result}")
+        return result

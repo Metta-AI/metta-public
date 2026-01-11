@@ -178,27 +178,33 @@ class PhaseExecutor:
             elif silicon_needed and extractor.resource_type in ("silicon", "silicon_a"):
                 target_extractors.append(extractor)
 
-        # If we have a claimed extractor, navigate to it
+        # If we have a claimed extractor, check if we still need that resource
         my_claim = None
         for claim in state.resource_claims.values():
             if claim.agent_id == state.agent_id:
                 my_claim = claim
                 break
 
+        # Release claim if we no longer need that resource type
+        if my_claim and my_claim.resource_type != needed_type:
+            # Release the claim for the wrong resource type
+            if my_claim.extractor_position in state.resource_claims:
+                del state.resource_claims[my_claim.extractor_position]
+            my_claim = None
+
         if my_claim:
             # Navigate to our claimed extractor
             extractor_pos = my_claim.extractor_position
             current_pos = (state.row, state.col)
 
-            # Check if we're adjacent to the extractor
-            if self.station_finder.is_adjacent_to_station(current_pos, extractor_pos):
-                # Use NOOP when adjacent to extract resource
-                # The extractor interaction happens automatically when adjacent
+            # Check if we're ON the extractor (already inside it)
+            if current_pos == extractor_pos:
+                # We're on the extractor - use NOOP to extract
                 return "noop", f"extracting_{my_claim.resource_type}_from_{extractor_pos}"
             else:
-                # Navigate toward the extractor (reach_adjacent=True to stop next to it)
+                # Navigate INTO the extractor (reach_adjacent=False to move into it)
                 action = self.pathfinding_manager.navigate_to_position(
-                    state, extractor_pos, reach_adjacent=True
+                    state, extractor_pos, reach_adjacent=False
                 )
                 if action:
                     action_name = action.name
@@ -387,29 +393,24 @@ class PhaseExecutor:
             assembler_pos = state.stations.get("assembler")
 
         if assembler_pos:
-            # Check if we're adjacent to assembler
-            if self.station_finder.is_adjacent_to_station(current_pos, assembler_pos):
-                # Use NOOP when adjacent to craft hearts
-                # The assembler interaction happens automatically when adjacent
-                return "noop", "crafting_heart_at_assembler"
+            # Navigate to assembler - try to move ONTO it to trigger protocol
+            # The assembler will intercept the move and craft the heart
+            action = self.pathfinding_manager.navigate_to_position(
+                state, assembler_pos, reach_adjacent=False
+            )
+            if action:
+                action_name = action.name
+                # Check for collision
+                target_pos = self._get_target_pos(current_pos, action_name)
+                if target_pos and self.team_coordinator.will_collide_with_teammate(
+                    state, target_pos, 1
+                ):
+                    alt_action = self._get_alternative_direction(state, assembler_pos, action_name)
+                    if alt_action:
+                        return alt_action, "navigate_to_assembler_avoiding_teammate"
+                return action_name, f"navigate_to_assembler_{assembler_pos}"
             else:
-                # Navigate to assembler
-                action = self.pathfinding_manager.navigate_to_position(
-                    state, assembler_pos, reach_adjacent=True
-                )
-                if action:
-                    action_name = action.name
-                    # Check for collision
-                    target_pos = self._get_target_pos(current_pos, action_name)
-                    if target_pos and self.team_coordinator.will_collide_with_teammate(
-                        state, target_pos, 1
-                    ):
-                        alt_action = self._get_alternative_direction(state, assembler_pos, action_name)
-                        if alt_action:
-                            return alt_action, "navigate_to_assembler_avoiding_teammate"
-                    return action_name, f"navigate_to_assembler_{assembler_pos}"
-                else:
-                    return "noop", "path_to_assembler_blocked"
+                return "noop", "path_to_assembler_blocked"
         else:
             # Can't find assembler - explore
             target = self.pathfinding_manager.find_exploration_target(
@@ -445,15 +446,14 @@ class PhaseExecutor:
             chest_pos = state.stations.get("chest")
 
         if chest_pos:
-            # Check if we're adjacent to chest
-            if self.station_finder.is_adjacent_to_station(current_pos, chest_pos):
-                # Use NOOP when adjacent to deposit hearts
-                # The chest interaction happens automatically when adjacent
+            # Check if we're ON the chest
+            if current_pos == chest_pos:
+                # We're on the chest - use NOOP to deposit
                 return "noop", "depositing_hearts_in_chest"
             else:
-                # Navigate to chest
+                # Navigate to chest (move ONTO it)
                 action = self.pathfinding_manager.navigate_to_position(
-                    state, chest_pos, reach_adjacent=True
+                    state, chest_pos, reach_adjacent=False
                 )
                 if action:
                     action_name = action.name

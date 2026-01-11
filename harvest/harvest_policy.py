@@ -222,45 +222,42 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Ensure managers are initialized
         assert self.position_tracker is not None, "position_tracker not initialized"
 
-        # DISABLED: Triangulation causes catastrophic drift (~1800 cells over 600 steps)
-        # self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
+        # HYBRID POSITION TRACKING: Fixed Triangulation + Dead Reckoning Fallback
 
-        # Store landmarks for verification (without triangulation)
-        self.position_tracker._store_landmarks(state, obs, self._tag_names)
-        state.prev_energy = state.energy
+        # STEP 0: Try triangulation from landmarks (most accurate when available)
+        triangulated = self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
 
-        # CRITICAL FIX: Update position AFTER verification (not before)
-        # This prevents accumulating drift from update-then-revert cycles
-        pos_before = (state.row, state.col)
-
-        # STEP 1: Verify if last move actually succeeded
-        # STEP 2: Update position ONLY if verified (reference implementation pattern)
+        # STEP 1: Update position based on last move
         if state.last_action and state.last_action.name.startswith("move_") and not state.using_object_this_step:
             direction = state.last_action.name[5:]  # Remove "move_" prefix
             dr, dc = move_deltas.get(direction, (0, 0))
 
-            # Verify move before updating position
-            move_succeeded = self.position_tracker.verify_move(state, direction, move_deltas)
+            if triangulated:
+                # Triangulation succeeded - position is already correct
+                # Just verify move for failure tracking (not position update)
+                self.position_tracker.verify_move(state, direction, move_deltas)
 
-            if move_succeeded:
-                # Move verified - update position
-                state.row += dr
-                state.col += dc
-                if self._should_log_this_step(state):
-                    self._logger.debug(
-                        f"  POSITION: Move {direction} succeeded, {pos_before} → ({state.row},{state.col})"
-                    )
+                # Clear cached path after 3 consecutive failures
+                if state.consecutive_failed_moves >= 3:
+                    state.cached_path = None
+                    state.cached_path_target = None
             else:
-                # Move failed - don't update position at all (no revert needed)
-                if self._should_log_this_step(state):
-                    self._logger.debug(
-                        f"  POSITION: Move {direction} FAILED, staying at {pos_before}"
-                    )
+                # No triangulation - use dead reckoning with verification
+                move_succeeded = self.position_tracker.verify_move(state, direction, move_deltas)
 
-            # Clear cached path after 3 consecutive failures
-            if not move_succeeded and state.consecutive_failed_moves >= 3:
-                state.cached_path = None
-                state.cached_path_target = None
+                if move_succeeded:
+                    # Move verified - update position
+                    state.row += dr
+                    state.col += dc
+                else:
+                    # Move failed - don't update position
+                    pass
+
+                # Clear cached path after 3 consecutive failures
+                if not move_succeeded and state.consecutive_failed_moves >= 3:
+                    state.cached_path = None
+                    state.cached_path_target = None
+
 
         # Clear using_object_this_step flag for next step
         state.using_object_this_step = False
@@ -578,7 +575,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         elif state.phase == HarvestPhase.ASSEMBLE:
             return "heart_a"  # Fix: use heart_a instead of heart
         elif state.phase == HarvestPhase.DELIVER:
-            return "chest"
+            return "default"  # CRITICAL: Must be "default" to deposit hearts into chest
         elif state.phase == HarvestPhase.RECHARGE:
             return "charger"
         return "default"
