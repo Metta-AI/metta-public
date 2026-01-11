@@ -1,0 +1,535 @@
+"""Phase execution logic for harvest policy.
+
+This module implements the execution layer for each phase of the harvest mission.
+It coordinates between all the specialized managers to execute phase-specific behaviors.
+
+Phases:
+- GATHER: Collect carbon and oxygen from extractors
+- ASSEMBLE: Craft hearts at the assembler
+- DELIVER: Deposit hearts in the chest
+- RECHARGE: Restore energy at chargers
+
+The executor respects team coordination by checking resource claims, craft queue,
+and avoiding collisions with teammates.
+"""
+
+from typing import Optional, TYPE_CHECKING
+
+from .harvest_policy import HarvestState, HarvestPhase
+from .types import CellType
+from .station_finder import StationFinder
+from .pathfinding_manager import PathfindingManager
+from .team_coordinator import TeamCoordinator
+
+if TYPE_CHECKING:
+    from mettagrid.simulator import Action
+    from mettagrid.simulator.interface import AgentObservation
+    from .exploration import ExplorationManager
+    from .map import MapManager
+
+
+class PhaseExecutor:
+    """Executes phase-specific behaviors for the harvest mission.
+
+    This is the orchestration layer that brings together all specialized managers
+    to execute the agent's current phase. It delegates to:
+    - StationFinder: Locate stations and extractors
+    - PathfindingManager: Navigate to targets
+    - TeamCoordinator: Multi-agent coordination
+    - MapManager: Map knowledge
+    - ExplorationManager: Frontier-based exploration
+
+    All methods are stateless - state lives in HarvestState.
+    """
+
+    def __init__(
+        self,
+        station_finder: StationFinder,
+        pathfinding_manager: PathfindingManager,
+        team_coordinator: TeamCoordinator,
+        tag_names: dict[int, str],
+        map_manager: "MapManager",
+        exploration_manager: "ExplorationManager",
+    ):
+        """Initialize the phase executor with manager dependencies.
+
+        Args:
+            station_finder: For locating stations and extractors
+            pathfinding_manager: For navigation and exploration
+            team_coordinator: For multi-agent coordination
+            tag_names: Mapping of tag IDs to names for observation parsing
+            map_manager: Map knowledge manager
+            exploration_manager: Exploration strategy manager
+        """
+        self.station_finder = station_finder
+        self.pathfinding_manager = pathfinding_manager
+        self.team_coordinator = team_coordinator
+        self.tag_names = tag_names
+        self.map_manager = map_manager
+        self.exploration_manager = exploration_manager
+
+    def execute_phase(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
+        """Execute the current phase and return the next action.
+
+        This is the main dispatcher that delegates to phase-specific methods.
+
+        Args:
+            state: Current harvest state
+            obs: Current observation
+
+        Returns:
+            Tuple of (action_name, reason) where action_name is one of:
+            - "north", "south", "east", "west": Movement
+            - "noop": Stay in place and interact with adjacent station
+            - "vibe:<name>": Change vibe
+        """
+        # Update teammate observations before executing phase
+        self.team_coordinator.update_teammate_observations(state, obs)
+
+        # Dispatch to phase-specific handler
+        if state.phase == HarvestPhase.GATHER:
+            return self.do_gather(state, obs)
+        elif state.phase == HarvestPhase.ASSEMBLE:
+            return self.do_assemble(state, obs)
+        elif state.phase == HarvestPhase.DELIVER:
+            return self.do_deliver(state, obs)
+        elif state.phase == HarvestPhase.RECHARGE:
+            return self.do_recharge(state, obs)
+        else:
+            return "noop", f"Unknown phase: {state.phase}"
+
+    def do_gather(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
+        """Execute GATHER phase: collect carbon and oxygen from extractors.
+
+        Strategy:
+        1. Check if we have unclaimed extractors for needed resources
+        2. Claim the closest unclaimed extractor
+        3. Navigate to claimed extractor
+        4. Use NOOP when adjacent to extract
+        5. Coordinate with teammates to avoid claiming same extractor
+
+        Args:
+            state: Current harvest state
+            obs: Current observation
+
+        Returns:
+            Tuple of (action_name, reason)
+        """
+        # Determine which resources we need
+        recipe_carbon = state.heart_recipe.get("carbon", 1) if state.heart_recipe else 1
+        recipe_oxygen = state.heart_recipe.get("oxygen", 1) if state.heart_recipe else 1
+        carbon_needed = state.carbon < recipe_carbon
+        oxygen_needed = state.oxygen < recipe_oxygen
+
+        if not carbon_needed and not oxygen_needed:
+            # Should have already transitioned to ASSEMBLE phase
+            return "noop", "gather_complete_but_phase_not_updated"
+
+        # Find unclaimed extractors for needed resources
+        needed_type = "carbon" if carbon_needed else "oxygen"
+        unclaimed_extractors = self.team_coordinator.get_unclaimed_extractors(state, needed_type)
+
+        # Filter to only extractors we need
+        target_extractors = []
+        for extractor in unclaimed_extractors:
+            if carbon_needed and extractor.resource_type in ("carbon", "carbon_a"):
+                target_extractors.append(extractor)
+            elif oxygen_needed and extractor.resource_type in ("oxygen", "oxygen_a"):
+                target_extractors.append(extractor)
+
+        # If we have a claimed extractor, navigate to it
+        my_claim = None
+        for claim in state.resource_claims.values():
+            if claim.agent_id == state.agent_id:
+                my_claim = claim
+                break
+
+        if my_claim:
+            # Navigate to our claimed extractor
+            extractor_pos = my_claim.extractor_position
+            current_pos = (state.row, state.col)
+
+            # Check if we're adjacent to the extractor
+            if self.station_finder.is_adjacent_to_station(current_pos, extractor_pos):
+                # Use NOOP to extract resource
+                return "noop", f"extracting_{my_claim.resource_type}_from_{extractor_pos}"
+            else:
+                # Navigate toward the extractor
+                action = self.pathfinding_manager.navigate_to_position(
+                    state, extractor_pos, reach_adjacent=True
+                )
+                if action:
+                    action_name = action.name
+                    # Check for teammate collision
+                    target_pos = self._get_target_pos(current_pos, action_name)
+                    if target_pos and self.team_coordinator.will_collide_with_teammate(
+                        state, target_pos, 1
+                    ):
+                        # Try alternative direction
+                        alt_action = self._get_alternative_direction(state, extractor_pos, action_name)
+                        if alt_action:
+                            return alt_action, "navigate_to_claimed_extractor_avoiding_teammate"
+                    return action_name, f"navigate_to_claimed_extractor_{extractor_pos}"
+                else:
+                    # Path blocked, release claim and try different extractor
+                    if extractor_pos in state.resource_claims:
+                        del state.resource_claims[extractor_pos]
+                    return "noop", "released_claim_path_blocked"
+
+        # No current claim - find and claim closest unclaimed extractor
+        if target_extractors:
+            # Sort by distance
+            current_pos = (state.row, state.col)
+            target_extractors.sort(
+                key=lambda e: abs(e.position[0] - current_pos[0]) + abs(e.position[1] - current_pos[1])
+            )
+
+            closest = target_extractors[0]
+            distance = abs(closest.position[0] - current_pos[0]) + abs(closest.position[1] - current_pos[1])
+            estimated_steps = distance + 2  # Add buffer for extraction
+
+            # Claim the extractor
+            if self.team_coordinator.claim_extractor(
+                state, closest.position, closest.resource_type, estimated_steps
+            ):
+                # Successfully claimed, navigate toward it
+                action = self.pathfinding_manager.navigate_to_position(
+                    state, closest.position, reach_adjacent=True
+                )
+                if action:
+                    return action.name, f"claimed_and_navigating_to_{closest.resource_type}"
+                else:
+                    return "noop", "claimed_but_path_blocked"
+            else:
+                # Claim failed (someone else claimed it)
+                return "noop", "claim_failed_extractor_taken"
+
+        # No unclaimed extractors available - explore to find more
+        target = self.pathfinding_manager.find_exploration_target(
+            state, self.map_manager, self.exploration_manager
+        )
+        if target:
+            action = self.pathfinding_manager.navigate_to_position(state, target)
+            if action:
+                return action.name, "exploring_for_unclaimed_extractors"
+
+        return "noop", "no_extractors_available_waiting"
+
+    def do_assemble(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
+        """Execute ASSEMBLE phase: craft hearts at the assembler.
+
+        Strategy:
+        1. Enter craft queue with teammate coordination
+        2. Wait for our turn if other teammates are crafting
+        3. Navigate to assembler when it's our turn
+        4. Use NOOP when adjacent to craft
+        5. Communicate via vibe changes (e.g., "carbon_a" while gathering)
+
+        Args:
+            state: Current harvest state
+            obs: Current observation
+
+        Returns:
+            Tuple of (action_name, reason)
+        """
+        # Check if we're in the craft queue
+        in_queue = any(entry.agent_id == state.agent_id for entry in state.craft_queue)
+
+        if not in_queue:
+            # Enter the queue
+            recipe_carbon = state.heart_recipe.get("carbon", 1) if state.heart_recipe else 1
+            recipe_oxygen = state.heart_recipe.get("oxygen", 1) if state.heart_recipe else 1
+            has_all_resources = (
+                state.carbon >= recipe_carbon and
+                state.oxygen >= recipe_oxygen
+            )
+            self.team_coordinator.enter_craft_queue(state, has_all_resources)
+
+        # Check if it's our turn
+        if not self.team_coordinator.is_my_turn_to_craft(state):
+            # Wait our turn - maybe explore or stay near assembler
+            current_pos = (state.row, state.col)
+            assembler_pos = self.station_finder.find_assembler_in_observation(
+                obs, self.tag_names, current_pos
+            )
+            if not assembler_pos:
+                assembler_pos = state.stations.get("assembler")
+
+            if assembler_pos:
+                # Stay near but not blocking the assembler
+                distance = abs(assembler_pos[0] - current_pos[0]) + abs(assembler_pos[1] - current_pos[1])
+                if distance > 3:
+                    # Move closer to assembler area
+                    action = self.pathfinding_manager.navigate_to_position(
+                        state, assembler_pos, reach_adjacent=True
+                    )
+                    if action:
+                        return action.name, "waiting_in_queue_moving_closer"
+
+                return "noop", f"waiting_in_queue_position_{self._get_queue_position(state)}"
+            else:
+                # Can't find assembler - explore
+                target = self.pathfinding_manager.find_exploration_target(
+                    state, self.map_manager, self.exploration_manager
+                )
+                if target:
+                    action = self.pathfinding_manager.navigate_to_position(state, target)
+                    if action:
+                        return action.name, "exploring_for_assembler"
+                return "noop", "waiting_in_queue_no_assembler"
+
+        # It's our turn - navigate to assembler and craft
+        current_pos = (state.row, state.col)
+        assembler_pos = self.station_finder.find_assembler_in_observation(
+            obs, self.tag_names, current_pos
+        )
+        if not assembler_pos:
+            assembler_pos = state.stations.get("assembler")
+
+        if assembler_pos:
+            # Check if we're adjacent to assembler
+            if self.station_finder.is_adjacent_to_station(current_pos, assembler_pos):
+                # Craft the heart
+                return "noop", "crafting_heart_at_assembler"
+            else:
+                # Navigate to assembler
+                action = self.pathfinding_manager.navigate_to_position(
+                    state, assembler_pos, reach_adjacent=True
+                )
+                if action:
+                    action_name = action.name
+                    # Check for collision
+                    target_pos = self._get_target_pos(current_pos, action_name)
+                    if target_pos and self.team_coordinator.will_collide_with_teammate(
+                        state, target_pos, 1
+                    ):
+                        alt_action = self._get_alternative_direction(state, assembler_pos, action_name)
+                        if alt_action:
+                            return alt_action, "navigate_to_assembler_avoiding_teammate"
+                    return action_name, f"navigate_to_assembler_{assembler_pos}"
+                else:
+                    return "noop", "path_to_assembler_blocked"
+        else:
+            # Can't find assembler - explore
+            target = self.pathfinding_manager.find_exploration_target(
+                state, self.map_manager, self.exploration_manager
+            )
+            if target:
+                action = self.pathfinding_manager.navigate_to_position(state, target)
+                if action:
+                    return action.name, "exploring_for_assembler"
+            return "noop", "assembler_not_found"
+
+    def do_deliver(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
+        """Execute DELIVER phase: deposit hearts in the chest.
+
+        Strategy:
+        1. Navigate to chest
+        2. Use NOOP when adjacent to deposit
+        3. Coordinate with teammates to avoid congestion
+
+        Args:
+            state: Current harvest state
+            obs: Current observation
+
+        Returns:
+            Tuple of (action_name, reason)
+        """
+        # Find chest in observation or map
+        current_pos = (state.row, state.col)
+        chest_pos = self.station_finder.find_chest_in_observation(
+            obs, self.tag_names, current_pos
+        )
+        if not chest_pos:
+            chest_pos = state.stations.get("chest")
+
+        if chest_pos:
+            # Check if we're adjacent to chest
+            if self.station_finder.is_adjacent_to_station(current_pos, chest_pos):
+                # Deposit hearts
+                return "noop", "depositing_hearts_in_chest"
+            else:
+                # Navigate to chest
+                action = self.pathfinding_manager.navigate_to_position(
+                    state, chest_pos, reach_adjacent=True
+                )
+                if action:
+                    action_name = action.name
+                    # Check for collision
+                    target_pos = self._get_target_pos(current_pos, action_name)
+                    if target_pos and self.team_coordinator.will_collide_with_teammate(
+                        state, target_pos, 1
+                    ):
+                        alt_action = self._get_alternative_direction(state, chest_pos, action_name)
+                        if alt_action:
+                            return alt_action, "navigate_to_chest_avoiding_teammate"
+                    return action_name, f"navigate_to_chest_{chest_pos}"
+                else:
+                    return "noop", "path_to_chest_blocked"
+        else:
+            # Can't find chest - explore
+            target = self.pathfinding_manager.find_exploration_target(
+                state, self.map_manager, self.exploration_manager
+            )
+            if target:
+                action = self.pathfinding_manager.navigate_to_position(state, target)
+                if action:
+                    return action.name, "exploring_for_chest"
+            return "noop", "chest_not_found"
+
+    def do_recharge(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
+        """Execute RECHARGE phase: restore energy at chargers.
+
+        Strategy:
+        1. Navigate to selected charger (chosen in phase_manager)
+        2. Use NOOP when adjacent to recharge
+        3. Avoid chargers occupied by teammates
+
+        Args:
+            state: Current harvest state
+            obs: Current observation
+
+        Returns:
+            Tuple of (action_name, reason)
+        """
+        # Use the selected charger from state (should be set by phase_manager or energy manager)
+        current_pos = (state.row, state.col)
+
+        if state.current_recharge_target:
+            charger_pos = state.current_recharge_target
+        else:
+            # No charger selected - find one in observation or use discovered chargers
+            charger_pos = self.station_finder.find_charger_in_observation(
+                obs, self.tag_names, current_pos
+            )
+            if not charger_pos and state.discovered_chargers:
+                # Pick closest discovered charger
+                chargers = list(state.discovered_chargers)
+                chargers.sort(
+                    key=lambda c: abs(c[0] - current_pos[0]) + abs(c[1] - current_pos[1])
+                )
+                charger_pos = chargers[0]
+                state.current_recharge_target = charger_pos
+
+        if charger_pos:
+            # Check if we're adjacent to charger
+            if self.station_finder.is_adjacent_to_station(current_pos, charger_pos):
+                # Recharge
+                return "noop", "recharging_at_charger"
+            else:
+                # Navigate to charger
+                action = self.pathfinding_manager.navigate_to_position(
+                    state, charger_pos, reach_adjacent=True
+                )
+                if action:
+                    action_name = action.name
+                    # Check for collision
+                    target_pos = self._get_target_pos(current_pos, action_name)
+                    if target_pos and self.team_coordinator.will_collide_with_teammate(
+                        state, target_pos, 1
+                    ):
+                        alt_action = self._get_alternative_direction(state, charger_pos, action_name)
+                        if alt_action:
+                            return alt_action, "navigate_to_charger_avoiding_teammate"
+                    return action_name, f"navigate_to_charger_{charger_pos}"
+                else:
+                    # Path blocked - try different charger
+                    state.current_recharge_target = None
+                    return "noop", "path_to_charger_blocked_will_retry"
+        else:
+            # Can't find charger - explore
+            target = self.pathfinding_manager.find_exploration_target(
+                state, self.map_manager, self.exploration_manager
+            )
+            if target:
+                action = self.pathfinding_manager.navigate_to_position(state, target)
+                if action:
+                    return action.name, "exploring_for_charger"
+            return "noop", "charger_not_found"
+
+    # Helper methods
+
+    def _get_target_pos(self, pos: tuple[int, int], action_name: str) -> Optional[tuple[int, int]]:
+        """Get the target position for a movement action.
+
+        Args:
+            pos: Current position
+            action_name: Movement action name (north/south/east/west or move_north/move_south/etc)
+
+        Returns:
+            Target position or None for non-movement actions
+        """
+        # Handle both "move_north" and "north" formats
+        direction = action_name.replace("move_", "")
+
+        if direction == "north":
+            return (pos[0] - 1, pos[1])
+        elif direction == "south":
+            return (pos[0] + 1, pos[1])
+        elif direction == "west":
+            return (pos[0], pos[1] - 1)
+        elif direction == "east":
+            return (pos[0], pos[1] + 1)
+        return None
+
+    def _get_alternative_direction(
+        self, state: HarvestState, target: tuple[int, int], blocked_action: str
+    ) -> Optional[str]:
+        """Find an alternative movement direction when preferred direction is blocked.
+
+        Args:
+            state: Current harvest state
+            target: Target position we're navigating to
+            blocked_action: The action name that's blocked
+
+        Returns:
+            Alternative action name or None if no good alternative
+        """
+        current_pos = (state.row, state.col)
+        dx = target[0] - current_pos[0]
+        dy = target[1] - current_pos[1]
+
+        # Generate alternative actions based on target direction
+        alternatives = []
+
+        # Primary directions
+        blocked_dir = blocked_action.replace("move_", "")
+        if dx > 0 and blocked_dir != "south":
+            alternatives.append("south")
+        if dx < 0 and blocked_dir != "north":
+            alternatives.append("north")
+        if dy > 0 and blocked_dir != "east":
+            alternatives.append("east")
+        if dy < 0 and blocked_dir != "west":
+            alternatives.append("west")
+
+        # Try each alternative
+        for action_name in alternatives:
+            target_pos = self._get_target_pos(current_pos, action_name)
+            if target_pos:
+                # Check if it's walkable
+                r, c = target_pos
+                if (0 <= r < state.map_height and 0 <= c < state.map_width and
+                    state.occupancy[r][c] == CellType.FREE.value):
+                    # Check if teammate is there
+                    if not self.team_coordinator.will_collide_with_teammate(state, target_pos, 1):
+                        # Convert to full action name format if needed
+                        if not action_name.startswith("move_"):
+                            action_name = f"move_{action_name}"
+                        return action_name
+
+        return None
+
+    def _get_queue_position(self, state: HarvestState) -> int:
+        """Get our position in the craft queue (1-indexed).
+
+        Args:
+            state: Current harvest state
+
+        Returns:
+            Queue position (1 = first) or 0 if not in queue
+        """
+        for i, entry in enumerate(state.craft_queue):
+            if entry.agent_id == state.agent_id:
+                return i + 1
+        return 0

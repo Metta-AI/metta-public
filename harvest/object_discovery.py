@@ -1,0 +1,291 @@
+"""Object discovery from observations.
+
+Scans observations to discover stations (chargers, assemblers, chests)
+and resource extractors, tracking their positions and states.
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .harvest_policy import HarvestState
+    from mettagrid.simulator.interface import AgentObservation
+    from .types import ExtractorInfo
+
+
+class ObjectDiscovery:
+    """Discovers objects from agent observations.
+
+    Scans observation tokens to find:
+    - Stations: chargers, assemblers, chests
+    - Extractors: carbon, oxygen, germanium, silicon
+    - Resources and state information
+
+    Updates state with discovered objects and their properties.
+    """
+
+    def __init__(self, obs_hr: int, obs_wr: int, logger):
+        """Initialize object discovery.
+
+        Args:
+            obs_hr: Observation half-height radius
+            obs_wr: Observation half-width radius
+            logger: Logger instance
+        """
+        self._obs_hr = obs_hr
+        self._obs_wr = obs_wr
+        self._logger = logger
+
+    def discover_objects_from_observation(
+        self,
+        state: HarvestState,
+        obs: AgentObservation,
+        tag_names: dict[int, str]
+    ):
+        """Scan observation and discover all objects.
+
+        Updates state with newly discovered stations and extractors.
+
+        Args:
+            state: Agent state to update
+            obs: Current observation
+            tag_names: Mapping of tag IDs to names
+        """
+        if not obs.tokens:
+            return
+
+        for tok in obs.tokens:
+            if tok.feature.name != "tag":
+                continue
+
+            tag_name = tag_names.get(tok.value, "").lower()
+            obs_r, obs_c = tok.location
+
+            # Convert observation position to world position
+            world_r = obs_r - self._obs_hr + state.row
+            world_c = obs_c - self._obs_wr + state.col
+
+            # Discover stations
+            if "charger" in tag_name:
+                self._discover_charger(state, world_r, world_c)
+            elif "assembler" in tag_name:
+                self._discover_assembler(state, world_r, world_c)
+            elif "chest" in tag_name:
+                self._discover_chest(state, world_r, world_c)
+
+            # Discover extractors
+            elif "carbon_extractor" in tag_name:
+                self._discover_extractor(state, world_r, world_c, "carbon", tok)
+            elif "oxygen_extractor" in tag_name:
+                self._discover_extractor(state, world_r, world_c, "oxygen", tok)
+            elif "germanium_extractor" in tag_name:
+                self._discover_extractor(state, world_r, world_c, "germanium", tok)
+            elif "silicon_extractor" in tag_name:
+                self._discover_extractor(state, world_r, world_c, "silicon", tok)
+
+    def _discover_charger(self, state: HarvestState, row: int, col: int):
+        """Discover a charger station.
+
+        Args:
+            state: Agent state
+            row: Charger row
+            col: Charger column
+        """
+        pos = (row, col)
+
+        # Update primary station reference
+        if state.stations["charger"] is None:
+            state.stations["charger"] = pos
+            self._logger.info(f"  DISCOVER: Found charger at {pos} (primary)")
+
+        # Track ALL chargers for intelligent energy management
+        if pos not in state.discovered_chargers:
+            state.discovered_chargers.append(pos)
+            state.found_initial_charger = True
+            self._logger.info(
+                f"  DISCOVER: Found charger at {pos} "
+                f"(total chargers: {len(state.discovered_chargers)})"
+            )
+
+        # Initialize charger quality tracking
+        from .harvest_policy import ChargerInfo
+        if pos not in state.charger_info:
+            state.charger_info[pos] = ChargerInfo(position=pos)
+
+    def _discover_assembler(self, state: HarvestState, row: int, col: int):
+        """Discover an assembler station.
+
+        Args:
+            state: Agent state
+            row: Assembler row
+            col: Assembler column
+        """
+        pos = (row, col)
+
+        if state.stations["assembler"] != pos:
+            state.stations["assembler"] = pos
+            self._logger.info(f"  DISCOVER: Found assembler at {pos}")
+
+    def _discover_chest(self, state: HarvestState, row: int, col: int):
+        """Discover a chest (heart deposit location).
+
+        Args:
+            state: Agent state
+            row: Chest row
+            col: Chest column
+        """
+        pos = (row, col)
+
+        if state.stations["chest"] != pos:
+            state.stations["chest"] = pos
+            self._logger.info(f"  DISCOVER: Found chest at {pos}")
+
+    def _discover_extractor(
+        self,
+        state: HarvestState,
+        row: int,
+        col: int,
+        resource_type: str,
+        token
+    ):
+        """Discover a resource extractor.
+
+        Args:
+            state: Agent state
+            row: Extractor row
+            col: Extractor column
+            resource_type: Resource type ("carbon", "oxygen", "germanium", "silicon")
+            token: Observation token with extractor info
+        """
+        from .types import ExtractorInfo
+
+        pos = (row, col)
+
+        # Check if already discovered
+        for extractor in state.extractors[resource_type]:
+            if extractor.position == pos:
+                # Update extractor state from observation
+                self._update_extractor_state(extractor, token)
+                return
+
+        # New extractor - discover it
+        extractor = ExtractorInfo(
+            position=pos,
+            resource_type=resource_type,
+            last_seen_step=state.step_count,
+            times_used=0
+        )
+
+        # Read extractor state from token
+        self._update_extractor_state(extractor, token)
+
+        state.extractors[resource_type].append(extractor)
+        state.found_resource_types.add(resource_type)
+
+        self._logger.info(
+            f"  DISCOVER: Found {resource_type} extractor at {pos} "
+            f"(cooldown={extractor.cooldown_remaining}, "
+            f"clipped={extractor.clipped}, "
+            f"remaining_uses={extractor.remaining_uses})"
+        )
+
+    def _update_extractor_state(self, extractor: ExtractorInfo, token):
+        """Update extractor state from observation token.
+
+        Args:
+            extractor: Extractor info to update
+            token: Observation token with extractor state
+        """
+        # Read cooldown, clipped, remaining_uses from token features
+        for feature_value in token.feature_values:
+            feature_name = feature_value.feature.name
+
+            if feature_name == "cooldown_remaining":
+                extractor.cooldown_remaining = feature_value.value
+            elif feature_name == "clipped":
+                extractor.clipped = bool(feature_value.value)
+            elif feature_name == "remaining_uses":
+                extractor.remaining_uses = feature_value.value
+
+    def discover_heart_recipe(
+        self,
+        state: HarvestState,
+        obs: AgentObservation,
+        tag_names: dict[int, str]
+    ):
+        """Discover heart crafting recipe from assembler.
+
+        Scans observation for assembler and reads its protocol to learn
+        the heart recipe.
+
+        Args:
+            state: Agent state
+            obs: Current observation
+            tag_names: Mapping of tag IDs to names
+        """
+        if state.heart_recipe is not None:
+            return  # Already know the recipe
+
+        if not obs.tokens:
+            return
+
+        for tok in obs.tokens:
+            if tok.feature.name != "tag":
+                continue
+
+            tag_name = tag_names.get(tok.value, "").lower()
+
+            if "assembler" in tag_name:
+                # Read protocol from assembler token
+                recipe = self._read_protocol_from_token(tok)
+
+                if recipe and recipe.get("heart", 0) > 0:
+                    # Remove energy from recipe (not gatherable)
+                    recipe.pop("energy", None)
+
+                    # Validate recipe
+                    if self._is_valid_recipe(recipe):
+                        state.heart_recipe = recipe
+                        self._logger.info(f"  DISCOVER: Learned heart recipe: {recipe}")
+                        return
+
+    def _read_protocol_from_token(self, token) -> dict[str, int]:
+        """Read crafting protocol from assembler token.
+
+        Args:
+            token: Assembler token
+
+        Returns:
+            Recipe as dict of {resource: amount}
+        """
+        recipe = {}
+
+        for feature_value in token.feature_values:
+            feature_name = feature_value.feature.name
+
+            # Protocol outputs tell us what it produces
+            if feature_name.startswith("protocol_output:"):
+                resource = feature_name.replace("protocol_output:", "")
+                amount = feature_value.value
+                if amount > 0:
+                    recipe[resource] = amount
+
+        return recipe
+
+    def _is_valid_recipe(self, recipe: dict[str, int]) -> bool:
+        """Check if recipe is valid (requires gatherable resources).
+
+        Args:
+            recipe: Recipe to validate
+
+        Returns:
+            True if recipe is valid
+        """
+        gatherable_resources = {"carbon", "oxygen", "germanium", "silicon"}
+
+        # Must require at least one gatherable resource
+        for resource in gatherable_resources:
+            if recipe.get(resource, 0) > 0:
+                return True
+
+        return False

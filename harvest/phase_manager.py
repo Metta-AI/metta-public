@@ -1,0 +1,407 @@
+"""Phase management for harvest agents.
+
+Manages transitions between different mission phases:
+- GATHER: Collect resources from extractors
+- ASSEMBLE: Craft hearts at assembler
+- DELIVER: Deposit hearts in chest
+- RECHARGE: Restore energy at charger
+
+Adapts behavior based on mission profile (map size, energy availability).
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .harvest_policy import HarvestState, HarvestPhase, MissionProfile
+
+
+class PhaseManager:
+    """Manages phase transitions and mission profiling.
+
+    Determines when to switch between phases based on:
+    - Resource/energy levels
+    - Mission completion criteria
+    - Stuck/blocked conditions
+    - Mission characteristics (map size, etc.)
+    """
+
+    def __init__(self, logger):
+        """Initialize phase manager.
+
+        Args:
+            logger: Logger instance
+        """
+        self._logger = logger
+
+    def create_mission_profile(
+        self,
+        state: HarvestState,
+        map_manager
+    ) -> MissionProfile:
+        """Create mission profile based on observed characteristics.
+
+        Analyzes map size and other factors to determine mission type
+        and set appropriate thresholds.
+
+        Args:
+            state: Agent state
+            map_manager: Map manager
+
+        Returns:
+            Mission profile with adaptive thresholds
+        """
+        from .harvest_policy import MissionProfile
+
+        # Estimate map size from exploration
+        if state.mission_profile is not None:
+            return state.mission_profile
+
+        # Use observed map extent to estimate size
+        explored_count = map_manager.get_explored_cell_count()
+
+        # Classify map size
+        if explored_count < 900:  # ~30x30
+            map_size = "small"
+        elif explored_count < 10000:  # ~100x100
+            map_size = "medium"
+        else:
+            map_size = "large"
+
+        profile = MissionProfile(map_size=map_size)
+
+        self._logger.info(
+            f"  PROFILE: Created mission profile - "
+            f"map_size={map_size}, "
+            f"recharge_low={profile.recharge_low}, "
+            f"recharge_high={profile.recharge_high}"
+        )
+
+        return profile
+
+    def should_enter_recharge(
+        self,
+        state: HarvestState,
+        mission_profile: MissionProfile
+    ) -> bool:
+        """Check if agent should enter RECHARGE phase.
+
+        Args:
+            state: Agent state
+            mission_profile: Mission profile with thresholds
+
+        Returns:
+            True if should enter recharge
+        """
+        # Critical energy - MUST recharge immediately
+        if state.energy <= mission_profile.recharge_critical:
+            self._logger.info(
+                f"  PHASE: CRITICAL energy ({state.energy}), "
+                "entering RECHARGE immediately"
+            )
+            return True
+
+        # Low energy - enter recharge phase
+        if state.energy <= mission_profile.recharge_low:
+            # Only if we have a charger
+            if state.stations["charger"] is not None or state.discovered_chargers:
+                self._logger.info(
+                    f"  PHASE: Low energy ({state.energy}), entering RECHARGE"
+                )
+                return True
+
+        return False
+
+    def should_exit_recharge(
+        self,
+        state: HarvestState,
+        mission_profile: MissionProfile
+    ) -> bool:
+        """Check if agent should exit RECHARGE phase.
+
+        Args:
+            state: Agent state
+            mission_profile: Mission profile with thresholds
+
+        Returns:
+            True if should exit recharge
+        """
+        # Stay in recharge until sufficiently charged
+        if state.energy >= mission_profile.recharge_high:
+            self._logger.info(
+                f"  PHASE: Recharged to {state.energy}, exiting RECHARGE"
+            )
+            return True
+
+        return False
+
+    def determine_next_phase(
+        self,
+        state: HarvestState,
+        mission_profile: MissionProfile
+    ) -> HarvestPhase:
+        """Determine what phase to enter next.
+
+        Args:
+            state: Agent state
+            mission_profile: Mission profile
+
+        Returns:
+            Next phase to enter
+        """
+        from .harvest_policy import HarvestPhase
+
+        # Check recharge needs first (highest priority)
+        if self.should_enter_recharge(state, mission_profile):
+            return HarvestPhase.RECHARGE
+
+        # If we have hearts, deliver them
+        if state.hearts > 0:
+            if state.stations["chest"] is not None:
+                return HarvestPhase.DELIVER
+            else:
+                # Don't have chest yet, keep gathering to find it
+                return HarvestPhase.GATHER
+
+        # If we have enough resources, craft hearts
+        if self._has_crafting_resources(state):
+            if state.stations["assembler"] is not None:
+                return HarvestPhase.ASSEMBLE
+            else:
+                # Don't have assembler yet, keep gathering to find it
+                return HarvestPhase.GATHER
+
+        # Otherwise, gather resources
+        return HarvestPhase.GATHER
+
+    def _has_crafting_resources(self, state: HarvestState) -> bool:
+        """Check if agent has enough resources to craft.
+
+        Args:
+            state: Agent state
+
+        Returns:
+            True if has all required resources
+        """
+        if state.heart_recipe is None:
+            return False
+
+        for resource, amount in state.heart_recipe.items():
+            if resource == "energy":
+                continue
+
+            current_amount = getattr(state, resource, 0)
+            if current_amount < amount:
+                return False
+
+        return True
+
+    def transition_phase(
+        self,
+        state: HarvestState,
+        new_phase: HarvestPhase,
+        reason: str = ""
+    ):
+        """Transition to a new phase.
+
+        Updates state and logs transition.
+
+        Args:
+            state: Agent state
+            new_phase: Phase to transition to
+            reason: Reason for transition (for logging)
+        """
+        from .harvest_policy import HarvestPhase
+
+        if state.phase == new_phase:
+            return  # Already in this phase
+
+        old_phase = state.phase
+        state.phase = new_phase
+
+        # Phase-specific setup
+        if new_phase == HarvestPhase.RECHARGE:
+            state.recharge_phase_start_step = state.step_count
+            state.recharge_failed_attempts = 0
+
+        # Clear cached path on phase transition
+        state.cached_path = None
+        state.cached_path_target = None
+
+        reason_str = f" ({reason})" if reason else ""
+        self._logger.info(
+            f"  PHASE: {old_phase.value} → {new_phase.value}{reason_str}"
+        )
+
+    def check_recharge_stuck(
+        self,
+        state: HarvestState,
+        stuck_threshold: int = 50
+    ) -> bool:
+        """Check if agent is stuck in RECHARGE phase.
+
+        Args:
+            state: Agent state
+            stuck_threshold: Steps in recharge to trigger stuck
+
+        Returns:
+            True if stuck in recharge
+        """
+        from .harvest_policy import HarvestPhase
+
+        if state.phase != HarvestPhase.RECHARGE:
+            return False
+
+        steps_in_recharge = state.step_count - state.recharge_phase_start_step
+
+        if steps_in_recharge > stuck_threshold:
+            self._logger.warning(
+                f"  PHASE: Stuck in RECHARGE for {steps_in_recharge} steps! "
+                f"Failed attempts: {state.recharge_failed_attempts}"
+            )
+            return True
+
+        return False
+
+    def increment_recharge_failures(self, state: HarvestState):
+        """Increment recharge failure counter.
+
+        Args:
+            state: Agent state
+        """
+        state.recharge_failed_attempts += 1
+
+        if state.recharge_failed_attempts > 5:
+            self._logger.warning(
+                f"  PHASE: {state.recharge_failed_attempts} recharge failures! "
+                "Charger may be unreachable or broken."
+            )
+
+    def should_explore_for_resources(self, state: HarvestState) -> bool:
+        """Check if agent should explore to find more resources.
+
+        Args:
+            state: Agent state
+
+        Returns:
+            True if should explore
+        """
+        if state.heart_recipe is None:
+            return True  # Don't know recipe yet, explore
+
+        # Check if we've found all required resource types
+        required_resources = set()
+        for resource in state.heart_recipe.keys():
+            if resource != "energy":
+                required_resources.add(resource)
+
+        missing_resources = required_resources - state.found_resource_types
+
+        if missing_resources:
+            self._logger.info(
+                f"  PHASE: Missing resources {missing_resources}, continuing exploration"
+            )
+            return True
+
+        return False
+
+    def should_explore_for_stations(self, state: HarvestState) -> bool:
+        """Check if agent should explore to find stations.
+
+        Args:
+            state: Agent state
+
+        Returns:
+            True if should explore for stations
+        """
+        # Need assembler to craft
+        if state.stations["assembler"] is None:
+            return True
+
+        # Need chest to deliver
+        if state.stations["chest"] is None:
+            return True
+
+        # Need charger to recharge
+        if state.stations["charger"] is None and not state.discovered_chargers:
+            return True
+
+        return False
+
+    def get_next_resource_to_gather(
+        self,
+        state: HarvestState
+    ) -> str | None:
+        """Determine which resource to gather next.
+
+        Prioritizes resources we need for heart recipe.
+
+        Args:
+            state: Agent state
+
+        Returns:
+            Resource type to gather, or None if complete
+        """
+        if state.heart_recipe is None:
+            # Don't know recipe yet - gather any resource we can find
+            for resource_type in ["carbon", "oxygen", "germanium", "silicon"]:
+                if state.extractors[resource_type]:
+                    return resource_type
+            return None
+
+        # Check what we need for the recipe
+        for resource, amount_needed in state.heart_recipe.items():
+            if resource == "energy":
+                continue
+
+            current_amount = getattr(state, resource, 0)
+
+            if current_amount < amount_needed:
+                # Need this resource - check if we have an extractor for it
+                if state.extractors[resource]:
+                    return resource
+
+        # Have everything we need
+        return None
+
+    def estimate_energy_for_task(
+        self,
+        state: HarvestState,
+        task_distance: int
+    ) -> int:
+        """Estimate energy needed for a task.
+
+        Args:
+            state: Agent state
+            task_distance: Estimated distance to complete task
+
+        Returns:
+            Estimated energy cost
+        """
+        # Basic cost: 1 energy per move
+        movement_cost = task_distance
+
+        # Add buffer for errors (20%)
+        buffer = int(movement_cost * 0.2)
+
+        total_estimate = movement_cost + buffer
+
+        return total_estimate
+
+    def has_energy_for_task(
+        self,
+        state: HarvestState,
+        task_distance: int
+    ) -> bool:
+        """Check if agent has enough energy for a task.
+
+        Args:
+            state: Agent state
+            task_distance: Estimated distance for task
+
+        Returns:
+            True if has enough energy
+        """
+        needed_energy = self.estimate_energy_for_task(state, task_distance)
+
+        return state.energy >= needed_energy
