@@ -219,11 +219,9 @@ class MapManager:
         """
         if self._is_valid_position(row, col):
             current_type = self.grid[row][col]
-            # Mark as wall if: UNKNOWN, FREE, or EXTRACTOR (extractors should be traversable)
-            # Don't overwrite chargers/assemblers/chests (correctly non-traversable)
-            if current_type in (MapCellType.UNKNOWN, MapCellType.FREE,
-                              MapCellType.CARBON_EXTRACTOR, MapCellType.OXYGEN_EXTRACTOR,
-                              MapCellType.GERMANIUM_EXTRACTOR, MapCellType.SILICON_EXTRACTOR):
+            # Mark as wall ONLY for UNKNOWN and FREE cells
+            # DON'T overwrite stations (chargers/assemblers/chests) or extractors - they are valid targets!
+            if current_type in (MapCellType.UNKNOWN, MapCellType.FREE):
                 old_type = current_type.name
                 self.grid[row][col] = MapCellType.WALL
                 self._logger.debug(f"  MAP: Marked ({row}, {col}) as WALL due to failed move (was {old_type})")

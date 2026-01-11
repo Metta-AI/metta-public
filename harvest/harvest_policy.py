@@ -417,15 +417,20 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # If stuck at same position for 5+ steps, set consecutive_failed_moves to match
         # This properly detects stuck state even when energy/inventory changes
-        # CRITICAL: Don't mark as stuck if energy is increasing (agent is charging!)
-        energy_increased = hasattr(state, 'prev_energy') and state.prev_energy is not None and state.energy > state.prev_energy
-        if same_position_count >= 5 and not energy_increased:
-            # Agent is stuck at this position - use max to avoid overwriting higher counts
-            state.consecutive_failed_moves = max(state.consecutive_failed_moves, same_position_count)
-            self._logger.debug(f"  STUCK DETECTED: same position for {same_position_count} steps (consecutive_fails={state.consecutive_failed_moves})")
-
+        # CRITICAL FIX: Only reset failure counter if INTENTIONALLY stationary (using object)
+        # Don't reset just because energy increased - agent might be failing to move while near charger!
+        if same_position_count >= 5:
+            # Agent is stuck at this position
+            if state.using_object_this_step:
+                # Agent is INTENTIONALLY stationary (using charger/assembler/etc) - reset counter
+                state.consecutive_failed_moves = 0
+                self._logger.debug(f"  STATIONARY: Intentionally using object (consecutive_fails reset)")
+            else:
+                # Agent is stuck, NOT intentionally - increment failure counter even if charging
+                state.consecutive_failed_moves = max(state.consecutive_failed_moves, same_position_count)
+                self._logger.debug(f"  STUCK DETECTED: same position for {same_position_count} steps (consecutive_fails={state.consecutive_failed_moves})")
         else:
-            # Agent is moving OR charging - reset counter
+            # Agent is moving successfully - reset counter
             state.consecutive_failed_moves = 0
 
         # Rotate quadrant based on progress, not just time
@@ -932,9 +937,19 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Method 2: Landmark-based verification
         if not state.prev_landmarks:
             # No previous landmarks - can't verify with this method
-            # If we had energy verification above, we already handled it
-            # Otherwise, be conservative (assume move succeeded to avoid over-correction)
-            return True
+            # CRITICAL FIX: Don't assume success when energy increased unexpectedly!
+            # If energy verification already confirmed move (returned True at line 910), we wouldn't be here
+            # Being here means energy verification was inconclusive (energy increased)
+            # Without landmarks, we MUST be conservative to prevent position drift
+            if state.prev_energy is not None and state.energy > state.prev_energy:
+                # Energy increased but no landmarks to verify - this is suspicious
+                # Likely adjacent to charger, move probably FAILED
+                self._logger.debug(f"  VERIFY: No landmarks, energy increased ({state.prev_energy}→{state.energy}) - assuming FAILED to prevent drift")
+                return False
+            # Energy verification was conclusive (energy decreased or stayed same)
+            # If we're here, that should have been caught above
+            # Fall through to object count check for safety
+            pass
 
         verified_count = 0
         contradicted_count = 0
@@ -2318,7 +2333,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 self._logger.error(f"  ║ Other adjacent: {other_adjacent_stations}")
                 self._logger.error(f"  ╚════════════════════════════")
 
-            self._logger.info(f"  ✓✓✓ {station_type.upper()}: ADJACENT at {target_world_pos}, using NOOP to interact")
+            # CRITICAL: For single agent, stay ADJACENT and use NOOP!
+            # Assembler checks surrounding positions for agents - if agent moves ONTO assembler,
+            # there are no surrounding agents left, and get_local_vibe() returns 0.
+            # The test works because it has 4 agents - one moves onto assembler, 3 stay surrounding.
+            self._logger.info(f"  ✓✓✓ {station_type.upper()}: ADJACENT at {target_world_pos}, using NOOP while adjacent")
             state.using_object_this_step = True
             state.stuck_recovery_active = False
             return self._actions.noop.Noop()
