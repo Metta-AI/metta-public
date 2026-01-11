@@ -57,22 +57,55 @@ class PhaseManager:
         if state.mission_profile is not None:
             return state.mission_profile
 
-        # Use observed map extent to estimate size
-        explored_count = map_manager.get_explored_cell_count()
+        # IMPROVED: Use distance between stations to estimate map size
+        # This is more reliable than explored_count which can be very small early on
+        max_station_distance = 0
+        station_positions = []
 
-        # Classify map size
-        if explored_count < 900:  # ~30x30
-            map_size = "small"
-        elif explored_count < 10000:  # ~100x100
-            map_size = "medium"
+        # Collect all known station positions
+        if state.stations.get("charger"):
+            station_positions.append(state.stations["charger"])
+        if state.stations.get("assembler"):
+            station_positions.append(state.stations["assembler"])
+        if state.stations.get("chest"):
+            station_positions.append(state.stations["chest"])
+
+        # Calculate max distance between any two stations
+        for i, pos1 in enumerate(station_positions):
+            for pos2 in station_positions[i+1:]:
+                dist = abs(pos1[0] - pos2[0]) + abs(pos1[1] - pos2[1])  # Manhattan distance
+                max_station_distance = max(max_station_distance, dist)
+
+        # Fallback to explored count if stations not yet discovered
+        if max_station_distance == 0:
+            explored_count = map_manager.get_explored_cell_count()
+            # Use very conservative thresholds - assume larger map if unsure
+            if explored_count < 100:  # Very early, not enough data
+                map_size = "medium"  # Default to medium
+            elif explored_count < 900:  # ~30x30
+                map_size = "small"
+            elif explored_count < 10000:  # ~100x100
+                map_size = "medium"
+            else:
+                map_size = "large"
         else:
-            map_size = "large"
+            # Classify based on station distances
+            # Small maps: stations within ~10 tiles
+            # Medium maps: stations ~10-40 tiles apart
+            # Large maps: stations >40 tiles apart
+            if max_station_distance <= 10:
+                map_size = "small"
+            elif max_station_distance <= 40:
+                map_size = "medium"
+            else:
+                map_size = "large"
 
         profile = MissionProfile(map_size=map_size)
 
         self._logger.info(
             f"  PROFILE: Created mission profile - "
             f"map_size={map_size}, "
+            f"max_station_dist={max_station_distance}, "
             f"recharge_low={profile.recharge_low}, "
             f"recharge_high={profile.recharge_high}"
         )

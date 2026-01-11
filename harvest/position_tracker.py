@@ -197,16 +197,18 @@ class PositionTracker:
                             f"  POSITION: CONTRADICTION - landmark shifted {landmark_delta}, "
                             f"expected {expected_landmark_delta} or (0,0)"
                         )
-                        # Reject immediately on ANY contradiction (reference pattern)
-                        return False
 
                     break
 
             # Landmark disappeared from view (moved out of observation window)
             # This is OK - not a contradiction, just insufficient data
 
-        # CRITICAL FIX: Lower threshold from 2 to 1 (match reference implementation)
-        # If at least 1 landmark confirms and no contradictions, trust it
+        # CRITICAL: Require 2+ contradictions before rejecting to handle tight corridors
+        # In tight spaces, landmarks can shift unpredictably due to observation window clipping
+        if contradictions >= 2:
+            return False
+
+        # If at least 1 landmark confirms and <2 contradictions, trust it
         if matches >= 1:
             self._logger.debug(
                 f"  POSITION: Move {intended_direction} VERIFIED by {matches} landmark(s)"
@@ -236,23 +238,21 @@ class PositionTracker:
 
         energy_delta = state.prev_energy - state.energy
 
-        # Normal move costs 1 energy, but accept 0-2 range to handle:
-        # - Moves that cost slightly different energy
-        # - Energy regeneration edge cases
-        # - Rounding or timing issues
-        if 0 <= energy_delta <= 2:
-            if energy_delta > 0:
-                self._logger.debug(f"  POSITION: Move VERIFIED by energy delta ({energy_delta})")
-                return True
-            # If energy delta is 0, could be:
-            # 1. Agent at max energy (moves are free at max energy in some games)
-            # 2. Agent didn't move
-            # Check if at max energy (255 is typical max)
-            if state.energy >= 255:
-                # At max energy, can't use energy to verify
-                # Return False to fall through to landmark verification
-                return False
+        # Normal move costs 1 energy
+        if energy_delta == 1:
+            self._logger.debug(f"  POSITION: Move VERIFIED by energy delta ({energy_delta})")
+            return True
 
+        # Accept 0-2 range for edge cases (regeneration, varying costs)
+        if 0 < energy_delta <= 2:
+            self._logger.debug(f"  POSITION: Move VERIFIED by energy delta ({energy_delta})")
+            return True
+
+        # If energy delta is 0, could mean:
+        # 1. Agent at max energy (no energy cost visible)
+        # 2. Agent didn't actually move
+        # Can't reliably verify either way, fall through to landmark verification
+        # DON'T return False immediately - let landmarks decide
         return False
 
     def _store_landmarks(

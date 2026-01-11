@@ -96,6 +96,16 @@ class PhaseExecutor:
         # Update teammate observations before executing phase
         self.team_coordinator.update_teammate_observations(state, obs)
 
+        # POSITION DRIFT CORRECTION: If severe drift detected, force position reset
+        # This helps recover from position tracking errors that cause cascading failures
+        if state.consecutive_failed_moves >= 100:
+            # Clear position drift by forcing triangulation-only position update
+            # This discards the potentially wrong dead-reckoning position
+            state.consecutive_failed_moves = 0
+            state.cached_path = None
+            state.cached_path_target = None
+            # Note: Position will be updated by triangulation in next observation processing
+
         # STUCK RECOVERY: If stuck, clear cached paths and try exploration
         if state.stuck_recovery_active:
             state.cached_path = None
@@ -240,9 +250,14 @@ class PhaseExecutor:
             if self.team_coordinator.claim_extractor(
                 state, closest.position, closest.resource_type, estimated_steps
             ):
-                # Successfully claimed, navigate toward it
+                # Check if we're already ON the extractor we just claimed
+                if current_pos == closest.position:
+                    # Already on the extractor - use it immediately!
+                    return "noop", f"extracting_{closest.resource_type}_from_{closest.position}"
+
+                # Navigate toward the claimed extractor
                 action = self.pathfinding_manager.navigate_to_position(
-                    state, closest.position, reach_adjacent=True
+                    state, closest.position, reach_adjacent=False  # Move ONTO it
                 )
                 if action:
                     return action.name, f"claimed_and_navigating_to_{closest.resource_type}"
@@ -318,7 +333,18 @@ class PhaseExecutor:
         if direction:
             return direction, "new_direction_commitment"
 
-        # 5. Last resort: if all else fails, return noop
+        # 5. Last resort: try random exploration if we need resources
+        # This helps escape dead-ends when pathfinding fails
+        if carbon_needed or oxygen_needed or germanium_needed or silicon_needed:
+            # Try each direction to find one that works
+            import random
+            directions = ["north", "south", "east", "west"]
+            random.shuffle(directions)
+            for test_dir in directions:
+                # Try this direction - pathfinding will validate if it's passable
+                return test_dir, "random_exploration_fallback"
+
+        # 6. Absolute last resort: nothing to do
         return "noop", "no_exploration_options_available"
 
     def do_assemble(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:

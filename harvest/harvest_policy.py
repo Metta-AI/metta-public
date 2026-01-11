@@ -233,14 +233,14 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             dr, dc = move_deltas.get(direction, (0, 0))
 
             if triangulated:
-                # Triangulation succeeded - position is already correct
-                # Just verify move for failure tracking (not position update)
-                self.position_tracker.verify_move(state, direction, move_deltas)
+                # Triangulation succeeded - position is already correct by triangulation
+                # Reset failure tracking since we have accurate position
+                state.consecutive_failed_moves = 0
+                state.last_successful_move_step = state.step_count
 
-                # Clear cached path after 3 consecutive failures
-                if state.consecutive_failed_moves >= 3:
-                    state.cached_path = None
-                    state.cached_path_target = None
+                # Don't call verify_move - triangulation is ground truth and has already
+                # updated position. Calling verify_move would cause false failures because
+                # landmarks were stored BEFORE triangulation updated the position.
             else:
                 # No triangulation - use dead reckoning with verification
                 move_succeeded = self.position_tracker.verify_move(state, direction, move_deltas)
