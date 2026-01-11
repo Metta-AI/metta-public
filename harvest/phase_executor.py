@@ -15,7 +15,7 @@ and avoiding collisions with teammates.
 
 from typing import Optional, TYPE_CHECKING
 
-from .harvest_policy import HarvestState, HarvestPhase
+from .state import HarvestState, HarvestPhase
 from .types import CellType
 from .station_finder import StationFinder
 from .pathfinding_manager import PathfindingManager

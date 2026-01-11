@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .harvest_policy import HarvestState
+    from .state import HarvestState
     from mettagrid.simulator import Action
 
 
@@ -67,10 +67,16 @@ class PathfindingManager:
         # Compute path
         if state.path_cache is not None:
             # Use fast pathfinding with cache
+            from .types import CellType
+
             goal_cells = compute_goal_cells_fast(
-                state.path_cache,
+                state.occupancy,
+                state.map_height,
+                state.map_width,
+                state.agent_occupancy,
                 goal,
-                reach_adjacent=reach_adjacent
+                reach_adjacent,
+                CellType
             )
 
             if goal_cells:
@@ -284,8 +290,6 @@ class PathfindingManager:
         Returns:
             Exploration target position, or None
         """
-        current_pos = (state.row, state.col)
-
         # Check if we have a committed frontier target
         if state.committed_frontier_target is not None:
             if state.frontier_target_commitment_steps > 0:
@@ -294,27 +298,15 @@ class PathfindingManager:
                 return state.committed_frontier_target
 
         # Find new frontier target
-        frontier_cells = exploration_manager.find_frontier_cells(
-            state,
-            map_manager,
-            current_pos
-        )
+        target = exploration_manager.find_nearest_frontier_cell(state, map_manager)
 
-        if frontier_cells:
-            # Choose frontier cell
-            target = exploration_manager.choose_frontier_target(
-                frontier_cells,
-                current_pos,
-                state
-            )
+        if target:
+            # Commit to this target for a few steps
+            state.committed_frontier_target = target
+            state.frontier_target_commitment_steps = 10
 
-            if target:
-                # Commit to this target for a few steps
-                state.committed_frontier_target = target
-                state.frontier_target_commitment_steps = 10
-
-                self._logger.debug(f"  EXPLORE: New frontier target {target}")
-                return target
+            self._logger.debug(f"  EXPLORE: New frontier target {target}")
+            return target
 
         return None
 

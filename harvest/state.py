@@ -1,0 +1,225 @@
+"""State definitions for harvest policy.
+
+This module contains HarvestState and related data classes to avoid circular imports.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Optional, TYPE_CHECKING
+
+from .pathfinding_fast import PathCache
+
+if TYPE_CHECKING:
+    from mettagrid.simulator import Action
+    from mettagrid.simulator.interface import AgentObservation
+
+from .team_coordinator import TeamState, TeammateState, TeamRole, ResourceClaim, CraftQueueEntry
+
+
+class HarvestPhase(Enum):
+    """Phases for the harvest mission."""
+
+    GATHER = "gather"  # Collect resources from extractors
+    ASSEMBLE = "assemble"  # Craft hearts at the assembler
+    DELIVER = "deliver"  # Deposit hearts in the chest
+    RECHARGE = "recharge"  # Restore energy at the charger
+
+
+@dataclass
+class ChargerInfo:
+    """Track quality/reliability of a charger."""
+    position: tuple[int, int]
+    times_approached: int = 0
+    times_successfully_used: int = 0
+    last_attempt_step: int = 0
+    navigation_failures: int = 0
+
+    @property
+    def success_rate(self) -> float:
+        """Success rate for this charger (0.0 to 1.0)."""
+        if self.times_approached == 0:
+            return 1.0  # Optimistic for new chargers
+        return self.times_successfully_used / self.times_approached
+
+    @property
+    def is_reliable(self) -> bool:
+        """True if this charger has proven reliable."""
+        if self.navigation_failures >= 5:
+            return False
+        return self.success_rate > 0.5 or self.times_approached < 3
+
+
+@dataclass
+class MissionProfile:
+    """Detected mission characteristics for adaptive thresholds."""
+
+    map_size: str  # "small", "medium", "large"
+    has_caves: bool = False  # Caves detected (complex navigation)
+    has_distant_resources: bool = False  # Resources far from spawn
+
+    @property
+    def recharge_critical(self) -> int:
+        """Critical energy threshold - MUST recharge immediately."""
+        return 10  # Always critical at very low energy
+
+    @property
+    def recharge_low(self) -> int:
+        """Low energy threshold - enter RECHARGE phase."""
+        # Large maps need higher threshold (more energy to reach charger)
+        if self.map_size == "large":
+            return 50
+        elif self.map_size == "medium":
+            return 40
+        else:
+            return 35
+
+    @property
+    def recharge_high(self) -> int:
+        """High energy threshold - stay in RECHARGE until this level."""
+        return 95  # Always charge to nearly full
+
+    @property
+    def stuck_threshold(self) -> int:
+        """Steps stuck before triggering recovery."""
+        # Larger maps tolerate longer stuck periods (pathfinding takes longer)
+        if self.map_size == "large":
+            return 50
+        return 30
+
+
+@dataclass
+class HarvestState:
+    """State for a harvest agent."""
+
+    agent_id: int
+
+    # Current phase
+    phase: HarvestPhase = HarvestPhase.GATHER
+    step_count: int = 0
+
+    # Position (relative to starting position)
+    row: int = 0
+    col: int = 0
+    energy: int = 100
+
+    # Inventory
+    carbon: int = 0
+    oxygen: int = 0
+    germanium: int = 0
+    silicon: int = 0
+    hearts: int = 0
+
+    # Discovered objects
+    extractors: dict[str, list] = field(
+        default_factory=lambda: {"carbon": [], "oxygen": [], "germanium": [], "silicon": []}
+    )
+    stations: dict[str, tuple[int, int] | None] = field(
+        default_factory=lambda: {"assembler": None, "chest": None, "charger": None}
+    )
+
+    # CRITICAL: Track ALL discovered chargers for intelligent energy management
+    discovered_chargers: list[tuple[int, int]] = field(default_factory=list)
+    found_initial_charger: bool = False
+
+    # Heart crafting recipe (discovered from assembler)
+    heart_recipe: Optional[dict[str, int]] = None
+
+    # Map state
+    map_height: int = 0
+    map_width: int = 0
+    occupancy: list[list[int]] = field(default_factory=list)
+    agent_occupancy: set[tuple[int, int]] = field(default_factory=set)
+
+    # Navigation
+    last_action: "Action" = field(default_factory=lambda: Action(name="noop"))
+    current_glyph: str = "default"
+    using_object_this_step: bool = False
+
+    # Path caching
+    cached_path: Optional[list[tuple[int, int]]] = None
+    cached_path_target: Optional[tuple[int, int]] = None
+    cached_path_reach_adjacent: bool = False
+
+    # Exploration state
+    exploration_direction: Optional[str] = None
+    exploration_step: int = 0
+    explored_cells: set[tuple[int, int]] = field(default_factory=set)
+    exploration_resume_position: Optional[tuple[int, int]] = None
+
+    # OSCILLATION PREVENTION: Track committed direction and target
+    committed_exploration_direction: Optional[str] = None
+    committed_direction_steps: int = 0
+    committed_frontier_target: Optional[tuple[int, int]] = None
+    frontier_target_commitment_steps: int = 0
+
+    # Current observation
+    current_obs: Optional["AgentObservation"] = None
+
+    # Pathfinding cache (initialized after map_size is known)
+    path_cache: Optional[PathCache] = None
+
+    # Move verification - store multiple landmarks for robust verification
+    prev_landmarks: list[tuple[tuple[int, int], int]] = field(default_factory=list)
+    prev_energy: Optional[int] = None
+
+    # Drift detection - track consecutive failed moves
+    consecutive_failed_moves: int = 0
+    last_successful_move_step: int = 0
+
+    # Single-use tracking - remember which extractors we've exhausted
+    used_extractors: set[tuple[int, int]] = field(default_factory=set)
+
+    # Stuck recovery - cycle through directions when stuck
+    stuck_direction_idx: int = 0
+    stuck_recovery_active: bool = False
+    total_steps_without_motion: int = 0
+    last_motion_step: int = 0
+
+    # Observation-based stuck detection
+    prev_obs_hash: int = 0
+    same_observation_count: int = 0
+
+    # Exploration progress tracking
+    last_exploration_progress_step: int = 0
+    last_explored_count: int = 0
+
+    # Quadrant-based exploration - ensure we cover all areas
+    exploration_quadrant: int = 0  # 0=NE, 1=SE, 2=SW, 3=NW
+    quadrant_start_step: int = 0
+    steps_per_quadrant: int = 50
+    observed_map_extent: int = 0
+
+    # Track which resource types have been found
+    found_resource_types: set[str] = field(default_factory=set)
+
+    # MISSION-AWARE ARCHITECTURE: Adapt strategy based on mission characteristics
+    mission_profile: Optional[MissionProfile] = None
+
+    # CHARGER QUALITY TRACKING: Remember which chargers work
+    charger_info: dict[tuple[int, int], ChargerInfo] = field(default_factory=dict)
+    current_recharge_target: Optional[tuple[int, int]] = None
+
+    # DEAD-END AVOIDANCE: Remember empty positions
+    dead_end_positions: set[tuple[int, int]] = field(default_factory=set)
+
+    # POSITION-BASED STUCK DETECTION: Track recent positions
+    position_history: list[tuple[int, int]] = field(default_factory=list)
+    forced_exploration_direction: Optional[str] = None
+
+    # RECHARGE PHASE STUCK TRACKING
+    recharge_phase_start_step: int = 0
+    recharge_failed_attempts: int = 0
+
+    # TEAM COORDINATION: Multi-agent gameplay support
+    team_state: TeamState = TeamState.SOLO
+    teammates: dict[int, TeammateState] = field(default_factory=dict)
+    my_role: Optional[TeamRole] = None
+    resource_claims: dict[tuple[int, int], ResourceClaim] = field(default_factory=dict)
+    craft_queue: list[CraftQueueEntry] = field(default_factory=list)
+    last_broadcast_vibe: Optional[str] = None
+
+
+# Needed to avoid circular import with Action
+from mettagrid.simulator import Action

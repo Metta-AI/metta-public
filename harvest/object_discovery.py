@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .harvest_policy import HarvestState
+    from .state import HarvestState
     from mettagrid.simulator.interface import AgentObservation
     from .types import ExtractorInfo
 
@@ -75,13 +75,13 @@ class ObjectDiscovery:
 
             # Discover extractors
             elif "carbon_extractor" in tag_name:
-                self._discover_extractor(state, world_r, world_c, "carbon", tok)
+                self._discover_extractor(state, world_r, world_c, "carbon", tok.location)
             elif "oxygen_extractor" in tag_name:
-                self._discover_extractor(state, world_r, world_c, "oxygen", tok)
+                self._discover_extractor(state, world_r, world_c, "oxygen", tok.location)
             elif "germanium_extractor" in tag_name:
-                self._discover_extractor(state, world_r, world_c, "germanium", tok)
+                self._discover_extractor(state, world_r, world_c, "germanium", tok.location)
             elif "silicon_extractor" in tag_name:
-                self._discover_extractor(state, world_r, world_c, "silicon", tok)
+                self._discover_extractor(state, world_r, world_c, "silicon", tok.location)
 
     def _discover_charger(self, state: HarvestState, row: int, col: int):
         """Discover a charger station.
@@ -108,7 +108,7 @@ class ObjectDiscovery:
             )
 
         # Initialize charger quality tracking
-        from .harvest_policy import ChargerInfo
+        from .state import ChargerInfo
         if pos not in state.charger_info:
             state.charger_info[pos] = ChargerInfo(position=pos)
 
@@ -146,16 +146,16 @@ class ObjectDiscovery:
         row: int,
         col: int,
         resource_type: str,
-        token
+        obs_location: tuple[int, int]
     ):
         """Discover a resource extractor.
 
         Args:
             state: Agent state
-            row: Extractor row
-            col: Extractor column
+            row: Extractor row (world coordinates)
+            col: Extractor column (world coordinates)
             resource_type: Resource type ("carbon", "oxygen", "germanium", "silicon")
-            token: Observation token with extractor info
+            obs_location: Location in observation where extractor was seen
         """
         from .types import ExtractorInfo
 
@@ -165,7 +165,8 @@ class ObjectDiscovery:
         for extractor in state.extractors[resource_type]:
             if extractor.position == pos:
                 # Update extractor state from observation
-                self._update_extractor_state(extractor, token)
+                if state.current_obs is not None:
+                    self._update_extractor_state(extractor, state.current_obs, obs_location)
                 return
 
         # New extractor - discover it
@@ -176,8 +177,9 @@ class ObjectDiscovery:
             times_used=0
         )
 
-        # Read extractor state from token
-        self._update_extractor_state(extractor, token)
+        # Read extractor state from observation
+        if state.current_obs is not None:
+            self._update_extractor_state(extractor, state.current_obs, obs_location)
 
         state.extractors[resource_type].append(extractor)
         state.found_resource_types.add(resource_type)
@@ -189,23 +191,35 @@ class ObjectDiscovery:
             f"remaining_uses={extractor.remaining_uses})"
         )
 
-    def _update_extractor_state(self, extractor: ExtractorInfo, token):
-        """Update extractor state from observation token.
+    def _update_extractor_state(
+        self,
+        extractor: ExtractorInfo,
+        obs: AgentObservation,
+        obs_location: tuple[int, int]
+    ):
+        """Update extractor state from observation tokens.
 
         Args:
             extractor: Extractor info to update
-            token: Observation token with extractor state
+            obs: Current observation
+            obs_location: Location in observation where extractor is
         """
-        # Read cooldown, clipped, remaining_uses from token features
-        for feature_value in token.feature_values:
-            feature_name = feature_value.feature.name
+        if obs is None:
+            return
+
+        # Scan all tokens at this location to find state features
+        for tok in obs.tokens:
+            if tok.location != obs_location:
+                continue
+
+            feature_name = tok.feature.name
 
             if feature_name == "cooldown_remaining":
-                extractor.cooldown_remaining = feature_value.value
+                extractor.cooldown_remaining = tok.value
             elif feature_name == "clipped":
-                extractor.clipped = bool(feature_value.value)
+                extractor.clipped = bool(tok.value)
             elif feature_name == "remaining_uses":
-                extractor.remaining_uses = feature_value.value
+                extractor.remaining_uses = tok.value
 
     def discover_heart_recipe(
         self,

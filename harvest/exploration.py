@@ -9,7 +9,7 @@ from typing import Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .map import MapManager, MapCellType
-    from .harvest_policy import HarvestState
+    from .state import HarvestState
 
 
 class ExplorationManager:

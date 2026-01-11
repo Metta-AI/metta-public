@@ -10,7 +10,7 @@ from typing import Optional, TYPE_CHECKING
 from enum import Enum
 
 if TYPE_CHECKING:
-    from .harvest_policy import HarvestState
+    from .state import HarvestState
     from .types import ExtractorInfo
 
 
@@ -440,8 +440,8 @@ class TeamCoordinator:
         """Get list of extractors not claimed by teammates."""
         extractors = state.extractors.get(resource_type, [])
         return [
-            pos for pos in extractors
-            if not self.is_extractor_claimed(state, pos, by_other=True)
+            extractor for extractor in extractors
+            if not self.is_extractor_claimed(state, extractor.position, by_other=True)
         ]
 
     # ========================================================================

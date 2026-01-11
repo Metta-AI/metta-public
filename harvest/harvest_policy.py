@@ -24,8 +24,10 @@ from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 from mettagrid.simulator import Action
 from mettagrid.simulator.interface import AgentObservation
 
-from .pathfinding_fast import PathCache
 from .types import CellType, ParsedObservation
+
+# Import state definitions (separate module to avoid circular imports)
+from .state import HarvestState, HarvestPhase, ChargerInfo, MissionProfile
 
 # Import all refactored managers
 from .exploration import ExplorationManager
@@ -58,209 +60,6 @@ from .utils import (
     parse_observation,
     read_inventory_from_obs,
 )
-
-
-class HarvestPhase(Enum):
-    """Phases for the harvest mission."""
-
-    GATHER = "gather"  # Collect resources from extractors
-    ASSEMBLE = "assemble"  # Craft hearts at the assembler
-    DELIVER = "deliver"  # Deposit hearts in the chest
-    RECHARGE = "recharge"  # Restore energy at the charger
-
-
-@dataclass
-class ChargerInfo:
-    """Track quality/reliability of a charger."""
-    position: tuple[int, int]
-    times_approached: int = 0
-    times_successfully_used: int = 0
-    last_attempt_step: int = 0
-    navigation_failures: int = 0
-
-    @property
-    def success_rate(self) -> float:
-        """Success rate for this charger (0.0 to 1.0)."""
-        if self.times_approached == 0:
-            return 1.0  # Optimistic for new chargers
-        return self.times_successfully_used / self.times_approached
-
-    @property
-    def is_reliable(self) -> bool:
-        """True if this charger has proven reliable."""
-        if self.navigation_failures >= 5:
-            return False
-        return self.success_rate > 0.5 or self.times_approached < 3
-
-
-@dataclass
-class MissionProfile:
-    """Detected mission characteristics for adaptive thresholds."""
-
-    map_size: str  # "small", "medium", "large"
-    has_caves: bool = False  # Caves detected (complex navigation)
-    has_distant_resources: bool = False  # Resources far from spawn
-
-    @property
-    def recharge_critical(self) -> int:
-        """Critical energy threshold - MUST recharge immediately."""
-        return 10  # Always critical at very low energy
-
-    @property
-    def recharge_low(self) -> int:
-        """Low energy threshold - enter RECHARGE phase."""
-        # Large maps need higher threshold (more energy to reach charger)
-        if self.map_size == "large":
-            return 50
-        elif self.map_size == "medium":
-            return 40
-        else:
-            return 35
-
-    @property
-    def recharge_high(self) -> int:
-        """High energy threshold - stay in RECHARGE until this level."""
-        return 95  # Always charge to nearly full
-
-    @property
-    def stuck_threshold(self) -> int:
-        """Steps stuck before triggering recovery."""
-        # Larger maps tolerate longer stuck periods (pathfinding takes longer)
-        if self.map_size == "large":
-            return 50
-        return 30
-
-
-@dataclass
-class HarvestState:
-    """State for a harvest agent."""
-
-    agent_id: int
-
-    # Current phase
-    phase: HarvestPhase = HarvestPhase.GATHER
-    step_count: int = 0
-
-    # Position (relative to starting position)
-    row: int = 0
-    col: int = 0
-    energy: int = 100
-
-    # Inventory
-    carbon: int = 0
-    oxygen: int = 0
-    germanium: int = 0
-    silicon: int = 0
-    hearts: int = 0
-
-    # Discovered objects
-    extractors: dict[str, list] = field(
-        default_factory=lambda: {"carbon": [], "oxygen": [], "germanium": [], "silicon": []}
-    )
-    stations: dict[str, tuple[int, int] | None] = field(
-        default_factory=lambda: {"assembler": None, "chest": None, "charger": None}
-    )
-
-    # CRITICAL: Track ALL discovered chargers for intelligent energy management
-    discovered_chargers: list[tuple[int, int]] = field(default_factory=list)
-    found_initial_charger: bool = False
-
-    # Heart crafting recipe (discovered from assembler)
-    heart_recipe: Optional[dict[str, int]] = None
-
-    # Map state
-    map_height: int = 0
-    map_width: int = 0
-    occupancy: list[list[int]] = field(default_factory=list)
-    agent_occupancy: set[tuple[int, int]] = field(default_factory=set)
-
-    # Navigation
-    last_action: Action = field(default_factory=lambda: Action(name="noop"))
-    current_glyph: str = "default"
-    using_object_this_step: bool = False
-
-    # Path caching
-    cached_path: Optional[list[tuple[int, int]]] = None
-    cached_path_target: Optional[tuple[int, int]] = None
-    cached_path_reach_adjacent: bool = False
-
-    # Exploration state
-    exploration_direction: Optional[str] = None
-    exploration_step: int = 0
-    explored_cells: set[tuple[int, int]] = field(default_factory=set)
-    exploration_resume_position: Optional[tuple[int, int]] = None
-
-    # OSCILLATION PREVENTION: Track committed direction and target
-    committed_exploration_direction: Optional[str] = None
-    committed_direction_steps: int = 0
-    committed_frontier_target: Optional[tuple[int, int]] = None
-    frontier_target_commitment_steps: int = 0
-
-    # Current observation
-    current_obs: Optional[AgentObservation] = None
-
-    # Pathfinding cache (initialized after map_size is known)
-    path_cache: Optional[PathCache] = None
-
-    # Move verification - store multiple landmarks for robust verification
-    prev_landmarks: list[tuple[tuple[int, int], int]] = field(default_factory=list)
-    prev_energy: Optional[int] = None
-
-    # Drift detection - track consecutive failed moves
-    consecutive_failed_moves: int = 0
-    last_successful_move_step: int = 0
-
-    # Single-use tracking - remember which extractors we've exhausted
-    used_extractors: set[tuple[int, int]] = field(default_factory=set)
-
-    # Stuck recovery - cycle through directions when stuck
-    stuck_direction_idx: int = 0
-    stuck_recovery_active: bool = False
-    total_steps_without_motion: int = 0
-    last_motion_step: int = 0
-
-    # Observation-based stuck detection
-    prev_obs_hash: int = 0
-    same_observation_count: int = 0
-
-    # Exploration progress tracking
-    last_exploration_progress_step: int = 0
-    last_explored_count: int = 0
-
-    # Quadrant-based exploration - ensure we cover all areas
-    exploration_quadrant: int = 0  # 0=NE, 1=SE, 2=SW, 3=NW
-    quadrant_start_step: int = 0
-    steps_per_quadrant: int = 50
-    observed_map_extent: int = 0
-
-    # Track which resource types have been found
-    found_resource_types: set[str] = field(default_factory=set)
-
-    # MISSION-AWARE ARCHITECTURE: Adapt strategy based on mission characteristics
-    mission_profile: Optional[MissionProfile] = None
-
-    # CHARGER QUALITY TRACKING: Remember which chargers work
-    charger_info: dict[tuple[int, int], ChargerInfo] = field(default_factory=dict)
-    current_recharge_target: Optional[tuple[int, int]] = None
-
-    # DEAD-END AVOIDANCE: Remember empty positions
-    dead_end_positions: set[tuple[int, int]] = field(default_factory=set)
-
-    # POSITION-BASED STUCK DETECTION: Track recent positions
-    position_history: list[tuple[int, int]] = field(default_factory=list)
-    forced_exploration_direction: Optional[str] = None
-
-    # RECHARGE PHASE STUCK TRACKING
-    recharge_phase_start_step: int = 0
-    recharge_failed_attempts: int = 0
-
-    # TEAM COORDINATION: Multi-agent gameplay support
-    team_state: TeamState = TeamState.SOLO
-    teammates: dict[int, TeammateState] = field(default_factory=dict)
-    my_role: Optional[TeamRole] = None
-    resource_claims: dict[tuple[int, int], ResourceClaim] = field(default_factory=dict)
-    craft_queue: list[CraftQueueEntry] = field(default_factory=list)
-    last_broadcast_vibe: Optional[str] = None
 
 
 class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
@@ -311,7 +110,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._logger.info(f"=== HarvestPolicy Agent {agent_id} initialized ===")
 
         # Initialize managers (existing architecture)
-        self._tag_names = policy_env_info.tags
+        # Note: _tag_names will be properly initialized in initial_agent_state with tag_id_to_name
+        self._tag_names: dict[int, str] = {}
         self.exploration = ExplorationManager(self._obs_hr, self._obs_wr, self._tag_names)
         self.energy = EnergyManager()
         self.resources = ResourceManager(self._logger)
@@ -386,6 +186,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         map_size = 500
         center = map_size // 2
 
+        from .pathfinding_fast import PathCache
+
         return HarvestState(
             agent_id=self._agent_id,
             map_height=map_size,
@@ -436,6 +238,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             )
             self._logger.info(f"  MAP: Initialized {state.map_height}x{state.map_width} map")
 
+        # Ensure phase_executor is initialized
+        assert self.phase_executor is not None, "phase_executor not initialized"
+
         # Update inventory from observation
         read_inventory_from_obs(state, obs, obs_hr=self._obs_hr, obs_wr=self._obs_wr)
 
@@ -444,7 +249,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Detect mission profile early (step 3) for better initial thresholds
         if state.mission_profile is None and state.step_count >= 3:
-            state.mission_profile = self.phase_manager.create_mission_profile(state)
+            state.mission_profile = self.phase_manager.create_mission_profile(state, self.map_manager)
             if state.mission_profile:
                 self._logger.info(f"  ★ DETECTED MISSION: map_size={state.mission_profile.map_size}, "
                                 f"extent={state.observed_map_extent}, "
@@ -458,7 +263,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                               f"G:{state.germanium} Si:{state.silicon} H:{state.hearts})")
 
         # Update position from observation using position tracker
-        self.position_tracker.update_position_from_observation(state, obs)
+        self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
 
         # Track position history for stuck detection
         current_pos = (state.row, state.col)
@@ -505,14 +310,13 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             state.cached_path = None
             state.cached_path_target = None
 
-        # Parse observation and discover objects using object discovery manager
-        parsed = self._parse_observation(state, obs)
-        self.object_discovery.discover_objects(state, parsed)
+        # Discover objects using object discovery manager
+        self.object_discovery.discover_objects_from_observation(state, obs, self._tag_names)
 
         # Note: Station position verification is handled by object_discovery
 
         # Update phase using phase manager
-        new_phase = self.phase_manager.determine_next_phase(state)
+        new_phase = self.phase_manager.determine_next_phase(state, state.mission_profile)
         if new_phase != state.phase:
             self._logger.info(f"  PHASE CHANGE: {state.phase.value} → {new_phase.value}")
             self.phase_manager.transition_phase(state, new_phase)
@@ -564,7 +368,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         return f"{resource}_a"
             return "default"
         elif state.phase == HarvestPhase.ASSEMBLE:
-            return "heart"
+            return "heart_a"  # Fix: use heart_a instead of heart
         elif state.phase == HarvestPhase.DELIVER:
             return "chest"
         elif state.phase == HarvestPhase.RECHARGE:
@@ -597,4 +401,5 @@ class HarvestPolicy(MultiAgentPolicy):
 
     def agent_policy(self, agent_id: int) -> StatefulAgentPolicy[HarvestState]:
         """Create a stateful policy for a single agent."""
-        return HarvestAgentPolicy(self._policy_env_info, agent_id)
+        base_policy = HarvestAgentPolicy(self._policy_env_info, agent_id)
+        return StatefulAgentPolicy(base_policy, self._policy_env_info, agent_id)

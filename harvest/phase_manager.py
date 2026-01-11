@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .harvest_policy import HarvestState, HarvestPhase, MissionProfile
+    from .state import HarvestState, HarvestPhase, MissionProfile
 
 
 class PhaseManager:
@@ -51,7 +51,7 @@ class PhaseManager:
         Returns:
             Mission profile with adaptive thresholds
         """
-        from .harvest_policy import MissionProfile
+        from .state import MissionProfile
 
         # Estimate map size from exploration
         if state.mission_profile is not None:
@@ -82,17 +82,22 @@ class PhaseManager:
     def should_enter_recharge(
         self,
         state: HarvestState,
-        mission_profile: MissionProfile
+        mission_profile: MissionProfile | None
     ) -> bool:
         """Check if agent should enter RECHARGE phase.
 
         Args:
             state: Agent state
-            mission_profile: Mission profile with thresholds
+            mission_profile: Mission profile with thresholds (or None for defaults)
 
         Returns:
             True if should enter recharge
         """
+        # Use defaults if no profile yet
+        if mission_profile is None:
+            from .state import MissionProfile
+            mission_profile = MissionProfile(map_size="medium")
+
         # Critical energy - MUST recharge immediately
         if state.energy <= mission_profile.recharge_critical:
             self._logger.info(
@@ -115,17 +120,22 @@ class PhaseManager:
     def should_exit_recharge(
         self,
         state: HarvestState,
-        mission_profile: MissionProfile
+        mission_profile: MissionProfile | None
     ) -> bool:
         """Check if agent should exit RECHARGE phase.
 
         Args:
             state: Agent state
-            mission_profile: Mission profile with thresholds
+            mission_profile: Mission profile with thresholds (or None for defaults)
 
         Returns:
             True if should exit recharge
         """
+        # Use defaults if no profile yet
+        if mission_profile is None:
+            from .state import MissionProfile
+            mission_profile = MissionProfile(map_size="medium")
+
         # Stay in recharge until sufficiently charged
         if state.energy >= mission_profile.recharge_high:
             self._logger.info(
@@ -138,18 +148,18 @@ class PhaseManager:
     def determine_next_phase(
         self,
         state: HarvestState,
-        mission_profile: MissionProfile
+        mission_profile: MissionProfile | None
     ) -> HarvestPhase:
         """Determine what phase to enter next.
 
         Args:
             state: Agent state
-            mission_profile: Mission profile
+            mission_profile: Mission profile (or None for defaults)
 
         Returns:
             Next phase to enter
         """
-        from .harvest_policy import HarvestPhase
+        from .state import HarvestPhase
 
         # Check recharge needs first (highest priority)
         if self.should_enter_recharge(state, mission_profile):
@@ -211,7 +221,7 @@ class PhaseManager:
             new_phase: Phase to transition to
             reason: Reason for transition (for logging)
         """
-        from .harvest_policy import HarvestPhase
+        from .state import HarvestPhase
 
         if state.phase == new_phase:
             return  # Already in this phase
@@ -247,7 +257,7 @@ class PhaseManager:
         Returns:
             True if stuck in recharge
         """
-        from .harvest_policy import HarvestPhase
+        from .state import HarvestPhase
 
         if state.phase != HarvestPhase.RECHARGE:
             return False

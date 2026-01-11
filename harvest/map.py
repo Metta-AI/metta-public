@@ -9,7 +9,7 @@ from enum import Enum
 from typing import Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .harvest_policy import HarvestState
+    from .state import HarvestState
     from .types import CellType
 
 

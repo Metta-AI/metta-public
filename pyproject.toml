@@ -111,7 +111,12 @@ interactive = [
   "widgetsnbextension>=4.0.14",
 ]
 mcp-servers = ["metta-pr-similarity-mcp"]
-dev = [{ include-group = "testing" }, { include-group = "lint" }, { include-group = "mcp-servers" }]
+dev = [
+    { include-group = "testing" },
+    { include-group = "lint" },
+    { include-group = "mcp-servers" },
+    "basedpyright>=1.37.1",
+]
 
 [project.scripts]
 metta = "metta.setup.metta_cli:cli_entry"

@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .harvest_policy import HarvestState, ChargerInfo
+    from .state import HarvestState, ChargerInfo
 
 
 class StateTracker:

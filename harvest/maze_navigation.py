@@ -12,7 +12,7 @@ from typing import Optional, TYPE_CHECKING
 from enum import Enum
 
 if TYPE_CHECKING:
-    from .harvest_policy import HarvestState
+    from .state import HarvestState
     from .map import MapManager, MapCellType
 
 

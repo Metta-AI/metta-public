@@ -171,8 +171,13 @@ def create_object_state(
     )
 
 
+from typing import Union, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .state import HarvestState
+
 def read_inventory_from_obs(
-    state: SimpleAgentState,
+    state: Union[SimpleAgentState, "HarvestState"],
     obs: AgentObservation,
     *,
     obs_hr: int,
@@ -201,7 +206,7 @@ def read_inventory_from_obs(
 
 
 def parse_observation(
-    state: SimpleAgentState,
+    state: Union[SimpleAgentState, "HarvestState"],
     obs: AgentObservation,
     *,
     obs_hr: int,
