@@ -1,4 +1,8 @@
-"""CI/stable job registrations for arena_basic_easy_shaped."""
+"""CI/stable job registrations for arena_basic_easy_shaped.
+
+Keep registrations here so training entrypoints can import the recipe without
+pulling in stable/CI tooling.
+"""
 
 from devops.stable.registry import ci_job, stable_job
 from devops.stable.runner import AcceptanceCriterion

@@ -9,8 +9,6 @@ from typing import Optional
 import metta.cogworks.curriculum as cc
 import metta.tools as tools
 import mettagrid.builder.envs as eb
-from devops.stable.registry import ci_job, stable_job
-from devops.stable.runner import AcceptanceCriterion
 from metta.agent.policies.vit import ViTDefaultConfig
 from metta.agent.policy import PolicyArchitecture
 from metta.cogworks.curriculum.curriculum import (
@@ -280,7 +278,6 @@ def train_ci() -> tools.TrainTool:
     )
 
 
-@ci_job(timeout_s=120)
 def play_ci() -> tools.PlayTool:
     """Play test with random policy."""
     return tools.PlayTool(
@@ -301,15 +298,6 @@ def evaluate_ci(policy_uri: str) -> tools.EvaluateTool:
     )
 
 
-@stable_job(
-    remote_gpus=1,
-    remote_nodes=1,
-    timeout_s=7200,
-    acceptance=[
-        AcceptanceCriterion(metric="overview/sps", threshold=23000),
-        AcceptanceCriterion(metric="env_agent/heart.gained", operator=">", threshold=0.1),
-    ],
-)
 def train_100m() -> tools.TrainTool:
     """Arena single GPU - 100M timesteps."""
     return tools.TrainTool(
@@ -319,15 +307,6 @@ def train_100m() -> tools.TrainTool:
     )
 
 
-@stable_job(
-    remote_gpus=4,
-    remote_nodes=4,
-    timeout_s=172800,
-    acceptance=[
-        AcceptanceCriterion(metric="overview/sps", threshold=80000),
-        AcceptanceCriterion(metric="env_agent/heart.gained", operator=">", threshold=1.0),
-    ],
-)
 def train_2b() -> tools.TrainTool:
     """Arena multi GPU - 2B timesteps."""
     return tools.TrainTool(
