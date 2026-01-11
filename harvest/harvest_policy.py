@@ -580,6 +580,13 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # The move command is processed as "use station", character stays in place, interaction happens
         if state.using_object_this_step:
             self._logger.error(f"  🏭 USING STATION: Position stays at ({state.row},{state.col}) - this is EXPECTED")
+
+            # Check if assembler interaction created hearts
+            if state.phase == "assemble" and state.hearts > 0:
+                self._logger.error(f"  ⭐⭐⭐ HEARTS CREATED! Count: {state.hearts} ⭐⭐⭐")
+            elif state.phase == "assemble":
+                self._logger.error(f"  ⚠️ NO HEARTS CREATED - Energy: {state.prev_energy}→{state.energy}, Vibe: {state.current_glyph}")
+
             state.using_object_this_step = False
             # Reset consecutive fails since this is NOT a failed move
             state.consecutive_failed_moves = 0
@@ -2253,15 +2260,51 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     self._logger.error(f"  ⚠️   All adjacent cells have stations, moving north anyway")
                     return self._actions.move.Move("north")
 
-        # Priority 1: Check if station is adjacent in observation - USE IT with NOOP!
-        # EVIDENCE: Agent charges while adjacent (energy increases) without moving onto charger
-        # 4,000 move failures are from trying to move onto stations unnecessarily
-        # (Always check this, even when stuck - we might have found it!)
+        # Priority 1: Check if station is adjacent in observation
         adj_dir = self._find_station_adjacent_in_obs(state, station_type)
         if adj_dir is not None:
             dir_offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
             dr, dc = dir_offsets[adj_dir]
             target_world_pos = (state.row + dr, state.col + dc)
+
+            # CRITICAL: Check if we're also adjacent to OTHER stations that might interfere
+            # E.g., if assembler is west but charger is east, charger will activate instead!
+            other_adjacent_stations = []
+            for direction in ["north", "south", "east", "west"]:
+                if direction == adj_dir:
+                    continue  # Skip the target station
+                dr2, dc2 = dir_offsets[direction]
+                check_pos = (state.row + dr2, state.col + dc2)
+
+                # Check if there's a different station in this direction
+                for other_type in ["charger", "assembler", "chest"]:
+                    if other_type == station_type:
+                        continue  # We want the target station type
+                    other_adj_dir = self._find_station_adjacent_in_obs(state, other_type)
+                    if other_adj_dir == direction:
+                        other_adjacent_stations.append((other_type, direction))
+                        self._logger.error(f"  ⚠️  CONFLICT: {other_type} is also adjacent {direction}!")
+
+            # If we're adjacent to multiple stations, need to reposition to isolate the target
+            if other_adjacent_stations and station_type in ["assembler", "chest"]:
+                # Move to a position adjacent to target but NOT adjacent to other stations
+                # Try moving perpendicular to the target direction
+                perpendicular_dirs = {
+                    "north": ["east", "west"],
+                    "south": ["east", "west"],
+                    "east": ["north", "south"],
+                    "west": ["north", "south"]
+                }
+
+                for perp_dir in perpendicular_dirs.get(adj_dir, []):
+                    if self._is_direction_clear(state, perp_dir):
+                        self._logger.error(f"  🔄 REPOSITIONING: Moving {perp_dir} to avoid {other_adjacent_stations[0][0]} interference")
+                        return self._actions.move.Move(perp_dir)
+
+                # If can't move perpendicular, try moving toward the target (should get us adjacent but isolated)
+                if self._is_direction_clear(state, adj_dir):
+                    self._logger.error(f"  🔄 REPOSITIONING: Moving {adj_dir} closer to {station_type}")
+                    return self._actions.move.Move(adj_dir)
 
             # Add detailed logging for assembler interactions
             if station_type == "assembler":
@@ -2272,6 +2315,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 self._logger.error(f"  ║ Energy: {state.energy} (need: ≥1)")
                 self._logger.error(f"  ║ C:{state.carbon}≥1? O:{state.oxygen}≥1? Ge:{state.germanium}≥1? Si:{state.silicon}≥1?")
                 self._logger.error(f"  ║ Hearts BEFORE: {state.hearts}")
+                self._logger.error(f"  ║ Other adjacent: {other_adjacent_stations}")
                 self._logger.error(f"  ╚════════════════════════════")
 
             self._logger.info(f"  ✓✓✓ {station_type.upper()}: ADJACENT at {target_world_pos}, using NOOP to interact")
@@ -2414,18 +2458,15 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             self._logger.info(f"  RECHARGE: ON CHARGER but fully charged (energy={state.energy} >= {recharge_high})")
 
         # Not on charger or fully charged - find one
-        # Check if charger adjacent - move onto it
-        # CRITICAL FIX: SET using_object_this_step when moving onto charger!
-        # Charger mechanics: move succeeds and charges, but position stays same
-        # Without this flag, move verification marks it as failed and learns wall at charger
-        if state.consecutive_failed_moves < 5:  # Only try adjacent charger if not stuck
-            adj_charger = self._find_station_adjacent_in_obs(state, "charger")
-            if adj_charger is not None:
-                self._logger.info(f"  RECHARGE: Charger adjacent in direction {adj_charger}, moving onto it")
-                state.using_object_this_step = True
-                return self._actions.move.Move(adj_charger)
-        else:
-            self._logger.debug(f"  RECHARGE: Skipping adjacent charger check (stuck: {state.consecutive_failed_moves} failed moves)")
+        # Check if charger adjacent - USE IT with NOOP (don't move onto it!)
+        # CRITICAL FIX: Chargers work when ADJACENT (proven by "Energy increased without charger")
+        # Don't skip this check when stuck - if we're adjacent to charger, we should use it!
+        adj_charger = self._find_station_adjacent_in_obs(state, "charger")
+        if adj_charger is not None:
+            self._logger.info(f"  ✓✓✓ RECHARGE: Charger ADJACENT, using NOOP to charge!")
+            state.using_object_this_step = True
+            state.stuck_recovery_active = False
+            return self._actions.noop.Noop()
 
         # Check if charger visible but not adjacent - navigate to it
         # BUT: Skip if we're stuck (same issue as adjacent charger - might be inaccessible)
@@ -3587,12 +3628,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             if not self.map_manager.is_traversable(target_r, target_c):
                 from .map import MapCellType
                 cell_type = self.map_manager.grid[target_r][target_c]
-                # If it's a learned WALL or DEAD_END, don't go there
+                # Block WALL and DEAD_END, but allow stations (valid navigation targets)
                 if cell_type in (MapCellType.WALL, MapCellType.DEAD_END):
-                    self._logger.debug(f"  WALL CHECK: Blocking {direction} - learned {cell_type.name} at ({target_r},{target_c})")
+                    self._logger.debug(f"  WALL CHECK: Blocking {direction} - {cell_type.name} at ({target_r},{target_c})")
                     return False
-                # If it's a charger/assembler/chest, allow it (they're valid destinations)
-                # The pathfinding will handle routing to them properly
+                # Stations/extractors: allow as navigation targets (will be handled by NOOP when adjacent)
 
         return True
 
