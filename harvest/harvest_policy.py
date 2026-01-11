@@ -521,6 +521,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         parsed = self._parse_observation(state, obs)
         self._discover_objects(state, parsed)
 
+        # CRITICAL FIX: Proactively verify and correct all station positions every step
+        # This prevents position drift from corrupting the map
+        self._verify_and_correct_station_positions(state, obs)
+
         # Determine phase
         self._update_phase(state)
 
@@ -937,18 +941,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Method 2: Landmark-based verification
         if not state.prev_landmarks:
             # No previous landmarks - can't verify with this method
-            # CRITICAL FIX: Don't assume success when energy increased unexpectedly!
-            # If energy verification already confirmed move (returned True at line 910), we wouldn't be here
-            # Being here means energy verification was inconclusive (energy increased)
-            # Without landmarks, we MUST be conservative to prevent position drift
-            if state.prev_energy is not None and state.energy > state.prev_energy:
-                # Energy increased but no landmarks to verify - this is suspicious
-                # Likely adjacent to charger, move probably FAILED
-                self._logger.debug(f"  VERIFY: No landmarks, energy increased ({state.prev_energy}→{state.energy}) - assuming FAILED to prevent drift")
-                return False
-            # Energy verification was conclusive (energy decreased or stayed same)
-            # If we're here, that should have been caught above
-            # Fall through to object count check for safety
+            # If we had energy verification above, we already handled it
+            # Otherwise, fall through to object count check
             pass
 
         verified_count = 0
@@ -1007,6 +1001,50 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Sparse environment - can't verify, assume FAILURE to prevent position drift
         # Better to incorrectly reject a valid move than corrupt position tracking
         return False
+
+    def _verify_and_correct_station_positions(self, state: HarvestState, obs: AgentObservation) -> None:
+        """Proactively verify all station positions match observation and correct any drift.
+
+        This prevents position drift from corrupting the map by checking ALL visible stations
+        every step and updating state.stations if they don't match reality.
+        """
+        if not obs or not obs.tokens:
+            return
+
+        # Check each known station type
+        for station_type in ["assembler", "chest", "charger"]:
+            known_pos = state.stations.get(station_type)
+            if not known_pos:
+                continue
+
+            # Find this station in observation
+            for tok in obs.tokens:
+                if tok.feature.name == "tag":
+                    tag_name = self._tag_names.get(tok.value, "").lower()
+                    if station_type in tag_name:
+                        # Calculate world position from observation
+                        obs_r, obs_c = tok.location
+                        observed_world_r = obs_r - self._obs_hr + state.row
+                        observed_world_c = obs_c - self._obs_wr + state.col
+                        observed_pos = (observed_world_r, observed_world_c)
+
+                        # If map position doesn't match observation, FIX IT
+                        if known_pos != observed_pos:
+                            self._logger.error(f"  🔧 PROACTIVE FIX: {station_type} map says {known_pos} but obs shows {observed_pos}")
+                            state.stations[station_type] = observed_pos
+                            # Also update map_manager
+                            if hasattr(self, 'map_manager') and self.map_manager:
+                                if station_type == "assembler" and known_pos in self.map_manager.assemblers:
+                                    self.map_manager.assemblers.remove(known_pos)
+                                    self.map_manager.assemblers.add(observed_pos)
+                                elif station_type == "chest" and known_pos in self.map_manager.chests:
+                                    self.map_manager.chests.remove(known_pos)
+                                    self.map_manager.chests.add(observed_pos)
+                                elif station_type == "charger" and known_pos in self.map_manager.chargers:
+                                    self.map_manager.chargers.remove(known_pos)
+                                    self.map_manager.chargers.add(observed_pos)
+                            self._logger.error(f"  ✅ FIXED: {station_type} now at {observed_pos}")
+                        break
 
     def _store_landmarks(self, state: HarvestState, obs: AgentObservation) -> None:
         """Store multiple stable landmarks from current observation for move verification.
@@ -2158,6 +2196,39 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             self._logger.error(f"  OBS_SCAN: Agent at ({state.row},{state.col}), known {station_type}: {known_station}")
             self._logger.error(f"  OBS_SCAN: All '{station_type}' tags in observation: {all_station_tags}")
 
+            # CRITICAL FIX: If observation shows station at DIFFERENT position than map, CORRECT the map!
+            # Observation is ground truth - if positions don't match, our internal map drifted
+            if known_station and all_station_tags:
+                # Get observed station position from first tag
+                for tok in state.current_obs.tokens:
+                    if tok.feature.name == "tag":
+                        tag_name = self._tag_names.get(tok.value, "").lower()
+                        if station_type in tag_name:
+                            observed_world_r = tok.location[0] - self._obs_hr + state.row
+                            observed_world_c = tok.location[1] - self._obs_wr + state.col
+                            observed_pos = (observed_world_r, observed_world_c)
+
+                            # If map position doesn't match observation, FIX IT
+                            if known_station != observed_pos:
+                                self._logger.error(f"  🔧 MAP CORRECTION: {station_type} map says {known_station} but obs shows {observed_pos} - FIXING!")
+                                # Update state.stations to correct position
+                                state.stations[station_type] = observed_pos
+                                # Also update map_manager if we have it
+                                if hasattr(self, 'map_manager') and self.map_manager:
+                                    # Remove old position from map tracking
+                                    old_r, old_c = known_station
+                                    if station_type == "assembler" and known_station in self.map_manager.assemblers:
+                                        self.map_manager.assemblers.remove(known_station)
+                                        self.map_manager.assemblers.add(observed_pos)
+                                    elif station_type == "chest" and known_station in self.map_manager.chests:
+                                        self.map_manager.chests.remove(known_station)
+                                        self.map_manager.chests.add(observed_pos)
+                                    elif station_type == "charger" and known_station in self.map_manager.chargers:
+                                        self.map_manager.chargers.remove(known_station)
+                                        self.map_manager.chargers.add(observed_pos)
+                                self._logger.error(f"  ✅ MAP CORRECTED: {station_type} now at {observed_pos}")
+                            break
+
         dir_offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
 
         for direction, (dr, dc) in dir_offsets.items():
@@ -2333,14 +2404,18 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 self._logger.error(f"  ║ Other adjacent: {other_adjacent_stations}")
                 self._logger.error(f"  ╚════════════════════════════")
 
-            # CRITICAL: For single agent, stay ADJACENT and use NOOP!
-            # Assembler checks surrounding positions for agents - if agent moves ONTO assembler,
-            # there are no surrounding agents left, and get_local_vibe() returns 0.
-            # The test works because it has 4 agents - one moves onto assembler, 3 stay surrounding.
-            self._logger.info(f"  ✓✓✓ {station_type.upper()}: ADJACENT at {target_world_pos}, using NOOP while adjacent")
+            # CRITICAL: MOVE onto station to trigger onUse()!
+            # When agent MOVEs onto a Usable object (assembler/charger/chest):
+            # 1. move.hpp calls usable_object->onUse(actor, arg) at line 136
+            # 2. During onUse(), agent is STILL at original position (hasn't moved yet)
+            # 3. For assembler: get_local_vibe() checks surrounding positions, finds agent with vibe
+            # 4. Protocol matches, resources consumed, item crafted
+            # 5. onUse() returns true, agent does NOT physically move
+            # NOOP never triggers onUse() - must use MOVE!
+            self._logger.info(f"  ✓✓✓ {station_type.upper()}: ADJACENT at {target_world_pos}, moving onto it to trigger onUse()")
             state.using_object_this_step = True
             state.stuck_recovery_active = False
-            return self._actions.noop.Noop()
+            return self._actions.move.Move(adj_dir)
 
         # Priority 2: Check if station is visible (but not adjacent)
         nav_result = self._find_station_direction_in_obs(state, station_type)
