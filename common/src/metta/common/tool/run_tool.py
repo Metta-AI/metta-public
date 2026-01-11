@@ -8,7 +8,16 @@ from metta.common.util.log_config import suppress_noisy_logs
 
 suppress_noisy_logs()
 
-# Configure PyTorch globally before any other imports
+# Configure PyTorch globally before any tool configs can import torch.compile.
+from metta.rl.torch_init import (
+    configure_torch_for_determinism,
+    configure_torch_globally_for_performance,
+    seed_everything_distributed_aware,
+)
+
+configure_torch_globally_for_performance()
+
+# Standard library + non-tool imports
 import argparse
 import copy
 import functools
@@ -31,11 +40,6 @@ from metta.common.tool.schema import get_pydantic_field_info
 from metta.common.tool.tool_path import parse_two_token_syntax, resolve_and_load_tool_maker
 from metta.common.util.log_config import init_logging, init_mettagrid_system_environment
 from metta.common.util.text_styles import bold, cyan, green, red, yellow
-from metta.rl.torch_init import (
-    configure_torch_for_determinism,
-    configure_torch_globally_for_performance,
-    seed_everything_distributed_aware,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -44,9 +48,6 @@ _KNOWN_TOOLS = {"train", "evaluate", "evaluate_remote", "play", "replay", "sweep
 # --------------------------------------------------------------------------------------
 # Environment setup
 # --------------------------------------------------------------------------------------
-
-# This should be called early.
-configure_torch_globally_for_performance()
 
 # --------------------------------------------------------------------------------------
 # Output handling
