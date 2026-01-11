@@ -162,6 +162,12 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             self._logger, action_dict, self._move_deltas
         )
 
+        # Initialize comprehensive dead-end escape manager
+        from .deadend_escape import DeadEndEscapeManager
+        self.deadend_manager = DeadEndEscapeManager(
+            self._logger, action_dict, self._move_deltas
+        )
+
         # Initialize heart recipe from assembler protocols
         heart_recipe = None
         if self._verbose:
@@ -210,42 +216,54 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         state.current_obs = obs
         state.agent_occupancy.clear()
 
-        # Update agent position based on last action before any other logic
+        # Update agent position based on last action AFTER verification
         move_deltas = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
 
-        # DEBUG: Log position BEFORE update
-        pos_before_update = (state.row, state.col)
-        last_action_name = state.last_action.name if state.last_action else "none"
-
-        update_agent_position(state, move_deltas=move_deltas)
-
-        # DEBUG: Log position AFTER update
-        pos_after_update = (state.row, state.col)
-        if self._should_log_this_step(state) and pos_before_update != pos_after_update:
-            self._logger.debug(f"  POSITION UPDATE: {pos_before_update} → {pos_after_update} (action: {last_action_name})")
-
-        # Ensure managers are initialized (should be done in initial_agent_state)
+        # Ensure managers are initialized
         assert self.position_tracker is not None, "position_tracker not initialized"
 
-        # Verify the move actually succeeded and correct position if it failed
-        if state.last_action and state.last_action.name.startswith("move_"):
+        # DISABLED: Triangulation causes catastrophic drift (~1800 cells over 600 steps)
+        # self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
+
+        # Store landmarks for verification (without triangulation)
+        self.position_tracker._store_landmarks(state, obs, self._tag_names)
+        state.prev_energy = state.energy
+
+        # CRITICAL FIX: Update position AFTER verification (not before)
+        # This prevents accumulating drift from update-then-revert cycles
+        pos_before = (state.row, state.col)
+
+        # STEP 1: Verify if last move actually succeeded
+        # STEP 2: Update position ONLY if verified (reference implementation pattern)
+        if state.last_action and state.last_action.name.startswith("move_") and not state.using_object_this_step:
             direction = state.last_action.name[5:]  # Remove "move_" prefix
+            dr, dc = move_deltas.get(direction, (0, 0))
+
+            # Verify move before updating position
             move_succeeded = self.position_tracker.verify_move(state, direction, move_deltas)
-            if not move_succeeded:
-                # Move failed - revert the position update
-                dr, dc = move_deltas.get(direction, (0, 0))
-                self._logger.debug(f"  POSITION REVERT: ({state.row},{state.col}) - ({dr},{dc}) for failed {direction}")
-                state.row -= dr
-                state.col -= dc
-                self._logger.debug(f"  POSITION AFTER REVERT: ({state.row},{state.col})")
-                # Clear cached path after 3 consecutive failures - it's likely blocked
-                if state.consecutive_failed_moves >= 3:
-                    state.cached_path = None
-                    state.cached_path_target = None
-                    if self._should_log_this_step(state):
-                        self._logger.debug(f"  POSITION: Cleared cached path after {state.consecutive_failed_moves} failures")
+
+            if move_succeeded:
+                # Move verified - update position
+                state.row += dr
+                state.col += dc
                 if self._should_log_this_step(state):
-                    self._logger.debug(f"  POSITION CORRECTED: Move {direction} failed, reverted to ({state.row},{state.col})")
+                    self._logger.debug(
+                        f"  POSITION: Move {direction} succeeded, {pos_before} → ({state.row},{state.col})"
+                    )
+            else:
+                # Move failed - don't update position at all (no revert needed)
+                if self._should_log_this_step(state):
+                    self._logger.debug(
+                        f"  POSITION: Move {direction} FAILED, staying at {pos_before}"
+                    )
+
+            # Clear cached path after 3 consecutive failures
+            if not move_succeeded and state.consecutive_failed_moves >= 3:
+                state.cached_path = None
+                state.cached_path_target = None
+
+        # Clear using_object_this_step flag for next step
+        state.using_object_this_step = False
         assert self.oscillation_detector is not None, "oscillation_detector not initialized"
         assert self.object_discovery is not None, "object_discovery not initialized"
         assert self.phase_manager is not None, "phase_manager not initialized"
@@ -270,6 +288,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 self._tag_names,
                 self.map_manager,
                 self.exploration,
+                self.deadend_manager,
                 self._actions,
                 self._move_deltas,
             )
@@ -318,8 +337,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                               f"phase={state.phase.value} inv=(C:{state.carbon} O:{state.oxygen} "
                               f"G:{state.germanium} Si:{state.silicon} H:{state.hearts})")
 
-        # Update position from observation using position tracker
-        self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
+        # DISABLED: Triangulation causes catastrophic drift
+        # self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
 
         # Track position history for stuck detection
         current_pos = (state.row, state.col)
@@ -349,16 +368,24 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         state.failed_move_attempts[(tr, tc)] = 0
                     state.failed_move_attempts[(tr, tc)] += 1
 
-                    if state.failed_move_attempts[(tr, tc)] >= 3:
-                        # After 3 failures, this is likely a permanent wall
-                        self.map_manager.mark_wall(tr, tc)
-                        self._logger.warning(f"  🚧 PERMANENT WALL: Tried {state.intended_target} {state.failed_move_attempts[(tr, tc)]} times, marking as obstacle")
-                        from .types import CellType
-                        state.occupancy[tr][tc] = CellType.OBSTACLE.value
-                    else:
-                        # Temporarily blocked - might be another agent or lag
-                        state.temporarily_blocked_cells[(tr, tc)] = state.step_count
-                        self._logger.debug(f"  ⏸️  Temporarily blocked at {state.intended_target} (attempt {state.failed_move_attempts[(tr, tc)]}/3)")
+                    # DISABLED: This faulty logic marks cells as walls after failed moves,
+                    # even when failures are due to position tracking contradictions.
+                    # This creates false walls that gradually box in the agent.
+                    # The agent should trust observations, not failed move attempts.
+                    #
+                    # if state.failed_move_attempts[(tr, tc)] >= 3:
+                    #     # After 3 failures, this is likely a permanent wall
+                    #     self.map_manager.mark_wall(tr, tc)
+                    #     self._logger.warning(f"  🚧 PERMANENT WALL: Tried {state.intended_target} {state.failed_move_attempts[(tr, tc)]} times, marking as obstacle")
+                    #     from .types import CellType
+                    #     state.occupancy[tr][tc] = CellType.OBSTACLE.value
+                    # else:
+                    #     # Temporarily blocked - might be another agent or lag
+                    #     state.temporarily_blocked_cells[(tr, tc)] = state.step_count
+                    #     self._logger.debug(f"  ⏸️  Temporarily blocked at {state.intended_target} (attempt {state.failed_move_attempts[(tr, tc)]}/3}")
+
+                    # Just log the failure, don't mark as wall
+                    self._logger.debug(f"  ⏸️  Failed to reach {state.intended_target} (attempt {state.failed_move_attempts[(tr, tc)]})")
 
                 # Clear cached path since we hit an obstacle (even if temporary)
                 state.cached_path = None

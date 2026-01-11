@@ -234,7 +234,7 @@ class MapManager:
 
         Args:
             row: Cell row
-            col: Cell column
+            col: Column column
 
         Returns:
             True if traversable, False otherwise
@@ -260,6 +260,40 @@ class MapManager:
             MapCellType.OXYGEN_EXTRACTOR,
             MapCellType.GERMANIUM_EXTRACTOR,
             MapCellType.SILICON_EXTRACTOR
+        )
+
+    def is_reachable_adjacent(self, row: int, col: int) -> bool:
+        """Check if a cell is reachable as an adjacent cell (for dead-end detection).
+
+        This is MORE PERMISSIVE than is_traversable() because it includes stations/extractors
+        AND unknown cells (we can try to move into unexplored areas).
+
+        Use this for:
+        - Dead-end detection (checking if agent has ANY valid adjacent moves)
+        - Move validation (checking if a move is possible)
+
+        Use is_traversable() for:
+        - Pathfinding (routing paths through the map)
+
+        Args:
+            row: Cell row
+            col: Cell column
+
+        Returns:
+            True if agent can move to this cell, False otherwise
+        """
+        if not self._is_valid_position(row, col):
+            return False
+
+        cell_type = self.grid[row][col]
+
+        # Only WALL and DEAD_END are truly unreachable
+        # UNKNOWN cells ARE reachable (we can explore them)
+        # Stations/extractors ARE reachable (you move TO them to use them)
+        # FREE cells are obviously reachable
+        return cell_type not in (
+            MapCellType.WALL,
+            MapCellType.DEAD_END
         )
 
     def get_nearest_object(

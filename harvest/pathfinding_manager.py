@@ -399,18 +399,63 @@ class PathfindingManager:
     def choose_exploration_direction(
         self,
         state: HarvestState,
-        map_manager
+        map_manager,
+        deadend_manager=None
     ) -> Optional[str]:
-        """Choose a direction for exploration.
+        """Choose a direction for exploration with comprehensive dead-end escape.
 
         Args:
             state: Agent state
             map_manager: Map manager
+            deadend_manager: Optional dead-end escape manager
 
         Returns:
             Direction to explore, or None
         """
         current_pos = (state.row, state.col)
+
+        # PHASE 1: Update junction map (if manager provided)
+        if deadend_manager:
+            deadend_manager.update_junction_map(state, map_manager)
+
+        # PHASE 2: Check if we need to backtrack to a junction
+        if state.backtrack_target_junction and state.backtrack_path:
+            self._logger.debug(f"  🔙 BACKTRACK MODE: Navigating to junction {state.backtrack_target_junction}")
+            action = deadend_manager.execute_backtrack(state, state.backtrack_target_junction, state.backtrack_path) if deadend_manager else None
+            if action:
+                return action.name.replace("move_", "")
+            # Arrived at junction or backtrack failed - continue to normal exploration
+
+        # PHASE 3: Check if we're at a junction with untried directions
+        if deadend_manager:
+            exits = deadend_manager._count_exits(current_pos, map_manager)
+            if exits >= 3:
+                untried_dir = deadend_manager.choose_untried_direction_from_junction(state, map_manager)
+                if untried_dir:
+                    return untried_dir
+
+        # PHASE 4: Detect if we're in a dead-end corridor
+        if deadend_manager and deadend_manager.is_in_dead_end_corridor(state, map_manager):
+            self._logger.info(f"  🚨 DEAD-END CORRIDOR: Detected at {current_pos}")
+            state.in_dead_end_corridor = True
+
+            # Find escape route to nearest junction
+            escape_result = deadend_manager.find_escape_route(state, map_manager)
+            if escape_result:
+                junction, path = escape_result
+                state.backtrack_target_junction = junction
+                state.backtrack_path = path if path else None
+                self._logger.info(f"  🔙 INITIATING BACKTRACK: To junction {junction}")
+
+                # If we have a path, start backtracking
+                if path:
+                    action = deadend_manager.execute_backtrack(state, junction, path)
+                    if action:
+                        return action.name.replace("move_", "")
+                # If no path (junction not in history), return None to trigger normal pathfinding
+                return None
+
+        # PHASE 5: Normal exploration (existing logic)
 
         # Check committed direction first
         if state.committed_exploration_direction is not None:
@@ -535,19 +580,20 @@ class PathfindingManager:
                         self._logger.info(f"  ↩️  BACKTRACK: Moving {best_direction} to ({backtrack_r},{backtrack_c}), toward {prev_pos}")
                         break
 
-        # LAST RESORT: If even backtracking failed, try ANY traversable direction (ignore dead-ends)
-        # This is critical to avoid permanent stuck states
+        # LAST RESORT: If even backtracking failed, try ANY reachable direction
+        # Use is_reachable_adjacent() instead of is_traversable() because stations ARE reachable
         if not best_direction:
-            self._logger.info(f"  🚨 DESPERATE: Backtracking failed at {current_pos}, trying any traversable direction...")
+            self._logger.info(f"  🚨 DESPERATE: Backtracking failed at {current_pos}, trying any reachable direction...")
 
             # Debug: check what's blocking us
             for direction, (dr, dc) in self._move_deltas.items():
                 test_r = current_pos[0] + dr
                 test_c = current_pos[1] + dc
-                is_trav = map_manager.is_traversable(test_r, test_c)
-                self._logger.info(f"    {direction} -> ({test_r},{test_c}): traversable={is_trav}")
+                # CRITICAL FIX: Use is_reachable_adjacent() which includes stations
+                is_reach = map_manager.is_reachable_adjacent(test_r, test_c)
+                self._logger.info(f"    {direction} -> ({test_r},{test_c}): reachable={is_reach}")
 
-                if is_trav:
+                if is_reach:
                     best_direction = direction
                     self._logger.info(f"  🎲 RANDOM MOVE: Going {best_direction} to ({test_r},{test_c})")
                     # Clear dead-end markers near this position to allow re-exploration
@@ -555,7 +601,7 @@ class PathfindingManager:
                     break
 
             if not best_direction:
-                self._logger.error(f"  💀 COMPLETELY TRAPPED: No traversable directions at {current_pos}!")
+                self._logger.error(f"  💀 COMPLETELY TRAPPED: No reachable directions at {current_pos}!")
 
         if best_direction:
             # Commit to this direction to avoid oscillation, but not too long to avoid traps

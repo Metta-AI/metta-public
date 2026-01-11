@@ -51,6 +51,7 @@ class PhaseExecutor:
         tag_names: dict[int, str],
         map_manager: "MapManager",
         exploration_manager: "ExplorationManager",
+        deadend_manager,  # DeadEndEscapeManager
         actions,  # PolicyEnvInterface.actions
         move_deltas: dict[str, tuple[int, int]],
     ):
@@ -63,6 +64,7 @@ class PhaseExecutor:
             tag_names: Mapping of tag IDs to names for observation parsing
             map_manager: Map knowledge manager
             exploration_manager: Exploration strategy manager
+            deadend_manager: Comprehensive dead-end escape manager
             actions: Action lookup dict
             move_deltas: Direction to (row, col) delta mapping
         """
@@ -72,6 +74,7 @@ class PhaseExecutor:
         self.tag_names = tag_names
         self.map_manager = map_manager
         self.exploration_manager = exploration_manager
+        self.deadend_manager = deadend_manager
         self.actions = actions
         self.move_deltas = move_deltas
 
@@ -98,8 +101,8 @@ class PhaseExecutor:
             state.cached_path = None
             state.cached_path_target = None
 
-            # Try exploration-based movement using map manager
-            direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager)
+            # Try exploration-based movement using map manager with dead-end escape
+            direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager, self.deadend_manager)
             if direction is not None:
                 # Successfully found exploration direction - exit stuck recovery
                 state.stuck_recovery_active = False
@@ -189,16 +192,11 @@ class PhaseExecutor:
 
             # Check if we're adjacent to the extractor
             if self.station_finder.is_adjacent_to_station(current_pos, extractor_pos):
-                # Move INTO the extractor cell to extract resource
-                action = use_object_at(
-                    state, extractor_pos,  # type: ignore
-                    actions=self.actions,
-                    move_deltas=self.move_deltas,
-                    using_for="extractor"
-                )
-                return action.name, f"extracting_{my_claim.resource_type}_from_{extractor_pos}"
+                # Use NOOP when adjacent to extract resource
+                # The extractor interaction happens automatically when adjacent
+                return "noop", f"extracting_{my_claim.resource_type}_from_{extractor_pos}"
             else:
-                # Navigate toward the extractor
+                # Navigate toward the extractor (reach_adjacent=True to stop next to it)
                 action = self.pathfinding_manager.navigate_to_position(
                     state, extractor_pos, reach_adjacent=True
                 )
@@ -309,8 +307,8 @@ class PhaseExecutor:
             if action:
                 return action.name, "new_frontier_commitment"
 
-        # 4. No frontier - use directional exploration (which sets its own commitment)
-        direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager)
+        # 4. No frontier - use directional exploration with dead-end escape
+        direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager, self.deadend_manager)
         if direction:
             return direction, "new_direction_commitment"
 
@@ -391,14 +389,9 @@ class PhaseExecutor:
         if assembler_pos:
             # Check if we're adjacent to assembler
             if self.station_finder.is_adjacent_to_station(current_pos, assembler_pos):
-                # Move INTO the assembler cell to craft
-                action = use_object_at(
-                    state, assembler_pos,  # type: ignore
-                    actions=self.actions,
-                    move_deltas=self.move_deltas,
-                    using_for="assembler"
-                )
-                return action.name, "crafting_heart_at_assembler"
+                # Use NOOP when adjacent to craft hearts
+                # The assembler interaction happens automatically when adjacent
+                return "noop", "crafting_heart_at_assembler"
             else:
                 # Navigate to assembler
                 action = self.pathfinding_manager.navigate_to_position(
@@ -454,14 +447,9 @@ class PhaseExecutor:
         if chest_pos:
             # Check if we're adjacent to chest
             if self.station_finder.is_adjacent_to_station(current_pos, chest_pos):
-                # Move INTO the chest cell to deposit
-                action = use_object_at(
-                    state, chest_pos,  # type: ignore
-                    actions=self.actions,
-                    move_deltas=self.move_deltas,
-                    using_for="chest"
-                )
-                return action.name, "depositing_hearts_in_chest"
+                # Use NOOP when adjacent to deposit hearts
+                # The chest interaction happens automatically when adjacent
+                return "noop", "depositing_hearts_in_chest"
             else:
                 # Navigate to chest
                 action = self.pathfinding_manager.navigate_to_position(
@@ -528,14 +516,9 @@ class PhaseExecutor:
         if charger_pos:
             # Check if we're adjacent to charger
             if self.station_finder.is_adjacent_to_station(current_pos, charger_pos):
-                # Move INTO the charger cell to recharge
-                action = use_object_at(
-                    state, charger_pos,  # type: ignore
-                    actions=self.actions,
-                    move_deltas=self.move_deltas,
-                    using_for="charger"
-                )
-                return action.name, "recharging_at_charger"
+                # Use NOOP when adjacent to recharge
+                # The charger interaction happens automatically when adjacent
+                return "noop", "recharging_at_charger"
             else:
                 # Navigate to charger
                 action = self.pathfinding_manager.navigate_to_position(
