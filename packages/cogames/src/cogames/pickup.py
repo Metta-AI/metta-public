@@ -93,6 +93,7 @@ def pickup(
 
     results: list[PickupScenarioResult] = []
     totals = VorTotals()
+    rng = np.random.default_rng(seed)
 
     with typer.progressbar(scenarios, label="Simulating") as progress:
         for scenario in progress:
@@ -106,6 +107,7 @@ def pickup(
                 seed=seed,
                 max_action_time_ms=action_timeout_ms,
                 replay_dir=save_replay_dir,
+                rng=rng,
                 device="cpu",
             )
             summary = summarize_vor_scenario(

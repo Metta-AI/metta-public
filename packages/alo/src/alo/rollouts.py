@@ -56,13 +56,14 @@ def run_multi_episode_rollout(
     max_action_time_ms: int,
     replay_dir: str | Path | None = None,
     create_replay_dir: bool = False,
+    rng: np.random.Generator | None = None,
     device: str | None = None,
 ) -> tuple[MultiEpisodeRolloutResult, list[str]]:
     if replay_dir is not None and create_replay_dir:
         Path(replay_dir).mkdir(parents=True, exist_ok=True)
 
     assignments = np.array(assignments, dtype=int, copy=True)
-    rng = np.random.default_rng(seed)
+    rng = rng or np.random.default_rng(seed)
     episode_results: list[EpisodeRolloutResult] = []
     replay_paths: list[str] = []
 
