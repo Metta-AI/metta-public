@@ -275,6 +275,7 @@ class TrajectoryIsolator(TrainerComponent):
 
         # av need to figure out pre-allocation
         for runtime_slice in self._slice_plan:
+            # for each slice, prep its td, keyed by the policy(ies) name(s) in the slice
             if runtime_slice.env_mask.numel() == 0 or not bool(runtime_slice.env_mask.any()):
                 # this slice no longer has any envs assigned to it
                 continue
@@ -283,6 +284,36 @@ class TrajectoryIsolator(TrainerComponent):
                 # Use nested-key set to avoid relying on implicit TensorDict construction.
                 slice_td.set((policy, "env_obs"), slice_td["env"])
             self._latest_slice_tds[runtime_slice.name] = slice_td
+
+            # for each loss in each slice, run the loss's preprocess_tds method
+            for loss in runtime_slice.cfg.losses:
+                loss.rollout_preprocess(slice_td, self.context)  # losses should expect the format of the td here
+
+        # for each policy, find the slices it is in, get the tds, and stitch tds together
+        all_policies = {p for s in self._slice_plan for p in s.cfg.policies}
+        for policy in all_policies:
+            slices_with_policy = [
+                s for s in self._slice_plan if policy in s.cfg.policies and s.name in self._latest_slice_tds
+            ]
+            if not slices_with_policy:
+                continue
+
+            tds_with_policy = [self._latest_slice_tds[s.name] for s in slices_with_policy]
+            stitched_td = torch.cat(tds_with_policy, dim=0)
+            with torch.no_grad():
+                self.context.policy_assets[policy].forward(stitched_td)
+
+            # Split the results back out to _latest_slice_tds
+            split_sizes = [td.shape[0] for td in tds_with_policy]
+            split_tds = stitched_td.split(split_sizes, dim=0)
+
+            for s, updated_td in zip(slices_with_policy, split_tds, strict=True):
+                self._latest_slice_tds[s.name] = updated_td
+
+        # write back to world_td
+        for runtime_slice in self._slice_plan:
+            if runtime_slice.name in self._latest_slice_tds:
+                world_td[runtime_slice.env_mask] = self._latest_slice_tds[runtime_slice.name]
 
         return
 
