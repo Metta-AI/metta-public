@@ -85,7 +85,7 @@ def run_multi_episode_rollout(
             device=device,
         )
         episode_results.append(result)
-        if on_progress is not None:
+        if on_progress:
             on_progress(episode_idx, result)
         if replay_path is not None:
             replay_paths.append(replay_path)

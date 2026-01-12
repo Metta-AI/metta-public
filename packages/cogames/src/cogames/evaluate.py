@@ -70,14 +70,9 @@ def evaluate(
     all_replay_paths: list[str] = []
     for mission_name, env_cfg in missions:
         assignments = build_assignments(env_cfg.game.num_agents, proportions)
-        rng = np.random.default_rng(seed)
 
         progress_label = f"Simulating ({mission_name})"
         with typer.progressbar(length=episodes, label=progress_label) as progress:
-
-            def _on_progress(_episode_idx: int, _result: object) -> None:
-                progress.update(1)
-
             rollout, replay_paths = run_multi_episode_rollout(
                 policy_specs=policy_specs,
                 assignments=assignments,
@@ -87,9 +82,8 @@ def evaluate(
                 max_action_time_ms=action_timeout_ms,
                 replay_dir=save_replay,
                 create_replay_dir=save_replay is not None,
-                rng=rng,
                 device="cpu",
-                on_progress=_on_progress,
+                on_progress=lambda _episode_idx, _result: progress.update(1),
             )
 
         mission_results.append(rollout)
