@@ -654,16 +654,7 @@ class PhaseExecutor:
             # Check distance to assembler
             manhattan_dist = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
 
-            # CRITICAL: If we're already AT the assembler position, the crafting protocol
-            # should have already triggered when we moved here. Don't do noop - just continue
-            # normal phase transitions. The phase manager will detect we have a heart and
-            # transition to DELIVER phase.
-            if manhattan_dist == 0:
-                # Already at assembler - crafting should have happened
-                # Return noop and let phase manager handle transition
-                return "noop", f"at_assembler_{assembler_pos}"
-
-            # If we're adjacent, try direct move into assembler
+            # If we're adjacent (or at same position), try direct move into assembler
             if manhattan_dist == 1:
                 # CRITICAL: We're adjacent! Try to move directly into assembler
                 # The game will intercept this move and trigger crafting protocol
