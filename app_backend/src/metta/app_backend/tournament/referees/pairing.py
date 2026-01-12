@@ -4,8 +4,7 @@ from uuid import UUID
 
 from cogames.cogs_vs_clips.missions import Machina1OpenWorldSharedRewardsMission, MettaGridConfig
 from metta.app_backend.models.tournament import PoolPlayer
-from metta.app_backend.tournament.referees.base import MatchData, MatchRequest, RefereeBase, ScorerInterface
-from metta.app_backend.tournament.scorers.weighted import WeightedScorer
+from metta.app_backend.tournament.referees.base import MatchData, MatchRequest, RefereeBase
 
 NUM_AGENTS = 4
 
@@ -34,7 +33,6 @@ class PairingReferee(RefereeBase):
     Multiple configurations enable value-over-replacement calculation via participation-weighted scoring.
     """
 
-    scorer: ScorerInterface = WeightedScorer()
     matches_per_config: int = 5
     description: str = (
         "Pairwise matchups on Machina 1 Open World with varied agent splits (1+3, 3+1, 2+2) "

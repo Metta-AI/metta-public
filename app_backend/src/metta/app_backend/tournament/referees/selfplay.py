@@ -3,8 +3,7 @@ from uuid import UUID
 
 from cogames.cogs_vs_clips.missions import Machina1OpenWorldSharedRewardsMission, MettaGridConfig
 from metta.app_backend.models.tournament import MatchStatus, PoolPlayer
-from metta.app_backend.tournament.referees.base import MatchData, MatchRequest, RefereeBase, ScorerInterface
-from metta.app_backend.tournament.scorers.weighted import WeightedScorer
+from metta.app_backend.tournament.referees.base import MatchData, MatchRequest, RefereeBase
 
 NUM_AGENTS = 4
 MAX_FAILED_ATTEMPTS = 3
@@ -26,7 +25,6 @@ class SelfPlayReferee(RefereeBase):
     Retries failed matches up to MAX_FAILED_ATTEMPTS times.
     """
 
-    scorer: ScorerInterface = WeightedScorer()
     matches_per_player: int = 2
     description: str = "Self-play matches on Machina 1 Open World"
 
