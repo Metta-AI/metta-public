@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
-import tempfile
 from typing import Iterator, Sequence
 
 from mettagrid.policy.policy import PolicySpec

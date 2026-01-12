@@ -12,9 +12,9 @@ from opentelemetry.trace import SpanKind
 from opentelemetry.trace.status import Status, StatusCode
 from pydantic import BaseModel
 from sqlalchemy.orm import selectinload
+from sqlmodel import col, select
 
 from alo.scoring import compute_average_scores_per_agent
-from sqlmodel import col, select
 
 # pyright: reportArgumentType=false
 # SQLModel Relationship() type annotations cause false positives on join()/selectinload()
@@ -307,8 +307,7 @@ class CommissionerBase(ABC):
                     total_reward = episode_scores.get(pv_id, 0.0)
                     mp.score = per_agent_scores[pv_id]
                     logger.info(
-                        f"Score calc: match={match.id}, pv={pv_id}, "
-                        f"total_reward={total_reward}, score={mp.score}"
+                        f"Score calc: match={match.id}, pv={pv_id}, total_reward={total_reward}, score={mp.score}"
                     )
                     updated += 1
 

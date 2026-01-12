@@ -39,7 +39,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 from safetensors.torch import load_file as load_safetensors_file
 
-from alo.pure_single_episode_runner import PureSingleEpisodeSpecJob, run_pure_single_episode_from_specs
+from alo.policy_spec_uris import policy_specs_as_uris
+from alo.pure_single_episode_runner import PureSingleEpisodeJob, run_pure_single_episode
 from cogames.cogs_vs_clips.evals.diagnostic_evals import DIAGNOSTIC_EVALS
 from cogames.cogs_vs_clips.mission import Mission, MissionVariant, NumCogsVariant
 from cogames.cogs_vs_clips.missions import MISSIONS as ALL_MISSIONS
@@ -236,14 +237,17 @@ def _run_case(
     assignments = [0] * num_cogs
     for run_idx in range(runs_per_case):
         run_seed = seed + run_idx
-        job = PureSingleEpisodeSpecJob(
-            policy_specs=[policy_spec],
-            assignments=assignments,
-            env=env_config,
-            seed=run_seed,
-            max_action_time_ms=10000,
-        )
-        results, _replay = run_pure_single_episode_from_specs(job, device="cpu")
+        with policy_specs_as_uris([policy_spec]) as policy_uris:
+            job = PureSingleEpisodeJob(
+                policy_uris=policy_uris,
+                assignments=assignments,
+                env=env_config,
+                results_uri=None,
+                replay_uri=None,
+                seed=run_seed,
+                max_action_time_ms=10000,
+            )
+            results, _replay = run_pure_single_episode(job, device="cpu")
 
         total_reward = float(sum(results.rewards))
         avg_reward_per_agent = total_reward / max(1, num_cogs)

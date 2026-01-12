@@ -54,9 +54,9 @@ from cogames.cli.mission import (
     list_variants,
 )
 from cogames.cli.policy import (
+    _translate_error,
     get_policy_spec,
     get_policy_specs_with_proportions,
-    _translate_error,
     parse_policy_identifier,
     parse_policy_spec,
     policy_arg_example,

@@ -9,6 +9,7 @@ import typer
 from pydantic import Field
 from rich.table import Table
 
+from alo.policy_identifier import parse_policy_identifier
 from cogames.cli.base import console
 from mettagrid.policy.loader import resolve_policy_class_path
 from mettagrid.policy.policy import PolicySpec
@@ -216,15 +217,3 @@ def parse_policy_spec(spec: str) -> PolicySpecWithProportion:
         init_kwargs=init_kwargs,
     )
 
-
-def parse_policy_identifier(identifier: str) -> tuple[str, Optional[int]]:
-    """Parse 'name' or 'name:v3' into (name, version)."""
-    if ":" in identifier:
-        name, version_str = identifier.rsplit(":", 1)
-        version_str = version_str.lstrip("v")
-        try:
-            version = int(version_str)
-        except ValueError:
-            raise ValueError(f"Invalid version format: {identifier}") from None
-        return name, version
-    return identifier, None

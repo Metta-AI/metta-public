@@ -9,9 +9,9 @@ import logging
 from typing import get_args
 
 from alo.pure_single_episode_runner import PureSingleEpisodeJob, run_pure_single_episode
-from mettagrid.config.vibes import VIBES as ALL_VIBES
 from mettagrid.builder import building
 from mettagrid.config.mettagrid_config import MettaGridConfig
+from mettagrid.config.vibes import VIBES as ALL_VIBES
 from mettagrid.map_builder.random_map import RandomMapBuilder
 from mettagrid.renderer.renderer import RenderMode
 

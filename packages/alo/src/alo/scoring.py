@@ -55,10 +55,7 @@ def compute_average_scores_per_agent(
             pv = policy_version_ids[policy_idx]
             agent_counts[pv] = agent_counts.get(pv, 0) + 1
 
-    return {
-        pv: total_score / max(agent_counts.get(pv, 0), 1)
-        for pv, total_score in total_scores.items()
-    }
+    return {pv: total_score / max(agent_counts.get(pv, 0), 1) for pv, total_score in total_scores.items()}
 
 
 def value_over_replacement(candidate_score: float, replacement_score: float) -> float:

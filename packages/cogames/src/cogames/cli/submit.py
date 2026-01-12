@@ -16,8 +16,8 @@ import httpx
 import typer
 from rich.console import Console
 
-    from alo.policy_spec_uris import policy_specs_as_uris
-    from alo.pure_single_episode_runner import PureSingleEpisodeJob, run_pure_single_episode
+from alo.policy_spec_uris import policy_specs_as_uris
+from alo.pure_single_episode_runner import PureSingleEpisodeJob, run_pure_single_episode
 from cogames.cli.base import console
 from cogames.cli.login import DEFAULT_COGAMES_SERVER
 from cogames.cli.policy import PolicySpec, get_policy_spec
