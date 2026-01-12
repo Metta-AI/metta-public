@@ -619,8 +619,9 @@ class PathfindingManager:
             for direction, (dr, dc) in self._move_deltas.items():
                 test_r = current_pos[0] + dr
                 test_c = current_pos[1] + dc
-                # CRITICAL FIX: Use is_reachable_adjacent() which includes stations
-                is_reach = map_manager.is_reachable_adjacent(test_r, test_c)
+                # Use is_traversable() for movement - can't move onto extractors/stations
+                # is_reachable_adjacent() is only for dead-end detection, not movement
+                is_reach = map_manager.is_traversable(test_r, test_c)
 
                 if is_reach:
                     best_direction = direction

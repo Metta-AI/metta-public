@@ -196,15 +196,24 @@ class DeadEndEscapeManager:
         """
         current_pos = (state.row, state.col)
 
-        # Check if we've arrived at the junction
-        if current_pos == target_junction:
+        # Check if we've arrived at the junction (with tolerance for position drift)
+        distance_to_junction = abs(current_pos[0] - target_junction[0]) + abs(current_pos[1] - target_junction[1])
+        if distance_to_junction == 0:
             self._logger.info(f"  ✅ ARRIVED: Reached junction {target_junction}")
             state.backtrack_target_junction = None
             state.backtrack_path = None
             state.in_dead_end_corridor = False
             return None
+        elif distance_to_junction <= 2:
+            # Close enough - move directly toward junction
+            dr = 0 if target_junction[0] == current_pos[0] else (1 if target_junction[0] > current_pos[0] else -1)
+            dc = 0 if target_junction[1] == current_pos[1] else (1 if target_junction[1] > current_pos[1] else -1)
+            direction = self._delta_to_direction(dr, dc)
+            if direction:
+                self._logger.debug(f"  ⬅️  BACKTRACK: Moving {direction} toward junction {target_junction} (distance: {distance_to_junction})")
+                return self._actions[direction]
 
-        # Find current position in path
+        # Try to follow precomputed path
         if current_pos in backtrack_path:
             idx = backtrack_path.index(current_pos)
             if idx + 1 < len(backtrack_path):
@@ -217,8 +226,19 @@ class DeadEndEscapeManager:
                     self._logger.debug(f"  ⬅️  BACKTRACK: Moving {direction} toward junction {target_junction}")
                     return self._actions[direction]
 
-        # Not on path or reached end - recompute or give up
-        self._logger.warning(f"  ⚠️  BACKTRACK: Lost path to junction, clearing backtrack state")
+        # Position drift detected - move toward junction using Manhattan distance
+        # This handles the case where triangulation corrects position mid-backtrack
+        if distance_to_junction <= 10:
+            # Move in direction that reduces distance to junction
+            dr = 0 if target_junction[0] == current_pos[0] else (1 if target_junction[0] > current_pos[0] else -1)
+            dc = 0 if target_junction[1] == current_pos[1] else (1 if target_junction[1] > current_pos[1] else -1)
+            direction = self._delta_to_direction(dr, dc)
+            if direction:
+                self._logger.info(f"  🔄 BACKTRACK: Position drift detected, moving {direction} toward junction {target_junction} (distance: {distance_to_junction})")
+                return self._actions[direction]
+
+        # Too far from junction - give up and let regular navigation take over
+        self._logger.warning(f"  ⚠️  BACKTRACK: Too far from junction ({distance_to_junction} cells), clearing backtrack state")
         state.backtrack_target_junction = None
         state.backtrack_path = None
         return None
