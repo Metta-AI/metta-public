@@ -8,7 +8,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, field_serializer, field_validator
 
 from mettagrid.config.id_map import ObservationFeatureSpec
-from mettagrid.config.mettagrid_config import ActionsConfig, MettaGridConfig
+from mettagrid.config.mettagrid_config import ActionsConfig, MettaGridConfig, MinimalActionsConfig
 from mettagrid.mettagrid_c import dtype_observations
 
 
@@ -65,7 +65,9 @@ class PolicyEnvInterface(BaseModel):
 
     obs_features: list[ObservationFeatureSpec]
     tags: list[str]
-    actions: ActionsConfig
+
+    # TODO (Nishad): figure out if we need ActionsConfig at all or if MinimalActionsConfig is enough everywhere
+    actions: ActionsConfig | MinimalActionsConfig
     num_agents: int
     observation_space: gym.spaces.Box
     action_space: gym.spaces.Discrete

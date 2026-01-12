@@ -327,6 +327,16 @@ class ActionsConfig(Config):
         )
 
 
+class MinimalActionsConfig:
+    """Minimal actions config for policies that only need the action list."""
+
+    def __init__(self, actions_list: list[Action]):
+        self._actions_list = actions_list
+
+    def actions(self) -> list[Action]:
+        return self._actions_list
+
+
 class GlobalObsConfig(Config):
     """Global observation configuration."""
 

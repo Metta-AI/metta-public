@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n)metta/protobuf/sim/policy_v1/policy.proto\x12\x1cmetta.protobuf.sim.policy_v1\"\x94\x01\n\x11\x41gentObservations\x12\x1a\n\x08\x61gent_id\x18\x01 \x01(\x05R\x08\x61gent_id\x12\"\n\x0cobservations\x18\x02 \x01(\x0cR\x0cobservations\"?\n\x06\x46ormat\x12%\n!AGENT_OBSERVATIONS_FORMAT_UNKNOWN\x10\x00\x12\x0e\n\nTRIPLET_V1\x10\x01\"\xad\x01\n\x10\x42\x61tchStepRequest\x12\x1e\n\nepisode_id\x18\x01 \x01(\tR\nepisode_id\x12\x18\n\x07step_id\x18\x02 \x01(\x03R\x07step_id\x12_\n\x12\x61gent_observations\x18\x03 \x03(\x0b\x32/.metta.protobuf.sim.policy_v1.AgentObservationsR\x12\x61gent_observations\"H\n\x0c\x41gentActions\x12\x1a\n\x08\x61gent_id\x18\x01 \x01(\x05R\x08\x61gent_id\x12\x1c\n\taction_id\x18\x02 \x03(\x05R\taction_id\"e\n\x11\x42\x61tchStepResponse\x12P\n\ragent_actions\x18\x01 \x03(\x0b\x32*.metta.protobuf.sim.policy_v1.AgentActionsR\ragent_actions\"\xa5\x02\n\tGameRules\x12K\n\x08\x66\x65\x61tures\x18\x01 \x03(\x0b\x32/.metta.protobuf.sim.policy_v1.GameRules.FeatureR\x08\x66\x65\x61tures\x12H\n\x07\x61\x63tions\x18\x02 \x03(\x0b\x32..metta.protobuf.sim.policy_v1.GameRules.ActionR\x07\x61\x63tions\x1aS\n\x07\x46\x65\x61ture\x12\x0e\n\x02id\x18\x01 \x01(\x05R\x02id\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name\x12$\n\rnormalization\x18\x03 \x01(\x01R\rnormalization\x1a,\n\x06\x41\x63tion\x12\x0e\n\x02id\x18\x01 \x01(\x05R\x02id\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name\"\x87\x02\n\x14PreparePolicyRequest\x12\x1e\n\nepisode_id\x18\x01 \x01(\tR\nepisode_id\x12G\n\ngame_rules\x18\x02 \x01(\x0b\x32\'.metta.protobuf.sim.policy_v1.GameRulesR\ngame_rules\x12\x1c\n\tagent_ids\x18\x03 \x03(\x05R\tagent_ids\x12h\n\x13observations_format\x18\x04 \x01(\x0e\x32\x36.metta.protobuf.sim.policy_v1.AgentObservations.FormatR\x13observations_format\"\x17\n\x15PreparePolicyResponse2\xf0\x01\n\x06Policy\x12x\n\rPreparePolicy\x12\x32.metta.protobuf.sim.policy_v1.PreparePolicyRequest\x1a\x33.metta.protobuf.sim.policy_v1.PreparePolicyResponse\x12l\n\tBatchStep\x12..metta.protobuf.sim.policy_v1.BatchStepRequest\x1a/.metta.protobuf.sim.policy_v1.BatchStepResponseb\x08\x65\x64itionsp\xe8\x07')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n)metta/protobuf/sim/policy_v1/policy.proto\x12\x1cmetta.protobuf.sim.policy_v1\"\x94\x01\n\x11\x41gentObservations\x12\x1a\n\x08\x61gent_id\x18\x01 \x01(\x05R\x08\x61gent_id\x12\"\n\x0cobservations\x18\x02 \x01(\x0cR\x0cobservations\"?\n\x06\x46ormat\x12%\n!AGENT_OBSERVATIONS_FORMAT_UNKNOWN\x10\x00\x12\x0e\n\nTRIPLET_V1\x10\x01\"\xad\x01\n\x10\x42\x61tchStepRequest\x12\x1e\n\nepisode_id\x18\x01 \x01(\tR\nepisode_id\x12\x18\n\x07step_id\x18\x02 \x01(\x03R\x07step_id\x12_\n\x12\x61gent_observations\x18\x03 \x03(\x0b\x32/.metta.protobuf.sim.policy_v1.AgentObservationsR\x12\x61gent_observations\"H\n\x0c\x41gentActions\x12\x1a\n\x08\x61gent_id\x18\x01 \x01(\x05R\x08\x61gent_id\x12\x1c\n\taction_id\x18\x02 \x03(\x05R\taction_id\"e\n\x11\x42\x61tchStepResponse\x12P\n\ragent_actions\x18\x01 \x03(\x0b\x32*.metta.protobuf.sim.policy_v1.AgentActionsR\ragent_actions\"\xd4\x06\n\tGameRules\x12K\n\x08\x66\x65\x61tures\x18\x01 \x03(\x0b\x32/.metta.protobuf.sim.policy_v1.GameRules.FeatureR\x08\x66\x65\x61tures\x12H\n\x07\x61\x63tions\x18\x02 \x03(\x0b\x32..metta.protobuf.sim.policy_v1.GameRules.ActionR\x07\x61\x63tions\x12\x1e\n\nnum_agents\x18\n \x01(\x05R\nnum_agents\x12\x1c\n\tobs_width\x18\x0b \x01(\x05R\tobs_width\x12\x1e\n\nobs_height\x18\x0c \x01(\x05R\nobs_height\x12\x12\n\x04tags\x18\r \x03(\tR\x04tags\x12,\n\x11observation_shape\x18\x0e \x03(\x05R\x11observation_shape\x12k\n\x13\x61ssembler_protocols\x18\x0f \x03(\x0b\x32\x39.metta.protobuf.sim.policy_v1.GameRules.AssemblerProtocolR\x13\x61ssembler_protocols\x1aS\n\x07\x46\x65\x61ture\x12\x0e\n\x02id\x18\x01 \x01(\x05R\x02id\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name\x12$\n\rnormalization\x18\x03 \x01(\x01R\rnormalization\x1a,\n\x06\x41\x63tion\x12\x0e\n\x02id\x18\x01 \x01(\x05R\x02id\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name\x1a\x44\n\x0eResourceAmount\x12\x1a\n\x08resource\x18\x01 \x01(\tR\x08resource\x12\x16\n\x06\x61mount\x18\x02 \x01(\x05R\x06\x61mount\x1a\xd9\x01\n\x11\x41ssemblerProtocol\x12`\n\x0finput_resources\x18\x01 \x03(\x0b\x32\x36.metta.protobuf.sim.policy_v1.GameRules.ResourceAmountR\x0finput_resources\x12\x62\n\x10output_resources\x18\x02 \x03(\x0b\x32\x36.metta.protobuf.sim.policy_v1.GameRules.ResourceAmountR\x10output_resources\"\x87\x02\n\x14PreparePolicyRequest\x12\x1e\n\nepisode_id\x18\x01 \x01(\tR\nepisode_id\x12G\n\ngame_rules\x18\x02 \x01(\x0b\x32\'.metta.protobuf.sim.policy_v1.GameRulesR\ngame_rules\x12\x1c\n\tagent_ids\x18\x03 \x03(\x05R\tagent_ids\x12h\n\x13observations_format\x18\x04 \x01(\x0e\x32\x36.metta.protobuf.sim.policy_v1.AgentObservations.FormatR\x13observations_format\"\x17\n\x15PreparePolicyResponse2\xf0\x01\n\x06Policy\x12x\n\rPreparePolicy\x12\x32.metta.protobuf.sim.policy_v1.PreparePolicyRequest\x1a\x33.metta.protobuf.sim.policy_v1.PreparePolicyResponse\x12l\n\tBatchStep\x12..metta.protobuf.sim.policy_v1.BatchStepRequest\x1a/.metta.protobuf.sim.policy_v1.BatchStepResponseb\x08\x65\x64itionsp\xe8\x07')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -42,15 +42,19 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_BATCHSTEPRESPONSE']._serialized_start=476
   _globals['_BATCHSTEPRESPONSE']._serialized_end=577
   _globals['_GAMERULES']._serialized_start=580
-  _globals['_GAMERULES']._serialized_end=873
-  _globals['_GAMERULES_FEATURE']._serialized_start=744
-  _globals['_GAMERULES_FEATURE']._serialized_end=827
-  _globals['_GAMERULES_ACTION']._serialized_start=829
-  _globals['_GAMERULES_ACTION']._serialized_end=873
-  _globals['_PREPAREPOLICYREQUEST']._serialized_start=876
-  _globals['_PREPAREPOLICYREQUEST']._serialized_end=1139
-  _globals['_PREPAREPOLICYRESPONSE']._serialized_start=1141
-  _globals['_PREPAREPOLICYRESPONSE']._serialized_end=1164
-  _globals['_POLICY']._serialized_start=1167
-  _globals['_POLICY']._serialized_end=1407
+  _globals['_GAMERULES']._serialized_end=1432
+  _globals['_GAMERULES_FEATURE']._serialized_start=1013
+  _globals['_GAMERULES_FEATURE']._serialized_end=1096
+  _globals['_GAMERULES_ACTION']._serialized_start=1098
+  _globals['_GAMERULES_ACTION']._serialized_end=1142
+  _globals['_GAMERULES_RESOURCEAMOUNT']._serialized_start=1144
+  _globals['_GAMERULES_RESOURCEAMOUNT']._serialized_end=1212
+  _globals['_GAMERULES_ASSEMBLERPROTOCOL']._serialized_start=1215
+  _globals['_GAMERULES_ASSEMBLERPROTOCOL']._serialized_end=1432
+  _globals['_PREPAREPOLICYREQUEST']._serialized_start=1435
+  _globals['_PREPAREPOLICYREQUEST']._serialized_end=1698
+  _globals['_PREPAREPOLICYRESPONSE']._serialized_start=1700
+  _globals['_PREPAREPOLICYRESPONSE']._serialized_end=1723
+  _globals['_POLICY']._serialized_start=1726
+  _globals['_POLICY']._serialized_end=1966
 # @@protoc_insertion_point(module_scope)
