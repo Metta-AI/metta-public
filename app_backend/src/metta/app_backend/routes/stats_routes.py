@@ -52,7 +52,10 @@ def _decode_replay_payload(payload: bytes, content_type: str | None) -> bytes:
     if content_type in {"application/json", "text/json", "text/plain"}:
         return payload
     if content_type in {"application/x-compress", "application/octet-stream"}:
-        return zlib.decompress(payload)
+        try:
+            return zlib.decompress(payload)
+        except Exception:
+            return gzip.decompress(payload)
     if content_type in {"application/gzip", "application/x-gzip"}:
         return gzip.decompress(payload)
     for decoder in (zlib.decompress, gzip.decompress):
