@@ -70,7 +70,7 @@ def main():
                 policy_version = MettaSchemeResolver(stats_server_uri).get_policy_version(policy_uri)
                 policy_version_ids.append(policy_version.id)
 
-        episode_tags = {"job_id": str(job_id), **job.episode_tags}
+        episode_tags = {**job.episode_tags, "job_id": str(job_id)}
         episode_id = write_single_episode_to_observatory(
             replay_uri=job.replay_uri,
             assignments=job.assignments,

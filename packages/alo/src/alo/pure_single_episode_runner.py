@@ -5,6 +5,7 @@ from contextlib import contextmanager, nullcontext
 
 from pydantic import BaseModel, Field, model_validator
 
+from alo.replay import write_replay
 from mettagrid import MettaGridConfig
 from mettagrid.policy.loader import AgentPolicy, PolicyEnvInterface, initialize_or_load_policy
 from mettagrid.policy.prepare_policy_spec import download_policy_spec_from_s3_as_zip
@@ -113,14 +114,9 @@ def run_single_episode(job: PureSingleEpisodeJob, allow_network: bool = False, d
         results, replay = run_pure_single_episode(job, device)
 
     if job.replay_uri is not None:
-        if replay is not None:
-            if job.replay_uri.endswith(".z"):
-                replay.set_compression("zlib")
-            elif job.replay_uri.endswith(".gz"):
-                replay.set_compression("gzip")
-            replay.write_replay(job.replay_uri)
-        else:
+        if replay is None:
             raise ValueError("No replay was generated")
+        write_replay(replay, job.replay_uri)
     if job.results_uri is not None:
         write_data(job.results_uri, results.model_dump_json(), content_type="application/json")
 
@@ -164,7 +160,6 @@ def run_pure_single_episode(
         replays = replay_writer.get_completed_replays()
         if len(replays) != 1:
             raise ValueError(f"Expected 1 replay, got {len(replays)}")
-        assert job.replay_uri is not None
         replay = replays[0]
 
     return results, replay
