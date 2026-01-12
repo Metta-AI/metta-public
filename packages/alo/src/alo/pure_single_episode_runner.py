@@ -186,7 +186,12 @@ def _run_in_subprocess(
     return PureSingleEpisodeResult.model_validate(message["result"])
 
 
-def run_single_episode(job: PureSingleEpisodeJob, allow_network: bool = False, device: str = "cpu") -> None:
+def run_single_episode(
+    job: PureSingleEpisodeJob,
+    allow_network: bool = False,
+    device: str = "cpu",
+    render_mode: RenderMode | None = None,
+) -> None:
     job = job.model_copy()
     # Pull each policy onto the local filesystem, leave them as zip files
     local_uris: list[str] = []
@@ -209,6 +214,7 @@ def run_single_episode(job: PureSingleEpisodeJob, allow_network: bool = False, d
             "job": job.model_dump(mode="json"),
             "device": device,
             "allow_network": allow_network,
+            "render_mode": render_mode,
         }
 
         def _worker(payload: dict[str, Any], result_queue: multiprocessing.Queue) -> None:
@@ -224,7 +230,7 @@ def run_single_episode(job: PureSingleEpisodeJob, allow_network: bool = False, d
                         seed=worker_job.seed,
                         replay_uri=worker_job.replay_uri,
                         device=payload["device"],
-                        render_mode=None,
+                        render_mode=payload["render_mode"],
                     )
                 if worker_job.replay_uri is not None and replay is not None:
                     write_replay(replay, worker_job.replay_uri)
@@ -235,7 +241,7 @@ def run_single_episode(job: PureSingleEpisodeJob, allow_network: bool = False, d
         results, replay = _run_in_subprocess(payload=payload, worker=_worker), None
     else:
         with (_no_python_sockets if not allow_network else nullcontext)():
-            results, replay = run_pure_single_episode(job, device)
+            results, replay = run_pure_single_episode(job, device, render_mode=render_mode)
 
     if job.replay_uri is not None and replay is not None:
         write_replay(replay, job.replay_uri)
