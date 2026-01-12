@@ -14,19 +14,9 @@ from pydantic import (
 
 from mettagrid.base_config import Config
 from mettagrid.config.action_config import (
-    ActionConfig,
     ActionsConfig,
-    AttackActionConfig,
-    AttackOutcome,
-    CardinalDirection,
-    CardinalDirections,
     ChangeVibeActionConfig,
-    Direction,
-    Directions,
     MoveActionConfig,
-    NoopActionConfig,
-    TransferActionConfig,
-    VibeTransfer,
 )
 from mettagrid.config.id_map import IdMap
 from mettagrid.config.obs_config import ObsConfig
