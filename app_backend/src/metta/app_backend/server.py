@@ -112,6 +112,7 @@ def create_app(stats_repo: MettaRepo) -> fastapi.FastAPI:
         allow_origins=[
             "http://localhost:5173",
             "http://localhost:3000",
+            "https://metta-ai.github.io",
             "https://observatory.softmax-research.net",
         ],  # Frontend URLs
         allow_credentials=True,

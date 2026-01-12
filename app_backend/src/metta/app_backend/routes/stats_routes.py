@@ -1,10 +1,15 @@
+import gzip
+import json
 import tempfile
 import uuid
+import zlib
 from typing import Annotated, Any, Optional
+from urllib.parse import quote, urlparse
 
 import aioboto3
 import duckdb
-from fastapi import APIRouter, Body, Form, HTTPException, Query, UploadFile, status
+import httpx
+from fastapi import APIRouter, Body, Form, HTTPException, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel, Field
 
 from metta.app_backend.auth import OptionalUserOrToken, UserOrToken
@@ -18,6 +23,52 @@ from metta.app_backend.metta_repo import (
 from metta.app_backend.route_logger import timed_http_handler
 
 OBSERVATORY_S3_BUCKET = "observatory-private"
+SOFTMAX_PUBLIC_S3_PREFIX = "s3://softmax-public/"
+SOFTMAX_PUBLIC_S3_HOSTS = frozenset(
+    {
+        "softmax-public.s3.amazonaws.com",
+        "softmax-public.s3.us-east-1.amazonaws.com",
+    }
+)
+
+
+def _is_softmax_public_replay_url(replay_url: str) -> bool:
+    if replay_url.startswith(SOFTMAX_PUBLIC_S3_PREFIX):
+        return True
+    parsed = urlparse(replay_url)
+    return parsed.scheme in {"http", "https"} and parsed.netloc in SOFTMAX_PUBLIC_S3_HOSTS
+
+
+def _normalize_softmax_public_replay_url(replay_url: str) -> str:
+    if replay_url.startswith(SOFTMAX_PUBLIC_S3_PREFIX):
+        return f"https://softmax-public.s3.amazonaws.com/{replay_url[len(SOFTMAX_PUBLIC_S3_PREFIX):]}"
+    if _is_softmax_public_replay_url(replay_url):
+        return replay_url
+    raise HTTPException(status_code=400, detail="replay_url must be in softmax-public S3")
+
+
+def _decode_replay_payload(payload: bytes, content_type: str | None) -> bytes:
+    content_type = (content_type or "").split(";")[0].strip().lower()
+    if content_type in {"application/json", "text/json", "text/plain"}:
+        return payload
+    if content_type in {"application/x-compress", "application/octet-stream"}:
+        return zlib.decompress(payload)
+    if content_type in {"application/gzip", "application/x-gzip"}:
+        return gzip.decompress(payload)
+    for decoder in (zlib.decompress, gzip.decompress):
+        try:
+            return decoder(payload)
+        except Exception:
+            continue
+    return payload
+
+
+def _wrap_replay_url_for_proxy(request: Request, replay_url: str | None) -> str | None:
+    if not replay_url or not _is_softmax_public_replay_url(replay_url):
+        return replay_url
+    base_url = str(request.base_url).rstrip("/")
+    encoded = quote(replay_url, safe="")
+    return f"{base_url}/stats/replays/compat?replay_url={encoded}"
 
 
 # Request/Response Models
@@ -376,6 +427,40 @@ def create_stats_router(stats_repo: MettaRepo) -> APIRouter:
 
         return BulkEpisodeUploadResponse(episodes_created=episodes_created, duckdb_s3_uri=s3_uri)
 
+    @router.get("/replays/compat")
+    @timed_http_handler
+    async def get_replay_compat(replay_url: str = Query(..., min_length=1)) -> Response:
+        source_url = _normalize_softmax_public_replay_url(replay_url)
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.get(source_url)
+                response.raise_for_status()
+        except httpx.TimeoutException as e:
+            raise HTTPException(status_code=408, detail="Replay fetch timed out") from e
+        except httpx.HTTPStatusError as e:
+            raise HTTPException(
+                status_code=e.response.status_code,
+                detail=f"Replay fetch failed: HTTP {e.response.status_code}",
+            ) from e
+        except httpx.RequestError as e:
+            raise HTTPException(status_code=503, detail=f"Failed to fetch replay: {str(e)}") from e
+
+        try:
+            decoded = _decode_replay_payload(response.content, response.headers.get("Content-Type"))
+            replay_data = json.loads(decoded)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Invalid replay payload: {str(e)}") from e
+
+        version = replay_data.get("version")
+        if version == 3:
+            replay_data["version"] = 2
+        elif version in (1, 2):
+            pass
+        else:
+            raise HTTPException(status_code=400, detail=f"Unsupported replay version: {version}")
+
+        return Response(content=json.dumps(replay_data), media_type="application/json")
+
     @router.get("/policies")
     @timed_http_handler
     async def get_policies(
@@ -440,7 +525,11 @@ def create_stats_router(stats_repo: MettaRepo) -> APIRouter:
 
     @router.post("/episodes/query", response_model=EpisodeQueryResponse)
     @timed_http_handler
-    async def query_episodes(request: EpisodeQueryRequest, user: UserOrToken) -> EpisodeQueryResponse:
+    async def query_episodes(
+        request: EpisodeQueryRequest,
+        user: UserOrToken,
+        http_request: Request,
+    ) -> EpisodeQueryResponse:
         episodes = await stats_repo.get_episodes(
             primary_policy_version_ids=request.primary_policy_version_ids,
             episode_ids=request.episode_ids,
@@ -448,6 +537,8 @@ def create_stats_router(stats_repo: MettaRepo) -> APIRouter:
             limit=request.limit,
             offset=request.offset,
         )
+        for episode in episodes:
+            episode.replay_url = _wrap_replay_url_for_proxy(http_request, episode.replay_url)
         return EpisodeQueryResponse(episodes=episodes)
 
     return router
