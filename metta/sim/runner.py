@@ -23,10 +23,6 @@ def _run_single_simulation(
     policy_specs = [PolicySpec.model_validate(spec) for spec in policy_data]
 
     proportions = list(sim_cfg.proportions) if sim_cfg.proportions is not None else [1.0] * len(policy_specs)
-    if len(proportions) != len(policy_specs):
-        raise ValueError("Number of proportions must match number of policies.")
-    if sum(proportions) <= 0:
-        raise ValueError("Total policy proportion must be positive.")
     assignments = build_assignments(sim_cfg.env.game.num_agents, proportions)
     max_action_time_ms = sim_cfg.max_action_time_ms or 10000
     rollout_result, _replay_paths = run_multi_episode_rollout(
@@ -74,6 +70,14 @@ def run_simulations(
 ) -> list[SimulationRunResult]:
     if not policy_specs:
         raise ValueError("At least one policy spec is required")
+    for simulation in simulations:
+        proportions = simulation.proportions
+        if proportions is None:
+            continue
+        if len(proportions) != len(policy_specs):
+            raise ValueError("Number of proportions must match number of policies.")
+        if sum(proportions) <= 0:
+            raise ValueError("Total policy proportion must be positive.")
 
     # Sequential path for max_workers unset or 1
     if not max_workers or max_workers <= 1 or len(simulations) <= 1:
