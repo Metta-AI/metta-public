@@ -34,23 +34,6 @@ from mettagrid.map_builder.ascii import AsciiMapBuilder
 from mettagrid.map_builder.map_builder import AnyMapBuilderConfig
 from mettagrid.map_builder.random_map import RandomMapBuilder
 
-# Re-export action types for backwards compatibility
-__all__ = [
-    "ActionConfig",
-    "ActionsConfig",
-    "AttackActionConfig",
-    "AttackOutcome",
-    "CardinalDirection",
-    "CardinalDirections",
-    "ChangeVibeActionConfig",
-    "Direction",
-    "Directions",
-    "MoveActionConfig",
-    "NoopActionConfig",
-    "TransferActionConfig",
-    "VibeTransfer",
-]
-
 # ===== Python Configuration Models =====
 
 
