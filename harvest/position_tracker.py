@@ -64,6 +64,32 @@ class PositionTracker:
             old_pos = (state.row, state.col)
             state.row, state.col = triangulated_pos
 
+            # CRITICAL: Detect if triangulation keeps pulling us back to same spot
+            # This indicates landmarks were discovered with wrong positions
+            if old_pos == triangulated_pos and hasattr(state, 'triangulation_stuck_count'):
+                state.triangulation_stuck_count += 1
+                if state.triangulation_stuck_count > 20:
+                    self._logger.error(
+                        f"  TRIANGULATION STUCK: Same position {triangulated_pos} for 20+ triangulations!"
+                        f" Clearing all landmarks - they were discovered with wrong positions!"
+                    )
+                    # Clear EVERYTHING - all landmarks are suspect
+                    state.extractors = {"carbon": [], "oxygen": [], "germanium": [], "silicon": []}
+                    state.discovered_extractors = {
+                        "carbon_extractors": set(),
+                        "oxygen_extractors": set(),
+                        "germanium_extractors": set(),
+                        "silicon_extractors": set()
+                    }
+                    state.stations = {"assembler": None, "chest": None, "charger": None}
+                    state.triangulation_stuck_count = 0
+                    return False  # Force dead reckoning after clearing landmarks
+            elif old_pos != triangulated_pos:
+                state.triangulation_stuck_count = 0  # Reset counter on successful movement
+
+            if not hasattr(state, 'triangulation_stuck_count'):
+                state.triangulation_stuck_count = 0
+
             # Log significant position corrections
             if old_pos != triangulated_pos:
                 distance = abs(old_pos[0] - triangulated_pos[0]) + abs(old_pos[1] - triangulated_pos[1])
@@ -223,20 +249,30 @@ class PositionTracker:
             # Landmark disappeared from view (moved out of observation window)
             # This is OK - not a contradiction, just insufficient data
 
-        # CRITICAL: Require 2+ contradictions before rejecting to handle tight corridors
-        # In tight spaces, landmarks can shift unpredictably due to observation window clipping
-        if contradictions >= 2:
+        # CRITICAL FIX: Landmark verification is too unreliable due to observation window
+        # clipping effects. Only reject if we have OVERWHELMING evidence of failure:
+        # - All landmarks contradict (100% contradiction rate)
+        # - AND we have 3+ landmarks (enough for statistical significance)
+        #
+        # Otherwise, trust the game - moves usually succeed unless hitting walls.
+        total_checked = matches + contradictions
+        if total_checked >= 3 and contradictions == total_checked:
+            # 100% contradiction with 3+ landmarks - move definitely failed
+            self._logger.debug(
+                f"  POSITION: Move {intended_direction} REJECTED - {contradictions}/{total_checked} contradictions"
+            )
             return False
 
-        # If at least 1 landmark confirms and <2 contradictions, trust it
+        # If at least 1 landmark confirms, definitely trust it
         if matches >= 1:
             self._logger.debug(
                 f"  POSITION: Move {intended_direction} VERIFIED by {matches} landmark(s)"
             )
             return True
 
-        # No landmarks confirmed the move
-        return False
+        # Mixed signals or no clear evidence - trust the game
+        # The game engine is authoritative, not our flawed landmark tracking
+        return True
 
     def _verify_with_energy(self, state: HarvestState) -> bool:
         """Verify move using energy delta.
@@ -450,12 +486,25 @@ class PositionTracker:
             self._logger.debug(f"  TRIANGULATION: No known landmarks visible")
             return None  # Didn't see any known landmarks
 
-        # Use consensus position (median to handle outliers)
-        # CRITICAL: Require at least 2 landmarks for reliable triangulation
-        # Single landmark only constrains to a circle, not a unique position
-        if len(position_votes) < 2:
-            self._logger.debug(f"  TRIANGULATION: Only {len(position_votes)} landmark - need 2+ for reliable position")
-            return None
+        # CRITICAL FIX: Accept even 1 landmark to prevent infinite drift!
+        # Single landmark isn't as accurate as 2+, but it's WAY better than
+        # dead reckoning that drifts to (-5871, 253). We'll validate the
+        # position is reasonable (not crazy far from current estimate).
+        if len(position_votes) == 1:
+            proposed_pos = position_votes[0]
+            current_pos = (state.row, state.col)
+            distance = abs(proposed_pos[0] - current_pos[0]) + abs(proposed_pos[1] - current_pos[1])
+
+            # Only accept if within reasonable range (100 cells) to avoid bad landmark matches
+            if distance > 100:
+                self._logger.warning(
+                    f"  TRIANGULATION: 1 landmark suggests {proposed_pos}, but {distance} cells from "
+                    f"current {current_pos} - rejecting as likely mismatch"
+                )
+                return None
+
+            self._logger.debug(f"  TRIANGULATION: 1 landmark → position {proposed_pos} (drift correction: {distance} cells)")
+            return proposed_pos
 
         # Calculate median position
         rows = sorted(pos[0] for pos in position_votes)

@@ -162,11 +162,14 @@ class PhaseExecutor:
 
             # TERMINATION (150+ steps): Give up - agent is truly stuck
             if stuck_duration > 150:
-                if self._logger:
-                    self._logger.error(
-                        f"  ☠️  TERMINATION: Stuck for {stuck_duration} steps, agent cannot recover. "
-                        f"Ending episode early to avoid infinite loop."
-                    )
+                # Log termination only once to avoid spam
+                if not getattr(state, 'termination_logged', False):
+                    if self._logger:
+                        self._logger.error(
+                            f"  ☠️  TERMINATION: Stuck for {stuck_duration} steps, agent cannot recover. "
+                            f"Ending episode early to avoid infinite loop."
+                        )
+                    state.termination_logged = True
                 # Signal termination by returning noop repeatedly
                 # The episode will timeout naturally with max_episode_steps
                 return "noop", f"stuck_terminated_after_{stuck_duration}_steps"

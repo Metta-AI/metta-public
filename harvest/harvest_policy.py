@@ -488,9 +488,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 self.oscillation_detector.detect_stuck_at_position(state)
             )
             if is_stuck:
-                self._logger.warning(f"  ⚠️ STUCK/OSCILLATION DETECTED at step {state.step_count}")
-                state.stuck_recovery_active = True
-                state.stuck_recovery_start_step = state.step_count  # CRITICAL FIX: Actually set the start step!
+                if not state.stuck_recovery_active:
+                    # First time detecting stuck - start the recovery timer
+                    self._logger.warning(f"  ⚠️ STUCK/OSCILLATION DETECTED at step {state.step_count}")
+                    state.stuck_recovery_active = True
+                    state.stuck_recovery_start_step = state.step_count
                 # Clear cached paths and resource claims to force fresh navigation
                 state.cached_path = None
                 state.cached_path_target = None
@@ -535,9 +537,17 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 state.consecutive_failed_moves = 0
                 state.total_steps_without_motion = 0
                 state.last_motion_step = state.step_count
-                # Exit stuck recovery mode when we successfully move
-                state.stuck_recovery_active = False
-                state.forced_exploration_direction = None  # Clear forced direction
+
+                # Only exit stuck recovery if we've been in recovery for a while AND making progress
+                # Don't exit immediately after 1-2 moves - ensure we've actually escaped
+                if state.stuck_recovery_active:
+                    recovery_duration = state.step_count - state.stuck_recovery_start_step
+                    if recovery_duration > 20:  # Stayed in recovery for 20+ steps and moving
+                        state.stuck_recovery_active = False
+                        state.forced_exploration_direction = None
+                    # Otherwise stay in recovery mode to continue escaping
+                else:
+                    state.forced_exploration_direction = None
 
         # CRITICAL: Don't let agent spin forever when stuck
         # After 50 steps stuck, activate recovery. After 150 steps, try random walk.

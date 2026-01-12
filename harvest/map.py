@@ -285,15 +285,20 @@ class MapManager:
 
         cell_type = self.grid[row][col]
 
-        # UNKNOWN cells are NOT traversable - we can't path through unexplored territory
-        # WALL and DEAD_END are NOT traversable
-        # CHARGER, ASSEMBLER, CHEST, EXTRACTORS are NOT traversable for pathfinding (can't path THROUGH them)
-        # However, they ARE valid as final destinations (you move ONTO them to use them)
-        # Pathfinding should avoid routing through these cells but can target them directly
+        # CRITICAL FIX: DEAD_END is just a marker, NOT a physical obstacle!
+        # The bug: Agent marks cells as DEAD_END, then can't walk back = fake "trapped"
+        # In a static map, if agent walked TO a position, it can walk BACK!
+        #
+        # Non-traversable cells:
+        # - UNKNOWN: Can't path through unexplored territory
+        # - WALL: Physical obstacle
+        # - Stations/Extractors: Can interact from adjacent, but can't walk through them
+        #
+        # DEAD_END is REMOVED - it's just a marker for pathfinding heuristics
         return cell_type not in (
             MapCellType.UNKNOWN,
             MapCellType.WALL,
-            MapCellType.DEAD_END,
+            # MapCellType.DEAD_END,  # REMOVED - agent needs to walk back through marked dead-ends!
             MapCellType.CHARGER,
             MapCellType.ASSEMBLER,
             MapCellType.CHEST,
