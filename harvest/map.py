@@ -109,8 +109,11 @@ class MapManager:
     def _update_cell(self, row: int, col: int, tag_name: str):
         """Update a single map cell based on tag name.
 
-        CRITICAL: Don't overwrite cells learned as WALL from failed moves.
-        Game state (failed moves) is ground truth - observations can be wrong.
+        CRITICAL SAFETY:
+        - Don't overwrite cells learned as WALL from failed moves
+        - Don't mark cells as WALL if they're near extractors/stations
+        - Position tracking errors can cause walls to be mapped incorrectly
+        - Corrupting cells near extractors makes them unreachable
 
         Args:
             row: Cell row
@@ -122,6 +125,23 @@ class MapManager:
         # Don't overwrite walls learned from failed moves - game state is truth
         if self.grid[row][col] == MapCellType.WALL:
             return
+
+        # SAFETY: Don't mark cells as WALL if they're adjacent to extractors or stations
+        # Position tracking errors can cause walls to be mapped 1-2 cells off from actual position
+        # This prevents extractors/stations from becoming unreachable due to map corruption
+        if "wall" in tag_name:
+            # Check if any adjacent cell is an extractor or station
+            for dr, dc in [(-1,0), (1,0), (0,-1), (0,1), (0,0)]:
+                check_r, check_c = row + dr, col + dc
+                if self._is_valid_position(check_r, check_c):
+                    cell_type = self.grid[check_r][check_c]
+                    # Skip marking as wall if near important objects
+                    if cell_type in (
+                        MapCellType.CHARGER, MapCellType.ASSEMBLER, MapCellType.CHEST,
+                        MapCellType.CARBON_EXTRACTOR, MapCellType.OXYGEN_EXTRACTOR,
+                        MapCellType.GERMANIUM_EXTRACTOR, MapCellType.SILICON_EXTRACTOR
+                    ):
+                        return  # Don't mark as wall - too close to important object
 
         # Charger
         if "charger" in tag_name:

@@ -194,8 +194,14 @@ class PhaseManager:
         """
         from .state import HarvestPhase
 
-        # Check recharge needs first (highest priority)
-        if self.should_enter_recharge(state, mission_profile):
+        # CRITICAL FIX: Different logic when ALREADY in recharge vs need to enter
+        if state.phase == HarvestPhase.RECHARGE:
+            # Already recharging - stay until fully charged
+            if not self.should_exit_recharge(state, mission_profile):
+                return HarvestPhase.RECHARGE
+            # Else: fully charged, can proceed to other phases below
+        elif self.should_enter_recharge(state, mission_profile):
+            # Not recharging but need to - enter recharge phase
             return HarvestPhase.RECHARGE
 
         # If we have hearts, deliver them

@@ -197,6 +197,14 @@ class PhaseExecutor:
                         else:
                             # Unblock after 100 steps
                             del state.blocked_extractors[extractor.position]
+
+                    # CRITICAL FIX: Skip extractors in dead-end locations (≤1 exit)
+                    # These trap the agent in infinite stuck loops
+                    exit_count = self._count_exits_at_position(extractor.position)
+                    if exit_count <= 1:
+                        self._logger.debug(f"  ⚠️  Skipping extractor at {extractor.position} (dead-end with {exit_count} exits)")
+                        continue
+
                     target_extractors.append(extractor)
 
         # If we found extractors for multiple resource types, prioritize by distance
@@ -751,3 +759,19 @@ class PhaseExecutor:
             if entry.agent_id == state.agent_id:
                 return i + 1
         return 0
+
+    def _count_exits_at_position(self, position: tuple[int, int]) -> int:
+        """Count number of traversable exits from a position.
+
+        Args:
+            position: Position to check
+
+        Returns:
+            Number of traversable neighbors (0-4)
+        """
+        count = 0
+        for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+            nr, nc = position[0] + dr, position[1] + dc
+            if self.map_manager.is_traversable(nr, nc):
+                count += 1
+        return count
