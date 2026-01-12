@@ -389,8 +389,10 @@ class PhaseExecutor:
         # EFFICIENCY FIX: Don't explore if we've already found extractors for all needed resources
         # This prevents excessive wandering and reduces "no landmarks visible" failures
 
-        # Check if we have discovered extractors for all needed resource types
-        needed_resources = []
+        # Check if we have discovered ENOUGH extractors for all needed resource types
+        # Don't explore if we have multiple extractors per resource (some will free up soon)
+        need_to_explore = False
+
         for resource_type in resource_priority:
             # Count discovered extractors (from map_manager)
             extractor_count = 0
@@ -403,14 +405,16 @@ class PhaseExecutor:
             elif resource_type == "silicon":
                 extractor_count = len(self.map_manager.silicon_extractors)
 
-            if extractor_count == 0:
-                needed_resources.append(resource_type)
+            # Need to explore if we have 0-1 extractors for a needed resource
+            # (With only 1, if it's claimed we have no alternatives)
+            if extractor_count <= 1:
+                need_to_explore = True
+                break
 
-        # If we haven't discovered extractors for some resources, we MUST explore
-        # Otherwise, wait/recharge instead of exploring (all extractors are just claimed by teammates)
-        if not needed_resources:
-            # All resource types have been discovered - no need to explore
-            # Try recharging if energy is low, otherwise wait for extractors to become available
+        # If we have multiple extractors for all needed resources, wait instead of exploring
+        if not need_to_explore:
+            # Multiple extractors per resource - one will free up soon
+            # Try recharging if energy is low, otherwise wait
             if state.energy < 150 and state.stations["charger"]:
                 # Navigate to charger to recharge while waiting
                 charger_pos = state.stations["charger"]
