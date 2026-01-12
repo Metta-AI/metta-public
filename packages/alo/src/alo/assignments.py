@@ -34,3 +34,12 @@ def allocate_counts(total: int, weights: Sequence[float], *, allow_zero_total: b
 def build_assignments(total: int, weights: Sequence[float], *, allow_zero_total: bool = False) -> np.ndarray:
     counts = allocate_counts(total, weights, allow_zero_total=allow_zero_total)
     return np.repeat(np.arange(len(counts)), counts)
+
+
+def validate_proportions(proportions: Sequence[float] | None, num_policies: int) -> None:
+    if proportions is None:
+        return
+    if len(proportions) != num_policies:
+        raise ValueError("Number of proportions must match number of policies.")
+    if sum(proportions) <= 0:
+        raise ValueError("Total policy proportion must be positive.")

@@ -1,15 +1,12 @@
-import json
 import logging
 import os
-import subprocess
 import sys
-import tempfile
 import uuid
 from uuid import UUID
 
 from pydantic import BaseModel
 
-from alo.pure_single_episode_runner import PureSingleEpisodeJob, PureSingleEpisodeResult
+from alo.pure_single_episode_runner import PureSingleEpisodeJob, PureSingleEpisodeResult, run_single_episode
 from metta.app_backend.clients.stats_client import StatsClient
 from metta.app_backend.models.job_request import JobRequestUpdate
 from metta.common.auth.auth_config_reader_writer import observatory_auth_config
@@ -55,41 +52,19 @@ def main():
         local_results_uri = "file://results.json"
         local_replay_uri = "file://replay.json.z" if job.replay_uri else None
 
-        with tempfile.NamedTemporaryFile(delete=True) as temp_file:
-            pure_job_spec = {
-                "job": PureSingleEpisodeJob(
-                    policy_uris=job.policy_uris,
-                    assignments=job.assignments,
-                    env=job.env,
-                    results_uri=local_results_uri,
-                    replay_uri=local_replay_uri,
-                    seed=job.seed,
-                    max_action_time_ms=job.max_action_time_ms,
-                ).model_dump(),
-                "device": "cpu",
-                "allow_network": True,
-            }
-            temp_file.write(json.dumps(pure_job_spec).encode("utf-8"))
-            temp_file.flush()
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "alo.pure_single_episode_runner",
-                    temp_file.name,
-                ],
-                capture_output=True,
-                text=True,
-            )
-            if result.returncode != 0:
-                if result.returncode < 0:
-                    # Killed by signal (e.g., OOMKilled sends SIGKILL=-9)
-                    signal_num = -result.returncode
-                    raise RuntimeError(f"Killed by signal {signal_num}")
-                error_output = result.stderr or result.stdout or "No output"
-                if len(error_output) > 200000:
-                    error_output = error_output[:200000] + "\n... (truncated)"
-                raise RuntimeError(f"pure_single_episode_runner failed (exit {result.returncode}):\n{error_output}")
+        run_single_episode(
+            PureSingleEpisodeJob(
+                policy_uris=job.policy_uris,
+                assignments=job.assignments,
+                env=job.env,
+                results_uri=local_results_uri,
+                replay_uri=local_replay_uri,
+                seed=job.seed,
+                max_action_time_ms=job.max_action_time_ms,
+            ),
+            allow_network=True,
+            device="cpu",
+        )
 
         for src, dest, content_type in [
             (local_replay_uri, job.replay_uri, "application/x-compress"),

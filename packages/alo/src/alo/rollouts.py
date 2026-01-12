@@ -6,7 +6,8 @@ from typing import Sequence
 
 import numpy as np
 
-from alo.pure_single_episode_runner import PureSingleEpisodeSpecJob, run_pure_single_episode_from_specs
+from alo.policy_spec_uris import policy_specs_as_uris
+from alo.pure_single_episode_runner import PureSingleEpisodeJob, run_pure_single_episode
 from alo.replay import write_replay
 from mettagrid import MettaGridConfig
 from mettagrid.policy.policy import PolicySpec
@@ -23,15 +24,17 @@ def run_single_episode_rollout(
     replay_path: str | None = None,
     device: str | None = None,
 ) -> EpisodeRolloutResult:
-    job = PureSingleEpisodeSpecJob(
-        policy_specs=list(policy_specs),
-        assignments=assignments.tolist(),
-        env=env_cfg,
-        replay_uri=replay_path,
-        seed=seed,
-        max_action_time_ms=max_action_time_ms,
-    )
-    results, replay = run_pure_single_episode_from_specs(job, device=device)
+    with policy_specs_as_uris(policy_specs) as policy_uris:
+        job = PureSingleEpisodeJob(
+            policy_uris=policy_uris,
+            assignments=assignments.tolist(),
+            env=env_cfg,
+            results_uri=None,
+            replay_uri=replay_path,
+            seed=seed,
+            max_action_time_ms=max_action_time_ms,
+        )
+        results, replay = run_pure_single_episode(job, device=device)
     if replay_path is not None and replay is not None:
         write_replay(replay, replay_path)
 

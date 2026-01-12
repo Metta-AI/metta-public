@@ -6,7 +6,8 @@ import time
 from typing import Dict, List, Tuple
 
 import cogames.policy.nim_agents.agents as na
-from alo.pure_single_episode_runner import PureSingleEpisodeSpecJob, run_pure_single_episode_from_specs
+from alo.policy_spec_uris import policy_specs_as_uris
+from alo.pure_single_episode_runner import PureSingleEpisodeJob, run_pure_single_episode
 from cogames.cli.utils import suppress_noisy_logs
 from cogames.cogs_vs_clips.evals.diagnostic_evals import DIAGNOSTIC_EVALS
 from cogames.cogs_vs_clips.mission import Mission, NumCogsVariant
@@ -155,14 +156,17 @@ def run_eval(experiment_name: str, tag: str, mission_map: Dict[str, Mission], nu
     env_cfg.game.max_steps = MAX_STEPS
 
     policy_spec = PolicySpec(class_path=AGENT_PATH, data_path=None)
-    job = PureSingleEpisodeSpecJob(
-        policy_specs=[policy_spec],
-        assignments=[0] * num_cogs,
-        env=env_cfg,
-        seed=seed,
-        max_action_time_ms=10000,
-    )
-    results, _replay = run_pure_single_episode_from_specs(job, device="cpu")
+    with policy_specs_as_uris([policy_spec]) as policy_uris:
+        job = PureSingleEpisodeJob(
+            policy_uris=policy_uris,
+            assignments=[0] * num_cogs,
+            env=env_cfg,
+            results_uri=None,
+            replay_uri=None,
+            seed=seed,
+            max_action_time_ms=10000,
+        )
+        results, _replay = run_pure_single_episode(job, device="cpu")
 
     total_reward = float(sum(results.rewards))
     hearts_per_agent = total_reward / max(1, num_cogs)

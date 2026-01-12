@@ -5,7 +5,7 @@ from typing import Any, Callable, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from alo.assignments import build_assignments
+from alo.assignments import build_assignments, validate_proportions
 from alo.rollouts import run_multi_episode_rollout
 from mettagrid import MettaGridConfig
 from mettagrid.policy.policy import PolicySpec
@@ -71,13 +71,7 @@ def run_simulations(
     if not policy_specs:
         raise ValueError("At least one policy spec is required")
     for simulation in simulations:
-        proportions = simulation.proportions
-        if proportions is None:
-            continue
-        if len(proportions) != len(policy_specs):
-            raise ValueError("Number of proportions must match number of policies.")
-        if sum(proportions) <= 0:
-            raise ValueError("Total policy proportion must be positive.")
+        validate_proportions(simulation.proportions, len(policy_specs))
 
     # Sequential path for max_workers unset or 1
     if not max_workers or max_workers <= 1 or len(simulations) <= 1:

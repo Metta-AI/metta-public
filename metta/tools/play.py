@@ -8,7 +8,8 @@ import torch
 from pydantic import model_validator
 from rich.console import Console
 
-from alo.pure_single_episode_runner import PureSingleEpisodeSpecJob, run_pure_single_episode_from_specs
+from alo.policy_spec_uris import policy_specs_as_uris
+from alo.pure_single_episode_runner import PureSingleEpisodeJob, run_pure_single_episode
 from metta.app_backend.clients.stats_client import StatsClient
 from metta.common.tool import Tool
 from metta.common.wandb.context import WandbConfig
@@ -83,14 +84,17 @@ class PlayTool(Tool):
         else:
             policy_specs.append(PolicySpec(class_path="mettagrid.policy.random_agent.RandomMultiAgentPolicy"))
 
-        job = PureSingleEpisodeSpecJob(
-            policy_specs=policy_specs,
-            assignments=[0] * env_cfg.game.num_agents,
-            env=env_cfg,
-            seed=self.seed,
-            max_action_time_ms=10000,
-        )
-        episode_results, _replay = run_pure_single_episode_from_specs(job, device=str(device), render_mode=self.render)
+        with policy_specs_as_uris(policy_specs) as policy_uris:
+            job = PureSingleEpisodeJob(
+                policy_uris=policy_uris,
+                assignments=[0] * env_cfg.game.num_agents,
+                env=env_cfg,
+                results_uri=None,
+                replay_uri=None,
+                seed=self.seed,
+                max_action_time_ms=10000,
+            )
+            episode_results, _replay = run_pure_single_episode(job, device=str(device), render_mode=self.render)
 
         # Run the rollout
         logger.info("Starting interactive play session")

@@ -36,7 +36,7 @@ def test_run_single_episode_rollout_writes_replay(monkeypatch: pytest.MonkeyPatc
     def fake_write(replay: object, path: str) -> None:
         calls["replay_path"] = path
 
-    monkeypatch.setattr(rollouts, "run_pure_single_episode_from_specs", fake_run)
+    monkeypatch.setattr(rollouts, "run_pure_single_episode", fake_run)
     monkeypatch.setattr(rollouts, "write_replay", fake_write)
 
     env_cfg = MettaGridConfig.EmptyRoom(num_agents=2, width=2, height=2)

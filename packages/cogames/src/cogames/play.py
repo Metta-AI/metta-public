@@ -7,7 +7,8 @@ from typing import Optional, cast
 
 from rich.console import Console
 
-from alo.pure_single_episode_runner import PureSingleEpisodeSpecJob, run_pure_single_episode_from_specs
+from alo.policy_spec_uris import policy_specs_as_uris
+from alo.pure_single_episode_runner import PureSingleEpisodeJob, run_pure_single_episode
 from alo.replay import write_replay
 from mettagrid import MettaGridConfig
 from mettagrid.policy.policy import PolicySpec
@@ -46,15 +47,17 @@ def play(
         save_replay.mkdir(parents=True, exist_ok=True)
         replay_path = save_replay / f"{uuid.uuid4()}.json.z"
 
-    job = PureSingleEpisodeSpecJob(
-        policy_specs=[policy_spec],
-        assignments=[0] * env_cfg.game.num_agents,
-        env=env_cfg,
-        replay_uri=str(replay_path) if replay_path else None,
-        seed=seed,
-    )
     try:
-        results, replay = run_pure_single_episode_from_specs(job, device="cpu", render_mode=render_mode)
+        with policy_specs_as_uris([policy_spec]) as policy_uris:
+            job = PureSingleEpisodeJob(
+                policy_uris=policy_uris,
+                assignments=[0] * env_cfg.game.num_agents,
+                env=env_cfg,
+                results_uri=None,
+                replay_uri=str(replay_path) if replay_path else None,
+                seed=seed,
+            )
+            results, replay = run_pure_single_episode(job, device="cpu", render_mode=render_mode)
     except KeyboardInterrupt:
         logger.info("Interrupted; ending episode early.")
         return
