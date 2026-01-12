@@ -32,8 +32,7 @@ def main():
         job_data = stats_client.get_job(job_id)
         logger.info(f"Started job {job_id}")
 
-        job_payload = job_data.job
-        job = PureSingleEpisodeJob.model_validate(job_payload)
+        job = PureSingleEpisodeJob.model_validate(job_data.job)
 
         local_results_uri = "file://results.json"
         local_replay_uri = "file://replay.json.z" if job.replay_uri else None
@@ -71,10 +70,7 @@ def main():
                 policy_version = MettaSchemeResolver(stats_server_uri).get_policy_version(policy_uri)
                 policy_version_ids.append(policy_version.id)
 
-        extra_tags = {}
-        if isinstance(job_payload, dict):
-            extra_tags = job_payload.get("episode_tags") or {}
-        episode_tags = {"job_id": str(job_id), **extra_tags}
+        episode_tags = {"job_id": str(job_id), **job.episode_tags}
         episode_id = write_single_episode_to_observatory(
             replay_uri=job.replay_uri,
             assignments=job.assignments,

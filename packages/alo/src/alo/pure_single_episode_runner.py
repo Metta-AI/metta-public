@@ -3,7 +3,7 @@ import socket
 import sys
 from contextlib import contextmanager, nullcontext
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from mettagrid import MettaGridConfig
 from mettagrid.policy.loader import AgentPolicy, PolicyEnvInterface, initialize_or_load_policy
@@ -33,6 +33,7 @@ class PureSingleEpisodeJob(BaseModel):
     seed: int = 0
 
     max_action_time_ms: int = 10000
+    episode_tags: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_replay_uri(self) -> "PureSingleEpisodeJob":
