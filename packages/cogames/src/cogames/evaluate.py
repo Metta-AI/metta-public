@@ -74,6 +74,7 @@ def evaluate(
 
         progress_label = f"Simulating ({mission_name})"
         with typer.progressbar(length=episodes, label=progress_label) as progress:
+
             def _on_progress(_episode_idx: int, _result: object) -> None:
                 progress.update(1)
 
