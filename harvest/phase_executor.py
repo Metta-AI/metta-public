@@ -108,6 +108,11 @@ class PhaseExecutor:
 
         # STUCK RECOVERY: If stuck, clear cached paths and try exploration
         if state.stuck_recovery_active:
+            # Auto-exit stuck recovery after 50 steps to prevent infinite loops
+            if state.step_count - state.stuck_recovery_start_step > 50:
+                state.stuck_recovery_active = False
+                state.forced_exploration_direction = None
+
             state.cached_path = None
             state.cached_path_target = None
 
@@ -179,10 +184,19 @@ class PhaseExecutor:
             resource_priority.append("silicon")
 
         # Find unclaimed extractors for ALL needed resource types
+        # Filter out recently blocked extractors (blocked within last 100 steps)
         for resource_type in resource_priority:
             unclaimed = self.team_coordinator.get_unclaimed_extractors(state, resource_type)
             for extractor in unclaimed:
                 if extractor.resource_type in (resource_type, f"{resource_type}_a"):
+                    # Skip if this extractor was recently blocked
+                    if extractor.position in state.blocked_extractors:
+                        blocked_step = state.blocked_extractors[extractor.position]
+                        if state.step_count - blocked_step < 100:
+                            continue  # Skip recently blocked extractors
+                        else:
+                            # Unblock after 100 steps
+                            del state.blocked_extractors[extractor.position]
                     target_extractors.append(extractor)
 
         # If we found extractors for multiple resource types, prioritize by distance
@@ -233,12 +247,33 @@ class PhaseExecutor:
                         alt_action = self._get_alternative_direction(state, extractor_pos, action_name)
                         if alt_action:
                             return alt_action, "navigate_to_claimed_extractor_avoiding_teammate"
+                    # Navigation succeeding - reset failure counter
+                    state.current_claim_nav_failures = 0
+                    state.last_claim_position = extractor_pos
                     return action_name, f"navigate_to_claimed_extractor_{extractor_pos}"
                 else:
-                    # Path blocked, release claim and try different extractor
-                    if extractor_pos in state.resource_claims:
-                        del state.resource_claims[extractor_pos]
-                    return "noop", "released_claim_path_blocked"
+                    # Path blocked - track failures for THIS specific claim
+                    if state.last_claim_position != extractor_pos:
+                        # New claim - reset counter
+                        state.current_claim_nav_failures = 0
+                        state.last_claim_position = extractor_pos
+
+                    state.current_claim_nav_failures += 1
+
+                    # Only release claim after 5 consecutive failures to avoid vibe thrashing
+                    if state.current_claim_nav_failures >= 5:
+                        # Multiple failures - release claim and mark blocked
+                        failure_count = state.current_claim_nav_failures
+                        if extractor_pos in state.resource_claims:
+                            del state.resource_claims[extractor_pos]
+                        state.blocked_extractors[extractor_pos] = state.step_count
+                        state.current_claim_nav_failures = 0
+                        state.last_claim_position = None
+                        return "noop", f"released_claim_after_{failure_count}_failures"
+                    else:
+                        # Keep claim and retry pathfinding - don't release immediately
+                        # The agent might just need to wait or position might correct via triangulation
+                        return "noop", f"path_blocked_attempt_{state.current_claim_nav_failures}/5_retrying"
 
         # No current claim - find and claim closest unclaimed extractor
         if target_extractors:
@@ -256,6 +291,10 @@ class PhaseExecutor:
             if self.team_coordinator.claim_extractor(
                 state, closest.position, closest.resource_type, estimated_steps
             ):
+                # New claim - reset navigation failure counter
+                state.current_claim_nav_failures = 0
+                state.last_claim_position = closest.position
+
                 # Check if we're already ON the extractor we just claimed
                 if current_pos == closest.position:
                     # Already on the extractor - use it immediately!
@@ -273,48 +312,8 @@ class PhaseExecutor:
                 # Claim failed (someone else claimed it)
                 return "noop", "claim_failed_extractor_taken"
 
-        # No unclaimed extractors available - check if we should wait for cooldowns
-        # If all extractors for a needed resource are on cooldown and cooldown is short,
-        # wait near the extractor instead of endless exploration
-
-        # Find extractors on cooldown for resources we need
-        resources_on_cooldown = {}
-        agent_pos = (state.row, state.col)  # Define position variable before lambda
-        for resource_type in resource_priority:
-            all_extractors = state.extractors.get(resource_type, [])
-            if all_extractors:
-                # Find extractor with shortest cooldown
-                min_cooldown = min((ext.cooldown_remaining for ext in all_extractors), default=999)
-                closest_extractor = min(
-                    all_extractors,
-                    key=lambda ext: (
-                        ext.cooldown_remaining,  # Prefer lower cooldown
-                        abs(ext.position[0] - agent_pos[0]) + abs(ext.position[1] - agent_pos[1])  # Then by distance
-                    ),
-                    default=None
-                )
-                if min_cooldown > 0 and min_cooldown < 300:  # Cooldown worth waiting for (255 is standard)
-                    resources_on_cooldown[resource_type] = (closest_extractor, min_cooldown)
-
-        # If we have resources on short cooldown, navigate near the extractor and wait
-        if resources_on_cooldown:
-            # Pick the resource with shortest cooldown
-            best_resource, (best_extractor, cooldown) = min(
-                resources_on_cooldown.items(),
-                key=lambda item: item[1][1]  # Sort by cooldown time
-            )
-
-            # Navigate near the extractor (adjacent, not onto it)
-            action = self.pathfinding_manager.navigate_to_position(
-                state, best_extractor.position, reach_adjacent=True
-            )
-            if action:
-                return action.name, f"wait_for_{best_resource}_cooldown_{cooldown}"
-            else:
-                # Already near it - wait with NOOP
-                return "noop", f"waiting_for_{best_resource}_cooldown_{cooldown}"
-
         # No unclaimed extractors available - explore to find more
+        # (Simplified: removed cooldown waiting - just explore when extractors unavailable)
 
         # When stuck, use forced direction consistently to avoid oscillation
         if state.stuck_recovery_active and state.forced_exploration_direction:
@@ -343,9 +342,9 @@ class PhaseExecutor:
             )
             if action:
                 state.frontier_target_commitment_steps += 1
-                # Clear commitment after 20 steps or if we reached it
+                # Clear commitment after 10 steps or if we reached it (reduced from 20 for faster response)
                 current_pos = (state.row, state.col)
-                if (state.frontier_target_commitment_steps >= 20 or
+                if (state.frontier_target_commitment_steps >= 10 or
                     current_pos == state.committed_frontier_target):
                     state.committed_frontier_target = None
                     state.frontier_target_commitment_steps = 0
@@ -360,7 +359,7 @@ class PhaseExecutor:
             state.committed_direction_steps > 0):
             direction = state.committed_exploration_direction
             state.committed_direction_steps -= 1
-            return direction, f"committed_direction_step_{15 - state.committed_direction_steps}/15"
+            return direction, f"committed_direction_step_{8 - state.committed_direction_steps}/8"
 
         # 3. No active commitment - choose a NEW strategy and commit to it
         # Try frontier-based exploration first
