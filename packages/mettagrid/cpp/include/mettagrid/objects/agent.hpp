@@ -10,15 +10,12 @@
 
 #include "core/types.hpp"
 #include "objects/agent_config.hpp"
-#include "objects/alignable.hpp"
 #include "objects/constants.hpp"
-#include "objects/has_inventory.hpp"
-#include "objects/usable.hpp"
 #include "systems/stats_tracker.hpp"
 
 class ObservationEncoder;
 
-class Agent : public GridObject, public HasInventory, public Usable, public Alignable {
+class Agent : public GridObject {
 public:
   ObservationType group;
   short frozen;
@@ -43,11 +40,7 @@ public:
   // Damage configuration
   DamageConfig damage_config;
 
-  Agent(GridCoord r,
-        GridCoord c,
-        const AgentConfig& config,
-        const std::vector<std::string>* resource_names,
-        const std::unordered_map<std::string, ObservationType>* feature_ids = nullptr);
+  Agent(GridCoord r, GridCoord c, const AgentConfig& config, const std::vector<std::string>* resource_names);
 
   void init(RewardType* reward_ptr);
 
