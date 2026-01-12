@@ -141,11 +141,12 @@ class DeadEndEscapeManager:
         for i in range(len(state.position_history) - 1, -1, -1):
             hist_pos = state.position_history[i]
 
-            # Skip if this is current position or a known dead end
-            if hist_pos == current_pos or hist_pos in state.dead_end_positions:
+            # Skip if this is current position
+            if hist_pos == current_pos:
                 continue
 
-            # Check if this is a junction
+            # Check if this is a junction (3+ exits)
+            # Dead-ends are OK to check - we might have incorrectly marked them
             exits = self._count_exits(hist_pos, map_manager)
             if exits < 3:
                 continue
@@ -329,10 +330,8 @@ class DeadEndEscapeManager:
             if not map_manager.is_traversable(target_r, target_c):
                 continue
 
-            # Skip known dead ends
-            if (target_r, target_c) in state.dead_end_positions:
-                continue
-
+            # Dead-ends are OK - they're just areas we explored before
+            # We can still walk through them
             available.append(direction)
 
         return available
@@ -416,8 +415,8 @@ class DeadEndEscapeManager:
                 if not map_manager.is_traversable(nr, nc):
                     continue
 
-                if neighbor in state.dead_end_positions:
-                    continue
+                # Dead-ends are OK to traverse - they're just explored areas
+                # We can walk through them when searching for paths
 
                 visited.add(neighbor)
                 queue.append(neighbor)

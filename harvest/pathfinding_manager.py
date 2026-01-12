@@ -585,9 +585,9 @@ class PathfindingManager:
                 backtrack_r = current_pos[0] + dr
                 backtrack_c = current_pos[1] + dc
 
-                # Only backtrack if the next cell is traversable AND not a known dead-end
-                if (map_manager.is_traversable(backtrack_r, backtrack_c) and
-                    (backtrack_r, backtrack_c) not in state.dead_end_positions):
+                # Only backtrack if the next cell is traversable
+                # Dead-ends are OK to traverse - they just mean we explored that area before
+                if map_manager.is_traversable(backtrack_r, backtrack_c):
                     # Found a backtrack direction!
                     best_direction = self._delta_to_direction(dr, dc)
                     if best_direction:
@@ -635,6 +635,40 @@ class PathfindingManager:
                 # Additional diagnostic: check if we've been incorrectly marking cells as DEAD_END
                 self._logger.error(f"  Dead-end positions count: {len(state.dead_end_positions)}")
                 self._logger.error(f"  Recent position history: {state.position_history[-10:]}")
+
+                # CRITICAL ESCAPE: When completely trapped, clear dead-end markers and try backtracking
+                if len(state.position_history) >= 3:
+                    # Clear dead-end positions - we may have incorrectly marked cells
+                    state.dead_end_positions.clear()
+                    self._logger.warning("  🧹 ESCAPE: Cleared all dead-end markers")
+
+                    # Try to backtrack to a previous position
+                    for i in range(min(5, len(state.position_history) - 1)):
+                        prev_pos = state.position_history[-(i + 2)]  # Skip current position
+                        if prev_pos != current_pos:
+                            # Calculate direction to previous position
+                            dr = prev_pos[0] - current_pos[0]
+                            dc = prev_pos[1] - current_pos[1]
+
+                            # Find matching direction
+                            for direction, (delta_r, delta_c) in self._move_deltas.items():
+                                if delta_r == dr and delta_c == dc:
+                                    # Check if we can actually move there
+                                    if map_manager.is_traversable(prev_pos[0], prev_pos[1]):
+                                        best_direction = direction
+                                        self._logger.warning(f"  🔙 ESCAPE: Backtracking to {prev_pos} via {direction}")
+                                        break
+
+                            if best_direction:
+                                break
+
+                # LAST RESORT: If still trapped, try ANY direction to force movement
+                if not best_direction:
+                    self._logger.warning("  ⚠️ LAST RESORT: Trying any direction to escape")
+                    for direction in ["north", "south", "east", "west"]:
+                        best_direction = direction
+                        self._logger.warning(f"  🎲 DESPERATE MOVE: Attempting {direction}")
+                        break
 
         if best_direction:
             # Commit to this direction to avoid oscillation, but not too long to avoid traps

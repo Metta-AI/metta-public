@@ -244,13 +244,21 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 # updated position. Calling verify_move would cause false failures because
                 # landmarks were stored BEFORE triangulation updated the position.
             else:
-                # No triangulation - ALWAYS trust the game (dead reckoning only)
-                # Verification causes position drift when landmarks are unreliable
-                # Better to have slightly wrong position that follows game than completely wrong frozen position
+                # No triangulation - use dead reckoning WITH verification
+                # Update position optimistically, then verify
+                old_row, old_col = state.row, state.col
                 state.row += dr
                 state.col += dc
-                state.consecutive_failed_moves = 0
-                state.last_successful_move_step = state.step_count
+
+                # Verify the move succeeded using energy/landmarks
+                move_succeeded = self.position_tracker.verify_move(state, direction, move_deltas)
+
+                if not move_succeeded:
+                    # Move failed - revert position update to prevent drift
+                    state.row, state.col = old_row, old_col
+                    self._logger.debug(
+                        f"  POSITION: Move {direction} failed, reverted to ({old_row}, {old_col})"
+                    )
 
         # BREADCRUMB NAVIGATION: Drop breadcrumbs when moving away from base
         # This helps agent find way back when triangulation fails ("no landmarks visible")

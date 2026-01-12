@@ -53,7 +53,8 @@ class ExplorationManager:
         """
         dir_offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
 
-        # Step 1: Find passable directions (not blocked, not dead-ends)
+        # Step 1: Find passable directions (not blocked by walls)
+        # Dead-ends are OK to traverse - they just mean we explored that area before
         passable_directions = []
         for direction in ["north", "south", "east", "west"]:
             if not self._is_direction_clear(state, direction):
@@ -62,14 +63,11 @@ class ExplorationManager:
             dr, dc = dir_offsets[direction]
             target_r, target_c = state.row + dr, state.col + dc
 
-            # Skip dead-ends
-            if (target_r, target_c) in state.dead_end_positions:
-                continue
-
+            # All traversable directions are valid, including previously explored dead-ends
             passable_directions.append((direction, target_r, target_c))
 
         if not passable_directions:
-            # All directions blocked or lead to dead-ends - noop
+            # All directions blocked by walls - noop
             return "north"  # Default fallback
 
         # Step 2: Corridor detection - check if we're in a narrow passage
