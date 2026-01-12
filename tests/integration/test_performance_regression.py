@@ -174,6 +174,7 @@ class TestBufferSharingRegression:
 
         print("✅ Memory allocation pattern detection working correctly")
 
+    @pytest.mark.gpu
     def test_gpu_compatibility_check(self):
         """
         Test GPU compatibility when CUDA is available.

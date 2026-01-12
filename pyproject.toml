@@ -127,7 +127,11 @@ filterwarnings = [
   "ignore::DeprecationWarning:wandb.analytics.sentry",
   "ignore:The @wait_container_is_ready decorator is deprecated.*:DeprecationWarning",
 ]
-markers = ["slow: marks tests as slow (deselect with '-m \"not slow\"')"]
+markers = [
+  "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+  "gpu: marks tests as requiring GPU hardware",
+  "verbose: marks tests to display verbose output",
+]
 console_output_style = "progress"
 addopts = "-n auto --import-mode=importlib --ignore-glob=**/bazel-*"
 pythonpath = [".", "packages/mettagrid/python/src"]

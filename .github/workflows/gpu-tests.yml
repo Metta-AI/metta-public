@@ -1,0 +1,172 @@
+name: "GPU Tests"
+
+# This workflow runs tests that require GPU hardware.
+# It uses GitHub's GPU-powered runners with NVIDIA T4 GPUs.
+#
+# Setup:
+# 1. Go to repository/organization Settings → Actions → Runners
+# 2. Click "New runner" → "New GitHub-hosted runner"
+# 3. Name it (e.g., "ubuntu-20.04-gpu" or "ubuntu-22.04-gpu")
+# 4. Select Platform: Linux
+# 5. Under "Partner" tab, select "NVIDIA GPU-Optimized Image for AI and HPC"
+# 6. Choose a GPU-powered hardware size (e.g., 4-core with T4 GPU)
+# 7. Set max concurrency as needed
+# 8. Update the 'runs-on' field below to match your runner label
+#
+# Documentation:
+# - GPU runners announcement: https://github.blog/changelog/2024-07-08-github-actions-gpu-hosted-runners-are-now-generally-available
+# - Managing larger runners: https://docs.github.com/actions/using-github-hosted-runners/about-larger-runners
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, labeled]
+  push:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'merge_group' && github.event.merge_group.head_ref || github.ref }}
+  cancel-in-progress: true
+
+# Set default permissions
+permissions:
+  checks: write
+  pull-requests: write
+
+env:
+  HYDRA_FULL_ERROR: 1
+  VENV_PATH: .venv
+
+jobs:
+  # Check if CI should run based on Graphite's stack position
+  graphite-ci-optimizer:
+    name: "Graphite CI Optimizer"
+    if: |
+      !contains(github.event.pull_request.labels.*.name, 'skip-ci') ||
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    outputs:
+      should_skip: ${{ steps.graphite_ci.outputs.skip || 'false' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Detect PR context
+        id: detect-pr
+        uses: ./.github/actions/detect-external-pr
+
+      - name: Graphite CI Optimizer
+        id: graphite_ci
+        if: steps.detect-pr.outputs.is_external != 'true'
+        uses: withgraphite/graphite-ci-action@main
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          graphite_token: ${{ secrets.GRAPHITE_TOKEN }}
+
+  # Check if any source code files have changed
+  setup-checks:
+    name: "Set up for GPU tests"
+    needs: graphite-ci-optimizer
+    if: |
+      (needs.graphite-ci-optimizer.outputs.should_skip == 'false') &&
+      (!contains(github.event.pull_request.labels.*.name, 'skip-ci') ||
+       github.event_name == 'push' ||
+       github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'merge_group')
+    runs-on: ubuntu-latest
+    outputs:
+      has_relevant_changes: ${{ steps.check_py_files.outputs.has_relevant_changes }}
+      is_external: ${{ steps.detect-pr.outputs.is_external }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Detect PR context
+        id: detect-pr
+        uses: ./.github/actions/detect-external-pr
+
+      - name: Check for file changes
+        id: check_py_files
+        uses: ./.github/actions/file-changes
+        with:
+          patterns: "**/*.py,**/*.cpp,**/*.hpp,**/*.toml,**/conftest.py,**/pyproject.toml,**/pytest.ini,.github/workflows/*.yml"
+          specific_files: "uv.lock"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  gpu-tests:
+    name: "Tests - GPU"
+    needs: [graphite-ci-optimizer, setup-checks]
+    if: |
+      (needs.graphite-ci-optimizer.outputs.should_skip == 'false') &&
+      (needs.setup-checks.outputs.has_relevant_changes == 'true' || github.event_name == 'workflow_dispatch')
+    # IMPORTANT: Update this to match your GPU runner label
+    # The runner must be configured in Settings → Actions → Runners
+    runs-on: ubuntu-gpu-t4-4core
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Verify GPU availability
+        run: |
+          echo "Checking for NVIDIA GPU..."
+          nvidia-smi
+          echo "GPU check passed!"
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup-environment
+
+      - name: Configure Datadog
+        if: needs.setup-checks.outputs.is_external != 'true'
+        uses: datadog/test-visibility-github-action@v2
+        with:
+          languages: python
+          api_key: ${{ secrets.DD_API_KEY }}
+
+      - name: Run GPU tests
+        shell: bash
+        run: |
+          set -eo pipefail
+          uv run python .github/scripts/run_ci_stage.py gpu-tests
+
+      - name: Upload GPU test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpu-test-results
+          path: |
+            .pytest_cache/
+            **/test-results/
+          retention-days: 7
+
+  gpu-tests-summary:
+    name: "GPU Tests Summary"
+    needs: [gpu-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check GPU tests did not fail
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const needs = ${{ toJSON(needs) }};
+            const results = Object.values(needs).map(j => j.result || '').join(',');
+            core.info(`GPU test job results: ${results}`);
+
+            if (results.includes('failure')) {
+              core.setFailed('GPU tests failed');
+              return;
+            }
+            if (results.includes('cancelled')) {
+              core.notice('GPU tests were cancelled');
+            } else {
+              core.info('GPU tests completed successfully');
+            }
+
+
+

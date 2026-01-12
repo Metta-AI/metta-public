@@ -7,6 +7,7 @@ GitHub Actions workflow calls individual stages:
   - uv run metta ci --stage lint
   - uv run metta ci --stage pyright
   - uv run metta ci --stage python-tests-and-benchmarks
+  - uv run metta ci --stage gpu-tests
   - uv run metta ci --stage cpp-tests
   - uv run metta ci --stage cpp-benchmarks
   - uv run metta ci --stage recipe-tests
@@ -189,6 +190,20 @@ def _run_recipe_tests(*, verbose: bool = False, name_filter: str | None = None, 
     return CheckResult("Recipe Tests", passed)
 
 
+def _run_gpu_tests(
+    *,
+    verbose: bool = False,
+    extra_args: Sequence[str] | None = None,
+) -> CheckResult:
+    _print_header("GPU Tests")
+
+    cmd = ["uv", "run", "metta", "pytest", "-m", "gpu"]
+    cmd.extend(_normalize_python_stage_args(extra_args))
+    passed = _run_command(cmd, "GPU tests", verbose=verbose)
+
+    return CheckResult("GPU Tests", passed)
+
+
 _CHECK_PYRIGHT_PACKAGES = [
     "packages/cogames",
     "app_backend",
@@ -225,6 +240,7 @@ stages: dict[str, StageRunner] = {
     "lint": lambda v, args, name, _: _run_lint(verbose=v, extra_args=args),
     "pyright": lambda v, args, name, _: _run_pyright(verbose=v, extra_args=args),
     "python-tests-and-benchmarks": lambda v, args, name, _: _run_python_tests(verbose=v, extra_args=args),
+    "gpu-tests": lambda v, args, name, _: _run_gpu_tests(verbose=v, extra_args=args),
     "cpp-tests": lambda v, args, name, _: _run_cpp_tests(verbose=v, extra_args=args),
     "cpp-benchmarks": lambda v, args, name, _: _run_cpp_benchmarks(verbose=v, extra_args=args),
     "nim-tests": lambda v, args, name, _: _run_nim_tests(verbose=v, extra_args=args),
