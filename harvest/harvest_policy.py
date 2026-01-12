@@ -250,6 +250,49 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 state.consecutive_failed_moves = 0
                 state.last_successful_move_step = state.step_count
 
+        # BREADCRUMB NAVIGATION: Drop breadcrumbs when moving away from base
+        # This helps agent find way back when triangulation fails ("no landmarks visible")
+        current_pos = (state.row, state.col)
+        assembler_pos = state.stations.get("assembler")
+        chest_pos = state.stations.get("chest")
+
+        # Clear breadcrumbs when agent is back at base (near assembler or chest)
+        if assembler_pos:
+            dist_to_assembler = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
+            if dist_to_assembler <= 3 and len(state.breadcrumbs) > 5:
+                # Back at base - clear old breadcrumbs for fresh trail next time
+                state.breadcrumbs = []
+        elif chest_pos:
+            dist_to_chest = abs(current_pos[0] - chest_pos[0]) + abs(current_pos[1] - chest_pos[1])
+            if dist_to_chest <= 3 and len(state.breadcrumbs) > 5:
+                state.breadcrumbs = []
+
+        if assembler_pos and triangulated:
+            # Only drop breadcrumbs when we have good position (triangulation succeeded)
+            # Drop breadcrumb every 5 cells or if we don't have many yet
+            should_drop = False
+
+            if len(state.breadcrumbs) == 0:
+                should_drop = True  # First breadcrumb
+            elif len(state.breadcrumbs) < 10:
+                # Drop frequently early on to establish path
+                last_crumb = state.breadcrumbs[-1]
+                distance = abs(current_pos[0] - last_crumb[0]) + abs(current_pos[1] - last_crumb[1])
+                if distance >= 3:
+                    should_drop = True
+            else:
+                # Drop less frequently once we have a good trail
+                last_crumb = state.breadcrumbs[-1]
+                distance = abs(current_pos[0] - last_crumb[0]) + abs(current_pos[1] - last_crumb[1])
+                if distance >= 5:
+                    should_drop = True
+
+            if should_drop:
+                state.breadcrumbs.append(current_pos)
+                state.last_breadcrumb_step = state.step_count
+                # Keep breadcrumbs list manageable (max 30 recent breadcrumbs)
+                if len(state.breadcrumbs) > 30:
+                    state.breadcrumbs = state.breadcrumbs[-30:]
 
         # Clear using_object_this_step flag for next step
         state.using_object_this_step = False

@@ -316,7 +316,8 @@ class PhaseExecutor:
             if assembler_pos:
                 # Prioritize extractors near assembler to reduce navigation distance
                 # Use exploration_radius to control how far agents will venture
-                exploration_radius = 20  # cells from assembler
+                # REDUCED from 20 to 15 to keep within landmark visibility range
+                exploration_radius = 15  # cells from assembler
 
                 # Separate extractors into nearby (safe) and distant (risky)
                 nearby_extractors = []
@@ -384,8 +385,41 @@ class PhaseExecutor:
                 # Claim failed (someone else claimed it)
                 return "noop", "claim_failed_extractor_taken"
 
-        # No unclaimed extractors available - explore to find more
-        # (Simplified: removed cooldown waiting - just explore when extractors unavailable)
+        # No unclaimed extractors available - check if exploration is necessary
+        # EFFICIENCY FIX: Don't explore if we've already found extractors for all needed resources
+        # This prevents excessive wandering and reduces "no landmarks visible" failures
+
+        # Check if we have discovered extractors for all needed resource types
+        needed_resources = []
+        for resource_type in resource_priority:
+            # Count discovered extractors (from map_manager)
+            extractor_count = 0
+            if resource_type == "carbon":
+                extractor_count = len(self.map_manager.carbon_extractors)
+            elif resource_type == "oxygen":
+                extractor_count = len(self.map_manager.oxygen_extractors)
+            elif resource_type == "germanium":
+                extractor_count = len(self.map_manager.germanium_extractors)
+            elif resource_type == "silicon":
+                extractor_count = len(self.map_manager.silicon_extractors)
+
+            if extractor_count == 0:
+                needed_resources.append(resource_type)
+
+        # If we haven't discovered extractors for some resources, we MUST explore
+        # Otherwise, wait/recharge instead of exploring (all extractors are just claimed by teammates)
+        if not needed_resources:
+            # All resource types have been discovered - no need to explore
+            # Try recharging if energy is low, otherwise wait for extractors to become available
+            if state.energy < 150 and state.stations["charger"]:
+                # Navigate to charger to recharge while waiting
+                charger_pos = state.stations["charger"]
+                action = self.pathfinding_manager.navigate_to_position(state, charger_pos)
+                if action:
+                    return action.name, "recharging_while_waiting_for_extractors"
+
+            # Just wait - don't explore unnecessarily
+            return "noop", "waiting_for_extractors_to_free_up"
 
         # When stuck, use forced direction consistently to avoid oscillation
         if state.stuck_recovery_active and state.forced_exploration_direction:
@@ -554,10 +588,33 @@ class PhaseExecutor:
                         return alt_action, "navigate_to_assembler_avoiding_teammate"
                 return action_name, f"navigate_to_assembler_{assembler_pos}"
             else:
-                # EMERGENCY NAVIGATION: If pathfinding fails, try desperate movement toward assembler
+                # EMERGENCY NAVIGATION: If pathfinding fails, try multiple recovery strategies
                 # This gives agent a chance to unstuck when normal pathfinding fails
                 steps_in_assemble = state.step_count - state.assemble_phase_start_step
-                if steps_in_assemble >= 50:  # After 50 steps stuck, try emergency nav
+
+                # STRATEGY 1: Use breadcrumbs to retrace path back toward base (preferred)
+                if steps_in_assemble >= 30 and state.breadcrumbs:
+                    # Find closest breadcrumb and navigate toward it
+                    closest_crumb = None
+                    min_dist = float('inf')
+                    for crumb in state.breadcrumbs:
+                        dist = abs(crumb[0] - current_pos[0]) + abs(crumb[1] - current_pos[1])
+                        if dist < min_dist and dist > 0:  # Don't target current position
+                            min_dist = dist
+                            closest_crumb = crumb
+
+                    if closest_crumb and min_dist <= 20:  # Only if breadcrumb is reasonably close
+                        # Try to navigate to this breadcrumb
+                        action = self.pathfinding_manager.navigate_to_position(state, closest_crumb)
+                        if action:
+                            if self._logger:
+                                self._logger.info(
+                                    f"  BREADCRUMB NAV: Following breadcrumb to {closest_crumb} (dist={min_dist})"
+                                )
+                            return action.name, f"breadcrumb_navigation_to_{closest_crumb}"
+
+                # STRATEGY 2: Greedy movement toward assembler (fallback)
+                if steps_in_assemble >= 50:  # After 50 steps stuck, try greedy movement
                     # Calculate direction toward assembler (simple heuristic)
                     dr = assembler_pos[0] - current_pos[0]
                     dc = assembler_pos[1] - current_pos[1]

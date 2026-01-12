@@ -246,6 +246,10 @@ class HarvestState:
     gather_phase_start_step: int = 0
     assembler_blocked_until_step: int = 0  # Temporarily blacklist assembler after timeout
 
+    # BREADCRUMB NAVIGATION: Track path from base for return navigation
+    breadcrumbs: list[tuple[int, int]] = field(default_factory=list)  # Positions on path from base
+    last_breadcrumb_step: int = 0  # Step when last breadcrumb was dropped
+
     # TEAM COORDINATION: Multi-agent gameplay support
     team_state: TeamState = TeamState.SOLO
     teammates: dict[int, TeammateState] = field(default_factory=dict)
