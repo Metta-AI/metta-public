@@ -12,6 +12,8 @@ from opentelemetry.trace import SpanKind
 from opentelemetry.trace.status import Status, StatusCode
 from pydantic import BaseModel
 from sqlalchemy.orm import selectinload
+
+from alo.scoring import compute_average_scores_per_agent
 from sqlmodel import col, select
 
 # pyright: reportArgumentType=false
@@ -287,17 +289,26 @@ class CommissionerBase(ABC):
         updated = 0
         for match, episode_id in matches_needing_scores:
             episode_scores = scores_by_episode.get(episode_id, {})
+            sorted_players = sorted(match.players, key=lambda x: x.policy_index)
+            policy_version_ids: list[UUID] = []
+            for mp in sorted_players:
+                if mp.policy_index >= len(policy_version_ids):
+                    policy_version_ids.append(mp.pool_player.policy_version_id)
+            per_agent_scores = compute_average_scores_per_agent(
+                episode_scores,
+                assignments=match.assignments or [],
+                policy_version_ids=policy_version_ids,
+            )
             for mp in match.players:
                 if mp.score is not None:
                     continue
                 pv_id = mp.pool_player.policy_version_id
-                if pv_id in episode_scores:
-                    total_reward = episode_scores[pv_id]
-                    agent_count = match.assignments.count(mp.policy_index) if match.assignments else 1
-                    mp.score = total_reward / max(agent_count, 1)
+                if pv_id in per_agent_scores:
+                    total_reward = episode_scores.get(pv_id, 0.0)
+                    mp.score = per_agent_scores[pv_id]
                     logger.info(
                         f"Score calc: match={match.id}, pv={pv_id}, "
-                        f"total_reward={total_reward}, agent_count={agent_count}, score={mp.score}"
+                        f"total_reward={total_reward}, score={mp.score}"
                     )
                     updated += 1
 

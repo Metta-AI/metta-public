@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol, Sequence
+from typing import Mapping, Protocol, Sequence
 from uuid import UUID
 
 import numpy as np
@@ -42,6 +42,23 @@ def compute_weighted_scores(
             weight_totals[pv] += weight
 
     return {pv: weighted_sums[pv] / weight_totals[pv] if weight_totals[pv] > 0 else 0.0 for pv in policy_version_ids}
+
+
+def compute_average_scores_per_agent(
+    total_scores: Mapping[UUID, float],
+    assignments: Sequence[int],
+    policy_version_ids: Sequence[UUID],
+) -> dict[UUID, float]:
+    agent_counts: dict[UUID, int] = {}
+    for policy_idx in assignments:
+        if policy_idx < len(policy_version_ids):
+            pv = policy_version_ids[policy_idx]
+            agent_counts[pv] = agent_counts.get(pv, 0) + 1
+
+    return {
+        pv: total_score / max(agent_counts.get(pv, 0), 1)
+        for pv, total_score in total_scores.items()
+    }
 
 
 def value_over_replacement(candidate_score: float, replacement_score: float) -> float:

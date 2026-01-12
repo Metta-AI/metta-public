@@ -9,6 +9,7 @@ import pytest
 from alo.scoring import (
     VorScenarioSummary,
     VorTotals,
+    compute_average_scores_per_agent,
     compute_weighted_scores,
     overall_value_over_replacement,
     summarize_vor_scenario,
@@ -58,6 +59,20 @@ def test_compute_weighted_scores() -> None:
 
     assert scores[policy_a] == pytest.approx(1.0)
     assert scores[policy_b] == pytest.approx(1.5)
+
+
+def test_compute_average_scores_per_agent() -> None:
+    policy_a = UUID(int=1)
+    policy_b = UUID(int=2)
+    totals = {policy_a: 10.0, policy_b: 9.0}
+    scores = compute_average_scores_per_agent(
+        totals,
+        assignments=[0, 0, 1, 1, 1],
+        policy_version_ids=[policy_a, policy_b],
+    )
+
+    assert scores[policy_a] == pytest.approx(5.0)
+    assert scores[policy_b] == pytest.approx(3.0)
 
 
 def test_value_over_replacement() -> None:
