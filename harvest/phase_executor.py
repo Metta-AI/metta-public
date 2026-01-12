@@ -1000,10 +1000,12 @@ class PhaseExecutor:
         for extractor in scarce_extractors:
             if hasattr(extractor, 'cooldown_remaining') and extractor.cooldown_remaining > 0:
                 # Scarce resource on cooldown - schedule revisit
+                from .state import ExtractorRevisit
                 revisit_step = state.step_count + extractor.cooldown_remaining
-                state.extractors_to_revisit[extractor.position] = (
-                    extractor.resource_type,
-                    revisit_step
+                state.extractors_to_revisit[extractor.position] = ExtractorRevisit(
+                    position=extractor.position,
+                    resource_type=extractor.resource_type,
+                    revisit_after_step=revisit_step
                 )
                 unavailable_for_revisit.append(extractor)
             else:

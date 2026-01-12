@@ -17,6 +17,9 @@ if TYPE_CHECKING:
 
 from .team_coordinator import TeamState, TeammateState, TeamRole, ResourceClaim, CraftQueueEntry
 
+# Type aliases for common position-based types
+Position = tuple[int, int]  # (row, col) position on the map
+
 
 class HarvestPhase(Enum):
     """Phases for the harvest mission."""
@@ -30,13 +33,22 @@ class HarvestPhase(Enum):
 @dataclass
 class LandmarkObservation:
     """A landmark observation for position tracking and verification."""
-    observed_position: tuple[int, int]  # Position in observation window
+    observed_position: Position  # Position in observation window
     tag_id: int  # Unique identifier for this landmark
+
+
+@dataclass
+class ExtractorRevisit:
+    """Schedule for revisiting an extractor after cooldown."""
+    position: Position
+    resource_type: str  # e.g., "carbon", "oxygen", "germanium", "silicon"
+    revisit_after_step: int  # Step number when extractor should be ready
+
 
 @dataclass
 class ChargerInfo:
     """Track quality/reliability of a charger."""
-    position: tuple[int, int]
+    position: Position
     times_approached: int = 0
     times_successfully_used: int = 0
     last_attempt_step: int = 0
@@ -131,31 +143,30 @@ class HarvestState:
     extractors: dict[str, list] = field(
         default_factory=lambda: {"carbon": [], "oxygen": [], "germanium": [], "silicon": []}
     )
-    stations: dict[str, tuple[int, int] | None] = field(
+    stations: dict[str, Position | None] = field(
         default_factory=lambda: {"assembler": None, "chest": None, "charger": None}
     )
 
     # CRITICAL: Track ALL discovered chargers for intelligent energy management
-    discovered_chargers: list[tuple[int, int]] = field(default_factory=list)
+    discovered_chargers: list[Position] = field(default_factory=list)
     found_initial_charger: bool = False
 
     # Legacy fields for compatibility with older managers
-    discovered_extractors: dict[str, set[tuple[int, int]]] = field(
+    discovered_extractors: dict[str, set[Position]] = field(
         default_factory=lambda: {"carbon_extractors": set(), "oxygen_extractors": set(), "germanium_extractors": set(), "silicon_extractors": set()}
     )
-    discovered_assemblers: set[tuple[int, int]] = field(default_factory=set)
-    discovered_chests: set[tuple[int, int]] = field(default_factory=set)
+    discovered_assemblers: set[Position] = field(default_factory=set)
+    discovered_chests: set[Position] = field(default_factory=set)
 
     # INTELLIGENT RESOURCE MEMORY: Track all extractors with metadata
     # Maps position -> (resource_type, cooldown_end_step, last_seen_step, times_used)
-    extractor_memory: dict[tuple[int, int], dict] = field(default_factory=dict)
+    extractor_memory: dict[Position, dict] = field(default_factory=dict)
 
     # SCARCITY TRACKING: Which resources are scarce on this map
     scarce_resources: set[str] = field(default_factory=set)  # Resources with ≤2 extractors
 
     # PROACTIVE REVISITING: Extractors we should check back on
-    # Maps position -> (resource_type, revisit_after_step)
-    extractors_to_revisit: dict[tuple[int, int], tuple[str, int]] = field(default_factory=dict)
+    extractors_to_revisit: dict[Position, ExtractorRevisit] = field(default_factory=dict)
 
     # Resource targets
     target_hearts: int = 1
@@ -175,23 +186,23 @@ class HarvestState:
     last_action: "Action" = field(default_factory=lambda: Action(name="noop"))
     current_glyph: str = "default"
     using_object_this_step: bool = False
-    intended_target: Optional[tuple[int, int]] = None  # For failed move detection
+    intended_target: Optional[Position] = None  # For failed move detection
 
     # Path caching
-    cached_path: Optional[list[tuple[int, int]]] = None
-    cached_path_target: Optional[tuple[int, int]] = None
+    cached_path: Optional[list[Position]] = None
+    cached_path_target: Optional[Position] = None
     cached_path_reach_adjacent: bool = False
 
     # Exploration state
     exploration_direction: Optional[str] = None
     exploration_step: int = 0
-    explored_cells: set[tuple[int, int]] = field(default_factory=set)
-    exploration_resume_position: Optional[tuple[int, int]] = None
+    explored_cells: set[Position] = field(default_factory=set)
+    exploration_resume_position: Optional[Position] = None
 
     # OSCILLATION PREVENTION: Track committed direction and target
     committed_exploration_direction: Optional[str] = None
     committed_direction_steps: int = 0
-    committed_frontier_target: Optional[tuple[int, int]] = None
+    committed_frontier_target: Optional[Position] = None
     frontier_target_commitment_steps: int = 0
     last_exploration_direction: Optional[str] = None  # For direction reversal penalty
 
@@ -210,11 +221,11 @@ class HarvestState:
     last_successful_move_step: int = 0
 
     # Single-use tracking - remember which extractors we've exhausted
-    used_extractors: set[tuple[int, int]] = field(default_factory=set)
+    used_extractors: set[Position] = field(default_factory=set)
 
     # Blocked extractor tracking - remember which extractors had path failures
     # Map from extractor position to step when it was blocked
-    blocked_extractors: dict[tuple[int, int], int] = field(default_factory=dict)
+    blocked_extractors: dict[Position, int] = field(default_factory=dict)
 
     # Stuck recovery - cycle through directions when stuck
     stuck_direction_idx: int = 0
@@ -244,21 +255,21 @@ class HarvestState:
     mission_profile: Optional[MissionProfile] = None
 
     # CHARGER QUALITY TRACKING: Remember which chargers work
-    charger_info: dict[tuple[int, int], ChargerInfo] = field(default_factory=dict)
-    current_recharge_target: Optional[tuple[int, int]] = None
+    charger_info: dict[Position, ChargerInfo] = field(default_factory=dict)
+    current_recharge_target: Optional[Position] = None
 
     # DEAD-END AVOIDANCE: Remember empty positions
-    dead_end_positions: set[tuple[int, int]] = field(default_factory=set)
+    dead_end_positions: set[Position] = field(default_factory=set)
 
     # COMPREHENSIVE DEAD-END ESCAPE: Junction-based backtracking
-    junction_positions: dict[tuple[int, int], int] = field(default_factory=dict)  # position -> exit_count
-    tried_directions_from_junction: dict[tuple[int, int], set[str]] = field(default_factory=dict)  # junction -> tried directions
-    backtrack_target_junction: Optional[tuple[int, int]] = None  # Current junction we're trying to reach
-    backtrack_path: Optional[list[tuple[int, int]]] = None  # Path to backtrack junction
+    junction_positions: dict[Position, int] = field(default_factory=dict)  # position -> exit_count
+    tried_directions_from_junction: dict[Position, set[str]] = field(default_factory=dict)  # junction -> tried directions
+    backtrack_target_junction: Optional[Position] = None  # Current junction we're trying to reach
+    backtrack_path: Optional[list[Position]] = None  # Path to backtrack junction
     in_dead_end_corridor: bool = False  # Flag indicating we're in a dead-end corridor
 
     # POSITION-BASED STUCK DETECTION: Track recent positions
-    position_history: list[tuple[int, int]] = field(default_factory=list)
+    position_history: list[Position] = field(default_factory=list)
     forced_exploration_direction: Optional[str] = None
 
     # RECHARGE PHASE STUCK TRACKING
@@ -271,7 +282,7 @@ class HarvestState:
     assembler_blocked_until_step: int = 0  # Temporarily blacklist assembler after timeout
 
     # BREADCRUMB NAVIGATION: Track path from base for return navigation
-    breadcrumbs: list[tuple[int, int]] = field(default_factory=list)  # Positions on path from base
+    breadcrumbs: list[Position] = field(default_factory=list)  # Positions on path from base
     last_breadcrumb_step: int = 0  # Step when last breadcrumb was dropped
 
     # WAITING STATE: Track how long agent has been waiting for extractors
@@ -282,23 +293,23 @@ class HarvestState:
     team_state: TeamState = TeamState.SOLO
     teammates: dict[int, TeammateState] = field(default_factory=dict)
     my_role: Optional[TeamRole] = None
-    resource_claims: dict[tuple[int, int], ResourceClaim] = field(default_factory=dict)
+    resource_claims: dict[Position, ResourceClaim] = field(default_factory=dict)
     craft_queue: list[CraftQueueEntry] = field(default_factory=list)
     last_broadcast_vibe: Optional[str] = None
 
     # STUCK RECOVERY: Temporarily blacklist extractors that we failed to reach
     # Short blacklist (20 steps) to try alternatives before retrying
-    blacklisted_extractors: dict[tuple[int, int], int] = field(default_factory=dict)  # position -> step when blacklisted
+    blacklisted_extractors: dict[Position, int] = field(default_factory=dict)  # position -> step when blacklisted
 
     # SMARTER OBSTACLE DETECTION: Track failed move attempts per cell
     # Don't permanently mark walls after 1 failure - could be temporary (other agent, lag)
-    failed_move_attempts: dict[tuple[int, int], int] = field(default_factory=dict)  # position -> attempt count
-    temporarily_blocked_cells: dict[tuple[int, int], int] = field(default_factory=dict)  # position -> step when blocked
+    failed_move_attempts: dict[Position, int] = field(default_factory=dict)  # position -> attempt count
+    temporarily_blocked_cells: dict[Position, int] = field(default_factory=dict)  # position -> step when blocked
 
     # CLAIM NAVIGATION FAILURES: Track consecutive path failures for current claim
     # Prevents vibe thrashing when agent is stuck
     current_claim_nav_failures: int = 0
-    last_claim_position: Optional[tuple[int, int]] = None
+    last_claim_position: Optional[Position] = None
 
     # DELIVERY STUCK RECOVERY: Track consecutive delivery path failures
     # Helps agent escape when stuck trying to deliver hearts to chest
