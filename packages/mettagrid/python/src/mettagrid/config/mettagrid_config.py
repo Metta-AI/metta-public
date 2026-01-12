@@ -25,13 +25,9 @@ from mettagrid.map_builder.ascii import AsciiMapBuilder
 from mettagrid.map_builder.map_builder import AnyMapBuilderConfig
 from mettagrid.map_builder.random_map import RandomMapBuilder
 
-<<<<<<< HEAD
-=======
-# Re-export types
-# Note: Handler-related types (filters, mutations, etc.) should be imported from
-# mettagrid.config.handler_config directly for new code.
+# Re-export action types for backwards compatibility
+# Note: Prefer importing from mettagrid.config.action_config directly for new code.
 __all__ = [
-    # Action types
     "ActionConfig",
     "ActionsConfig",
     "AttackActionConfig",
@@ -47,7 +43,6 @@ __all__ = [
     "VibeTransfer",
 ]
 
->>>>>>> 0fa3c59cc8 (fix(mettagrid): address PR review comments)
 # ===== Python Configuration Models =====
 
 

@@ -531,7 +531,7 @@ def describe_mission(mission_name: str, game_config: MettaGridConfig, mission_cf
     # Display available actions
     console.print("\n[bold]Available Actions:[/bold]")
     for n, a in game_config.game.actions.model_dump().items():
-        if a is not None and a["enabled"]:
+        if a["enabled"]:
             console.print(f"  • {n}: {a['consumed_resources']}")
 
     # Display objects

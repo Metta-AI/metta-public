@@ -30,6 +30,7 @@ from mettagrid.mettagrid_c import MoveActionConfig as CppMoveActionConfig
 from mettagrid.mettagrid_c import Protocol as CppProtocol
 from mettagrid.mettagrid_c import ResourceFilterConfig as CppResourceFilterConfig
 from mettagrid.mettagrid_c import TransferActionConfig as CppTransferActionConfig
+from mettagrid.mettagrid_c import VibeFilterConfig as CppVibeFilterConfig
 from mettagrid.mettagrid_c import VibeTransferEffect as CppVibeTransferEffect
 from mettagrid.mettagrid_c import WallConfig as CppWallConfig
 
@@ -47,13 +48,14 @@ def _convert_alignment_condition(alignment) -> CppAlignmentCondition:
     return mapping.get(alignment, CppAlignmentCondition.same_collective)
 
 
-def _convert_handlers(handlers_dict, resource_name_to_id, limit_name_to_resource_ids):
+def _convert_handlers(handlers_dict, resource_name_to_id, limit_name_to_resource_ids, vibe_name_to_id):
     """Convert Python Handler dict to C++ HandlerConfig list.
 
     Args:
         handlers_dict: Dict mapping handler name to Handler config
         resource_name_to_id: Dict mapping resource names to IDs
         limit_name_to_resource_ids: Dict mapping limit names to lists of resource IDs
+        vibe_name_to_id: Dict mapping vibe names to IDs
 
     Returns:
         List of CppHandlerConfig objects
@@ -82,6 +84,13 @@ def _convert_handlers(handlers_dict, resource_name_to_id, limit_name_to_resource
                         cpp_filter.resource_id = resource_name_to_id[resource_name]
                         cpp_filter.min_amount = min_amount
                         cpp_handler.add_resource_filter(cpp_filter)
+
+            elif filter_type == "vibe":
+                if filter_config.vibe in vibe_name_to_id:
+                    cpp_filter = CppVibeFilterConfig()
+                    cpp_filter.entity = convert_entity_ref(filter_config.target)
+                    cpp_filter.vibe_id = vibe_name_to_id[filter_config.vibe]
+                    cpp_handler.add_vibe_filter(cpp_filter)
 
         # Convert mutations using shared utility
         convert_mutations(
@@ -474,15 +483,15 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
             # Convert the three handler types
             if object_config.on_use_handlers:
                 cpp_config.on_use_handlers = _convert_handlers(
-                    object_config.on_use_handlers, resource_name_to_id, limit_name_to_resource_ids
+                    object_config.on_use_handlers, resource_name_to_id, limit_name_to_resource_ids, vibe_name_to_id
                 )
             if object_config.on_update_handlers:
                 cpp_config.on_update_handlers = _convert_handlers(
-                    object_config.on_update_handlers, resource_name_to_id, limit_name_to_resource_ids
+                    object_config.on_update_handlers, resource_name_to_id, limit_name_to_resource_ids, vibe_name_to_id
                 )
             if object_config.aoe_handlers:
                 cpp_config.aoe_handlers = _convert_handlers(
-                    object_config.aoe_handlers, resource_name_to_id, limit_name_to_resource_ids
+                    object_config.aoe_handlers, resource_name_to_id, limit_name_to_resource_ids, vibe_name_to_id
                 )
 
             # Convert aoes (AOEEffectConfig) to AOE handlers
