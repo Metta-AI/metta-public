@@ -239,9 +239,30 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         triangulated = False
         if should_triangulate:
+            # Store position before triangulation to detect drift
+            old_pos = (state.row, state.col)
             triangulated = self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
             if triangulated:
                 state.steps_since_last_triangulation = 0
+
+                # Check for severe drift and clear wall map if needed
+                new_pos = (state.row, state.col)
+                drift_distance = abs(new_pos[0] - old_pos[0]) + abs(new_pos[1] - old_pos[1])
+                if drift_distance > 10 and self.map_manager:
+                    # Severe drift - clear wall map in a large radius around new position
+                    # The walls discovered relative to old position are wrong for new position
+                    self._logger.warning(
+                        f"  SEVERE DRIFT: Clearing wall map around ({state.row}, {state.col}) "
+                        f"due to {drift_distance} cell correction"
+                    )
+                    # Clear walls in 20x20 area centered on new position
+                    from .map import MapCellType
+                    for dr in range(-10, 11):
+                        for dc in range(-10, 11):
+                            r, c = state.row + dr, state.col + dc
+                            if 0 <= r < state.map_height and 0 <= c < state.map_width:
+                                # Reset cell to unknown so it can be re-explored
+                                self.map_manager.grid[r][c] = MapCellType.UNKNOWN
         else:
             state.steps_since_last_triangulation += 1
 
