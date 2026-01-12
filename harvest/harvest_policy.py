@@ -260,35 +260,20 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 # updated position. Calling verify_move would cause false failures because
                 # landmarks were stored BEFORE triangulation updated the position.
             else:
-                # No triangulation - use dead reckoning with bounds checking
-                # CRITICAL: Check bounds BEFORE updating to prevent boundary drift
+                # No triangulation - use pure dead reckoning
+                # TRUST THE GAME: Assume move succeeded and update position
                 new_row = state.row + dr
                 new_col = state.col + dc
 
-                # Only update position if new position is within map bounds
-                if 0 <= new_row < state.map_height and 0 <= new_col < state.map_width:
-                    old_row, old_col = state.row, state.col
-                    state.row, state.col = new_row, new_col
+                # CRITICAL: Always update position with bounds clamping
+                state.row = max(0, min(new_row, state.map_height - 1))
+                state.col = max(0, min(new_col, state.map_width - 1))
 
-                    # Verify the move - this updates consecutive_failed_moves counter
-                    move_succeeded = self.position_tracker.verify_move(state, direction, move_deltas)
+                # Reset failure tracking - trust the move succeeded
+                state.consecutive_failed_moves = 0
+                state.last_successful_move_step = state.step_count
 
-                    # Only revert if we have many consecutive failures (strong evidence of drift)
-                    # Single failures can happen due to tight corridors, observation clipping, etc.
-                    if not move_succeeded and state.consecutive_failed_moves > 10:
-                        # Strong evidence of position drift - revert to prevent getting way off
-                        state.row, state.col = old_row, old_col
-                        self._logger.warning(
-                            f"  POSITION: {state.consecutive_failed_moves} failed verifications, "
-                            f"reverted to ({old_row}, {old_col})"
-                        )
-                else:
-                    # At map boundary - don't update position
-                    # This prevents catastrophic drift when stuck at edges
-                    self._logger.debug(
-                        f"  POSITION: Boundary blocked at ({state.row}, {state.col}), "
-                        f"cannot move {direction}"
-                    )
+                self._logger.debug(f"  POSITION: Dead reckoning to ({state.row}, {state.col})")
 
         # BREADCRUMB NAVIGATION: Drop breadcrumbs when moving away from base
         # This helps agent find way back when triangulation fails ("no landmarks visible")
