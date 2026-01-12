@@ -18,35 +18,10 @@ from mettagrid.mapgen.mapgen import MapGen
 from mettagrid.policy.policy import PolicySpec
 
 
-def make_machina1_open_world_env(
-    *, num_cogs: int, seed: Optional[int] = None, map_seed: Optional[int] = None, steps: Optional[int] = None
-) -> MettaGridConfig:
-    mission = Machina1OpenWorldMission.model_copy(deep=True)
-    mission.num_cogs = num_cogs
-    env_cfg = mission.make_env()
-    if steps is not None:
-        env_cfg.game.max_steps = steps
-
-    effective_map_seed = map_seed if map_seed is not None else seed
-    if effective_map_seed is not None:
-        map_builder = getattr(env_cfg.game, "map_builder", None)
-        if isinstance(map_builder, MapGen.Config):
-            map_builder.seed = effective_map_seed
-
-    return env_cfg
-
-
 @dataclass(frozen=True)
 class PickupScenario:
     candidate_count: int
     pool_counts: list[int]
-
-    @property
-    def replacement_count(self) -> int:
-        return sum(self.pool_counts)
-
-    def scenario_name(self) -> str:
-        return f"machina1-c{self.candidate_count}-r{self.replacement_count}"
 
 
 @dataclass(frozen=True)
@@ -72,7 +47,17 @@ def pickup(
     candidate_label: Optional[str] = None,
     pool_labels: Optional[list[str]] = None,
 ) -> None:
-    env_cfg = make_machina1_open_world_env(num_cogs=num_cogs, seed=seed, map_seed=map_seed, steps=steps)
+    mission = Machina1OpenWorldMission.model_copy(deep=True)
+    mission.num_cogs = num_cogs
+    env_cfg = mission.make_env()
+    if steps is not None:
+        env_cfg.game.max_steps = steps
+
+    effective_map_seed = map_seed if map_seed is not None else seed
+    if effective_map_seed is not None:
+        map_builder = getattr(env_cfg.game, "map_builder", None)
+        if isinstance(map_builder, MapGen.Config):
+            map_builder.seed = effective_map_seed
     policy_specs = [candidate_spec, *pool_specs]
 
     scenarios: list[PickupScenario] = [
@@ -134,13 +119,14 @@ def pickup(
     for result in results:
         scenario = result.scenario
         pool_mix = "/".join(str(count) for count in scenario.pool_counts)
+        scenario_name = f"machina1-c{scenario.candidate_count}-r{sum(scenario.pool_counts)}"
         if scenario.candidate_count == 0:
             score = result.replacement_mean
         else:
             score = result.candidate_mean
         score_text = f"{score:.2f}" if score is not None else "-"
         table.add_row(
-            scenario.scenario_name(),
+            scenario_name,
             str(scenario.candidate_count),
             pool_mix,
             score_text,

@@ -8,16 +8,13 @@ import torch
 from pydantic import model_validator
 from rich.console import Console
 
-from alo.policy_spec_uris import policy_specs_as_uris
 from alo.pure_single_episode_runner import PureSingleEpisodeJob, run_pure_single_episode
 from metta.app_backend.clients.stats_client import StatsClient
 from metta.common.tool import Tool
 from metta.common.wandb.context import WandbConfig
 from metta.sim.simulation_config import SimulationConfig
 from metta.tools.utils.auto_config import auto_stats_server_uri, auto_wandb_config
-from mettagrid.policy.policy import PolicySpec
 from mettagrid.renderer.renderer import RenderMode
-from mettagrid.util.uri_resolvers.schemes import policy_spec_from_uri
 
 logger = logging.getLogger(__name__)
 
@@ -73,28 +70,27 @@ class PlayTool(Tool):
             if not s3_path:
                 raise ValueError(f"Policy version {self.policy_version_id} has no s3 path")
 
-        policy_specs: list[PolicySpec] = []
+        policy_uris: list[str] = []
         if s3_path:
-            policy_specs.append(policy_spec_from_uri(s3_path, remove_downloaded_copy_on_exit=True))
-            logger.info("Loaded policy from s3 path")
+            policy_uris.append(s3_path)
+            logger.info("Using policy from s3 path")
         elif self.policy_uri:
             logger.info(f"Loading policy from URI: {self.policy_uri}")
-            policy_specs.append(policy_spec_from_uri(self.policy_uri, device=str(device)))
-            logger.info("Loaded policy from deprecated-format policy uri")
+            policy_uris.append(self.policy_uri)
+            logger.info("Using policy from deprecated-format policy uri")
         else:
-            policy_specs.append(PolicySpec(class_path="mettagrid.policy.random_agent.RandomMultiAgentPolicy"))
+            policy_uris.append("metta://policy/random")
 
-        with policy_specs_as_uris(policy_specs) as policy_uris:
-            job = PureSingleEpisodeJob(
-                policy_uris=policy_uris,
-                assignments=[0] * env_cfg.game.num_agents,
-                env=env_cfg,
-                results_uri=None,
-                replay_uri=None,
-                seed=self.seed,
-                max_action_time_ms=10000,
-            )
-            episode_results, _replay = run_pure_single_episode(job, device=str(device), render_mode=self.render)
+        job = PureSingleEpisodeJob(
+            policy_uris=policy_uris,
+            assignments=[0] * env_cfg.game.num_agents,
+            env=env_cfg,
+            results_uri=None,
+            replay_uri=None,
+            seed=self.seed,
+            max_action_time_ms=10000,
+        )
+        episode_results, _replay = run_pure_single_episode(job, device=str(device), render_mode=self.render)
 
         # Run the rollout
         logger.info("Starting interactive play session")

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 import numpy as np
 
@@ -61,6 +61,7 @@ def run_multi_episode_rollout(
     create_replay_dir: bool = False,
     rng: np.random.Generator | None = None,
     device: str | None = None,
+    on_progress: Callable[[int, EpisodeRolloutResult], None] | None = None,
 ) -> tuple[MultiEpisodeRolloutResult, list[str]]:
     if replay_dir is not None and create_replay_dir:
         Path(replay_dir).mkdir(parents=True, exist_ok=True)
@@ -76,17 +77,18 @@ def run_multi_episode_rollout(
         if replay_dir is not None:
             replay_path = str(Path(replay_dir) / f"{uuid.uuid4()}.json.z")
 
-        episode_results.append(
-            run_single_episode_rollout(
-                policy_specs=policy_specs,
-                assignments=assignments,
-                env_cfg=env_cfg,
-                seed=seed + episode_idx,
-                max_action_time_ms=max_action_time_ms,
-                replay_path=replay_path,
-                device=device,
-            )
+        result = run_single_episode_rollout(
+            policy_specs=policy_specs,
+            assignments=assignments,
+            env_cfg=env_cfg,
+            seed=seed + episode_idx,
+            max_action_time_ms=max_action_time_ms,
+            replay_path=replay_path,
+            device=device,
         )
+        episode_results.append(result)
+        if on_progress is not None:
+            on_progress(episode_idx, result)
         if replay_path is not None:
             replay_paths.append(replay_path)
 

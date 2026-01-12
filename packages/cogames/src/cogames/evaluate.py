@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import uuid
 from collections import defaultdict
 from typing import Literal, Optional, TypeAlias
 
@@ -15,7 +14,7 @@ from rich.console import Console
 from rich.table import Table
 
 from alo.assignments import build_assignments, validate_proportions
-from alo.rollouts import run_single_episode_rollout
+from alo.rollouts import run_multi_episode_rollout
 from mettagrid import MettaGridConfig
 from mettagrid.policy.policy import PolicySpec
 from mettagrid.simulator.multi_episode.rollout import MultiEpisodeRolloutResult
@@ -74,29 +73,26 @@ def evaluate(
         rng = np.random.default_rng(seed)
 
         progress_label = f"Simulating ({mission_name})"
-        progress_iterable = range(episodes)
-        with typer.progressbar(progress_iterable, label=progress_label) as progress:
-            episode_results = []
-            for episode_idx in progress:
-                rng.shuffle(assignments)
-                replay_path = None
-                if save_replay is not None:
-                    replay_path = f"{save_replay}/{uuid.uuid4()}.json.z"
+        with typer.progressbar(length=episodes, label=progress_label) as progress:
+            def _on_progress(_episode_idx: int, _result: object) -> None:
+                progress.update(1)
 
-                episode_result = run_single_episode_rollout(
-                    policy_specs=policy_specs,
-                    assignments=assignments,
-                    env_cfg=env_cfg,
-                    seed=seed + episode_idx,
-                    max_action_time_ms=action_timeout_ms,
-                    replay_path=replay_path,
-                    device="cpu",
-                )
-                if replay_path is not None:
-                    all_replay_paths.append(replay_path)
-                episode_results.append(episode_result)
+            rollout, replay_paths = run_multi_episode_rollout(
+                policy_specs=policy_specs,
+                assignments=assignments,
+                env_cfg=env_cfg,
+                episodes=episodes,
+                seed=seed,
+                max_action_time_ms=action_timeout_ms,
+                replay_dir=save_replay,
+                create_replay_dir=save_replay is not None,
+                rng=rng,
+                device="cpu",
+                on_progress=_on_progress,
+            )
 
-        mission_results.append(MultiEpisodeRolloutResult(episodes=episode_results))
+        mission_results.append(rollout)
+        all_replay_paths.extend(replay_paths)
 
     summaries = build_multi_episode_rollout_summaries(mission_results, num_policies=len(policy_specs))
     mission_names = [mission_name for mission_name, _ in missions]

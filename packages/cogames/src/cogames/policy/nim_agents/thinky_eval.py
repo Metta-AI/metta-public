@@ -127,21 +127,6 @@ def _load_all_missions() -> Dict[str, Mission]:
     return mission_map
 
 
-def _ensure_vibe_supports_gear(env_cfg) -> None:
-    assembler = env_cfg.game.objects.get("assembler")
-    protocols = getattr(assembler, "protocols", None) if assembler is not None else None
-    if not protocols:
-        return
-    for proto in protocols:
-        if any(v == "gear" for v in getattr(proto, "vibes", [])):
-            change_vibe = env_cfg.game.actions.change_vibe
-            if not any(v.name == "gear" for v in change_vibe.vibes):
-                from mettagrid.config.vibes import VIBE_BY_NAME
-
-                change_vibe.vibes = list(change_vibe.vibes) + [VIBE_BY_NAME["gear"]]
-            return
-
-
 def run_eval(experiment_name: str, tag: str, mission_map: Dict[str, Mission], num_cogs: int, seed: int) -> float:
     start = time.perf_counter()
     if experiment_name not in mission_map:
@@ -152,7 +137,17 @@ def run_eval(experiment_name: str, tag: str, mission_map: Dict[str, Mission], nu
     mission = base_mission.with_variants([NumCogsVariant(num_cogs=num_cogs)])
 
     env_cfg = mission.make_env()
-    _ensure_vibe_supports_gear(env_cfg)
+    assembler = env_cfg.game.objects.get("assembler")
+    protocols = getattr(assembler, "protocols", None) if assembler is not None else None
+    if protocols:
+        for proto in protocols:
+            if any(v == "gear" for v in getattr(proto, "vibes", [])):
+                change_vibe = env_cfg.game.actions.change_vibe
+                if not any(v.name == "gear" for v in change_vibe.vibes):
+                    from mettagrid.config.vibes import VIBE_BY_NAME
+
+                    change_vibe.vibes = list(change_vibe.vibes) + [VIBE_BY_NAME["gear"]]
+                break
     env_cfg.game.max_steps = MAX_STEPS
 
     policy_spec = PolicySpec(class_path=AGENT_PATH, data_path=None)
