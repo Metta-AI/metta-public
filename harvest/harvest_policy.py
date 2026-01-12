@@ -224,10 +224,26 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Ensure managers are initialized
         assert self.position_tracker is not None, "position_tracker not initialized"
 
-        # HYBRID POSITION TRACKING: Fixed Triangulation + Dead Reckoning Fallback
+        # HYBRID POSITION TRACKING: Prefer Dead Reckoning, use Triangulation for drift correction
 
-        # STEP 0: Try triangulation from landmarks (most accurate when available)
-        triangulated = self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
+        # Initialize triangulation interval counter
+        if not hasattr(state, 'steps_since_last_triangulation'):
+            state.steps_since_last_triangulation = 0
+
+        # STEP 0: Try triangulation, but only every 10 steps OR when drift suspected
+        # Don't triangulate every step - it overrides normal movement!
+        should_triangulate = (
+            state.steps_since_last_triangulation >= 10 or  # Periodic drift correction
+            state.consecutive_failed_moves > 5  # Drift suspected
+        )
+
+        triangulated = False
+        if should_triangulate:
+            triangulated = self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
+            if triangulated:
+                state.steps_since_last_triangulation = 0
+        else:
+            state.steps_since_last_triangulation += 1
 
         # STEP 1: Update position based on last move
         if state.last_action and state.last_action.name.startswith("move_") and not state.using_object_this_step:
@@ -244,24 +260,34 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 # updated position. Calling verify_move would cause false failures because
                 # landmarks were stored BEFORE triangulation updated the position.
             else:
-                # No triangulation - use dead reckoning with lenient verification
-                # Default: trust the move succeeded (update position)
-                # Only revert if we have STRONG evidence it failed (many consecutive failures)
-                old_row, old_col = state.row, state.col
-                state.row += dr
-                state.col += dc
+                # No triangulation - use dead reckoning with bounds checking
+                # CRITICAL: Check bounds BEFORE updating to prevent boundary drift
+                new_row = state.row + dr
+                new_col = state.col + dc
 
-                # Verify the move - this updates consecutive_failed_moves counter
-                move_succeeded = self.position_tracker.verify_move(state, direction, move_deltas)
+                # Only update position if new position is within map bounds
+                if 0 <= new_row < state.map_height and 0 <= new_col < state.map_width:
+                    old_row, old_col = state.row, state.col
+                    state.row, state.col = new_row, new_col
 
-                # Only revert if we have many consecutive failures (strong evidence of drift)
-                # Single failures can happen due to tight corridors, observation clipping, etc.
-                if not move_succeeded and state.consecutive_failed_moves > 10:
-                    # Strong evidence of position drift - revert to prevent getting way off
-                    state.row, state.col = old_row, old_col
-                    self._logger.warning(
-                        f"  POSITION: {state.consecutive_failed_moves} failed verifications, "
-                        f"reverted to ({old_row}, {old_col})"
+                    # Verify the move - this updates consecutive_failed_moves counter
+                    move_succeeded = self.position_tracker.verify_move(state, direction, move_deltas)
+
+                    # Only revert if we have many consecutive failures (strong evidence of drift)
+                    # Single failures can happen due to tight corridors, observation clipping, etc.
+                    if not move_succeeded and state.consecutive_failed_moves > 10:
+                        # Strong evidence of position drift - revert to prevent getting way off
+                        state.row, state.col = old_row, old_col
+                        self._logger.warning(
+                            f"  POSITION: {state.consecutive_failed_moves} failed verifications, "
+                            f"reverted to ({old_row}, {old_col})"
+                        )
+                else:
+                    # At map boundary - don't update position
+                    # This prevents catastrophic drift when stuck at edges
+                    self._logger.debug(
+                        f"  POSITION: Boundary blocked at ({state.row}, {state.col}), "
+                        f"cannot move {direction}"
                     )
 
         # BREADCRUMB NAVIGATION: Drop breadcrumbs when moving away from base
