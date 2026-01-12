@@ -28,6 +28,12 @@ class HarvestPhase(Enum):
 
 
 @dataclass
+class LandmarkObservation:
+    """A landmark observation for position tracking and verification."""
+    observed_position: tuple[int, int]  # Position in observation window
+    tag_id: int  # Unique identifier for this landmark
+
+@dataclass
 class ChargerInfo:
     """Track quality/reliability of a charger."""
     position: tuple[int, int]
@@ -196,7 +202,7 @@ class HarvestState:
     path_cache: Optional[PathCache] = None
 
     # Move verification - store multiple landmarks for robust verification
-    prev_landmarks: list[tuple[tuple[int, int], int]] = field(default_factory=list)
+    prev_landmarks: list[LandmarkObservation] = field(default_factory=list)
     prev_energy: Optional[int] = None
 
     # Drift detection - track consecutive failed moves
@@ -297,6 +303,16 @@ class HarvestState:
     # DELIVERY STUCK RECOVERY: Track consecutive delivery path failures
     # Helps agent escape when stuck trying to deliver hearts to chest
     delivery_path_failures: int = 0
+
+    # TRIANGULATION TRACKING: Count steps since last successful triangulation
+    steps_since_last_triangulation: int = 0
+    triangulation_stuck_count: int = 0
+
+    # RECHARGE PHASE TIMEOUT: Prevent infinite oscillation in recharge phase
+    recharge_blocked_until_step: int = 0
+
+    # TERMINATION LOGGING: Ensure we only log termination once
+    termination_logged: bool = False
 
 
 # Needed to avoid circular import with Action

@@ -250,10 +250,10 @@ class PhaseExecutor:
                             del state.blocked_extractors[extractor.position]
 
                     # CRITICAL: Skip extractors on cooldown - can't extract from them yet
-                    if hasattr(extractor, 'cooldown') and extractor.cooldown > 0:
+                    if hasattr(extractor, 'cooldown_remaining') and extractor.cooldown_remaining > 0:
                         if self._logger:
                             self._logger.debug(
-                                f"  ⏳ Skipping extractor at {extractor.position} (cooldown={extractor.cooldown})"
+                                f"  ⏳ Skipping extractor at {extractor.position} (cooldown={extractor.cooldown_remaining})"
                             )
                         continue
 
@@ -850,7 +850,8 @@ class PhaseExecutor:
 
                     # After 5 failures, clear dead-ends near chest to enable re-exploration
                     if state.delivery_path_failures == 5:
-                        self._logger.warning(f"  🚨 DELIVERY STUCK: Clearing dead-ends near chest {chest_pos}")
+                        if self._logger:
+                            self._logger.warning(f"  🚨 DELIVERY STUCK: Clearing dead-ends near chest {chest_pos}")
                         # Clear dead-ends in 10-cell radius around chest
                         for dr in range(-10, 11):
                             for dc in range(-10, 11):
@@ -859,7 +860,8 @@ class PhaseExecutor:
 
                     # After 10 failures, try random exploration to break free
                     if state.delivery_path_failures >= 10:
-                        self._logger.error(f"  💀 DELIVERY BLOCKED: {state.delivery_path_failures} failures, trying random exploration")
+                        if self._logger:
+                            self._logger.error(f"  💀 DELIVERY BLOCKED: {state.delivery_path_failures} failures, trying random exploration")
                         import random
                         directions = ["north", "south", "east", "west"]
                         random.shuffle(directions)

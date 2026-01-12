@@ -11,6 +11,8 @@ if TYPE_CHECKING:
     from .state import HarvestState
     from mettagrid.simulator.interface import AgentObservation
 
+from .state import LandmarkObservation
+
 
 class PositionTracker:
     """Tracks agent position and verifies moves using landmarks.
@@ -219,9 +221,12 @@ class PositionTracker:
         contradictions = 0
 
         # Check each previous landmark
-        for (prev_obs_r, prev_obs_c), tag_id in state.prev_landmarks:
+        for landmark in state.prev_landmarks:
             if state.current_obs is None:
                 continue
+
+            prev_obs_r, prev_obs_c = landmark.observed_position
+            tag_id = landmark.tag_id
 
             # Find this landmark in current observation
             found = False
@@ -354,7 +359,10 @@ class PositionTracker:
 
         # Sort by distance (closest first), keep 5 closest landmarks
         landmarks.sort(key=lambda x: x[2])
-        state.prev_landmarks = [(pos, tag) for pos, tag, _ in landmarks[:5]]
+        state.prev_landmarks = [
+            LandmarkObservation(observed_position=pos, tag_id=tag)
+            for pos, tag, _ in landmarks[:5]
+        ]
 
         if landmarks:
             self._logger.debug(

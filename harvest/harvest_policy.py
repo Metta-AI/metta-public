@@ -147,6 +147,16 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self.phase_manager = PhaseManager(self._logger)
         self.station_finder = StationFinder(self._obs_hr, self._obs_wr, self._logger)
 
+        # Initialize particle filter for robust position tracking
+        from .particle_filter import ParticleFilterLocalizer
+        self.particle_filter = ParticleFilterLocalizer(
+            num_particles=100,
+            motion_noise_std=0.3,
+            sensor_noise_std=2.0,
+            logger=self._logger
+        )
+        self.use_particle_filter = True  # Enable/disable particle filter
+
         # Convert ActionsConfig to dict for PathfindingManager
         action_dict = {}
         for direction in ["north", "south", "east", "west"]:
@@ -212,6 +222,37 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         """Rate limit logging - only log every N steps to reduce spam."""
         return self._verbose or (state.step_count % self._log_every_n_steps == 0)
 
+    def _extract_triangulation_landmarks(self, state: HarvestState) -> list[tuple[tuple[int, int], int]]:
+        """Extract landmark observations for particle filter update.
+
+        Uses the landmarks stored during triangulation to create observations
+        in the format needed by the particle filter.
+
+        Args:
+            state: Agent state with prev_landmarks from triangulation
+
+        Returns:
+            List of (landmark_pos, observed_distance) tuples
+        """
+        observations: list[tuple[tuple[int, int], int]] = []
+
+        if not hasattr(state, 'prev_landmarks') or not state.prev_landmarks:
+            return observations
+
+        current_pos = (state.row, state.col)
+
+        for landmark in state.prev_landmarks:
+            # For particle filter, we need world position
+            # Convert observed position to world position using current agent position
+            # This is an approximation - observed position relative to agent's observation window
+            world_pos = (current_pos[0] + landmark.observed_position[0],
+                        current_pos[1] + landmark.observed_position[1])
+            # Compute Manhattan distance to landmark
+            distance = abs(current_pos[0] - world_pos[0]) + abs(current_pos[1] - world_pos[1])
+            observations.append((world_pos, distance))
+
+        return observations
+
     def step_with_state(self, obs: AgentObservation, state: HarvestState) -> tuple[Action, HarvestState]:
         """Main step function - delegates to specialized managers."""
         state.step_count += 1
@@ -229,6 +270,16 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Initialize triangulation interval counter
         if not hasattr(state, 'steps_since_last_triangulation'):
             state.steps_since_last_triangulation = 0
+
+        # PARTICLE FILTER: Initialize on first step
+        if self.use_particle_filter and not self.particle_filter.initialized:
+            self.particle_filter.initialize(
+                initial_pos=(state.row, state.col),
+                map_height=state.map_height,
+                map_width=state.map_width,
+                uncertainty_radius=5
+            )
+            self._logger.info("  PARTICLE FILTER: Initialized for robust position tracking")
 
         # STEP 0: Try triangulation, but only every 10 steps OR when drift suspected
         # Don't triangulate every step - it overrides normal movement!
@@ -271,11 +322,43 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             direction = state.last_action.name[5:]  # Remove "move_" prefix
             dr, dc = move_deltas.get(direction, (0, 0))
 
+            # PARTICLE FILTER: Prediction step (apply motion model)
+            if self.use_particle_filter and self.particle_filter.initialized:
+                self.particle_filter.predict(
+                    action_delta=(dr, dc),
+                    map_height=state.map_height,
+                    map_width=state.map_width,
+                    map_manager=self.map_manager
+                )
+
             if triangulated:
                 # Triangulation succeeded - position is already correct by triangulation
                 # Reset failure tracking since we have accurate position
                 state.consecutive_failed_moves = 0
                 state.last_successful_move_step = state.step_count
+
+                # PARTICLE FILTER: Update step (incorporate triangulation observation)
+                if self.use_particle_filter and self.particle_filter.initialized:
+                    # Extract landmark observations for particle filter update
+                    landmarks = self._extract_triangulation_landmarks(state)
+                    if landmarks:
+                        self.particle_filter.update(landmarks)
+                        self.particle_filter.resample()
+
+                        # Use particle filter position estimate
+                        pf_pos = self.particle_filter.get_position_estimate()
+                        uncertainty = self.particle_filter.get_uncertainty()
+
+                        # Only override position if filter is confident
+                        if uncertainty < 10.0:  # Confident estimate
+                            old_pos = (state.row, state.col)
+                            state.row, state.col = pf_pos
+
+                            if pf_pos != old_pos:
+                                self._logger.debug(
+                                    f"  PARTICLE FILTER: Smooth correction {old_pos} → {pf_pos} "
+                                    f"(uncertainty={uncertainty:.1f})"
+                                )
 
                 # Don't call verify_move - triangulation is ground truth and has already
                 # updated position. Calling verify_move would cause false failures because
@@ -583,7 +666,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             # After 150 steps, try random walk as desperate recovery
             if state.total_steps_without_motion > 150:
                 import random
-                directions = ["north", "south", "east", "west"]
+                from typing import Literal
+                directions: list[Literal["north", "south", "east", "west"]] = ["north", "south", "east", "west"]
                 random_dir = random.choice(directions)
                 dr, dc = self._move_deltas.get(random_dir, (0, 0))
                 test_r, test_c = state.row + dr, state.col + dc
