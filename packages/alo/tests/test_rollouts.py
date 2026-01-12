@@ -20,6 +20,7 @@ class DummyResult:
 
 
 def test_run_single_episode_rollout_writes_replay(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("METTAGRID_DISABLE_EPISODE_ISOLATION", "1")
     calls: dict[str, object] = {}
 
     def fake_run(job: object, device: str | None = None) -> tuple[DummyResult, object]:

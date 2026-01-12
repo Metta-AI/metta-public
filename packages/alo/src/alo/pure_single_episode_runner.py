@@ -1,7 +1,12 @@
 import json
+import multiprocessing
+import os
+import queue
 import socket
 import sys
+import traceback
 from contextlib import contextmanager, nullcontext
+from typing import Any, Callable
 
 from pydantic import BaseModel, model_validator
 
@@ -157,6 +162,30 @@ def _run_pure_single_episode(
     return results, replay
 
 
+def _run_in_subprocess(
+    *,
+    payload: dict[str, Any],
+    worker: Callable[[dict[str, Any], multiprocessing.Queue], None],
+) -> PureSingleEpisodeResult:
+    ctx = multiprocessing.get_context("spawn")
+    result_queue: multiprocessing.Queue = ctx.Queue()
+    process = ctx.Process(target=worker, args=(payload, result_queue))
+    process.start()
+    process.join()
+
+    if process.exitcode not in (0, None):
+        raise RuntimeError(f"Episode worker exited with code {process.exitcode}.")
+    try:
+        message = result_queue.get(timeout=5)
+    except queue.Empty:
+        message = None
+    if message is None:
+        raise RuntimeError("Episode worker exited without returning a result.")
+    if not message["ok"]:
+        raise RuntimeError(f"Episode worker failed:\n{message['error']}")
+    return PureSingleEpisodeResult.model_validate(message["result"])
+
+
 def run_single_episode(job: PureSingleEpisodeJob, allow_network: bool = False, device: str = "cpu") -> None:
     job = job.model_copy()
     # Pull each policy onto the local filesystem, leave them as zip files
@@ -175,10 +204,40 @@ def run_single_episode(job: PureSingleEpisodeJob, allow_network: bool = False, d
             raise RuntimeError(f"could not resolve policy {uri}")
         local_uris.append(local)
     job.policy_uris = local_uris
-    with (_no_python_sockets if not allow_network else nullcontext)():
-        results, replay = run_pure_single_episode(job, device)
+    if render_mode is None and not os.getenv("METTAGRID_DISABLE_EPISODE_ISOLATION"):
+        payload = {
+            "job": job.model_dump(mode="json"),
+            "device": device,
+            "allow_network": allow_network,
+        }
 
-    if job.replay_uri is not None:
+        def _worker(payload: dict[str, Any], result_queue: multiprocessing.Queue) -> None:
+            try:
+                worker_job = PureSingleEpisodeJob.model_validate(payload["job"])
+                policy_specs = [policy_spec_from_uri(uri) for uri in worker_job.policy_uris]
+                with (_no_python_sockets if not payload["allow_network"] else nullcontext)():
+                    result, replay = _run_pure_single_episode(
+                        policy_specs=policy_specs,
+                        job_env=worker_job.env,
+                        assignments=worker_job.assignments,
+                        max_action_time_ms=worker_job.max_action_time_ms,
+                        seed=worker_job.seed,
+                        replay_uri=worker_job.replay_uri,
+                        device=payload["device"],
+                        render_mode=None,
+                    )
+                if worker_job.replay_uri is not None and replay is not None:
+                    write_replay(replay, worker_job.replay_uri)
+                result_queue.put({"ok": True, "result": result.model_dump(mode="json")})
+            except Exception:
+                result_queue.put({"ok": False, "error": traceback.format_exc()})
+
+        results, replay = _run_in_subprocess(payload=payload, worker=_worker), None
+    else:
+        with (_no_python_sockets if not allow_network else nullcontext)():
+            results, replay = run_pure_single_episode(job, device)
+
+    if job.replay_uri is not None and replay is not None:
         write_replay(replay, job.replay_uri)
     if job.results_uri is not None:
         write_data(job.results_uri, results.model_dump_json(), content_type="application/json")
@@ -208,6 +267,33 @@ def run_pure_single_episode_from_specs(
     device: str | None = None,
     render_mode: RenderMode | None = None,
 ) -> tuple[PureSingleEpisodeResult, EpisodeReplay | None]:
+    if render_mode is None and not os.getenv("METTAGRID_DISABLE_EPISODE_ISOLATION"):
+        payload = {
+            "job": job.model_dump(mode="json"),
+            "device": device,
+            "render_mode": render_mode,
+        }
+
+        def _worker(payload: dict[str, Any], result_queue: multiprocessing.Queue) -> None:
+            try:
+                worker_job = PureSingleEpisodeSpecJob.model_validate(payload["job"])
+                result, replay = _run_pure_single_episode(
+                    policy_specs=worker_job.policy_specs,
+                    job_env=worker_job.env,
+                    assignments=worker_job.assignments,
+                    max_action_time_ms=worker_job.max_action_time_ms,
+                    seed=worker_job.seed,
+                    replay_uri=worker_job.replay_uri,
+                    device=payload["device"],
+                    render_mode=payload["render_mode"],
+                )
+                if worker_job.replay_uri is not None and replay is not None:
+                    write_replay(replay, worker_job.replay_uri)
+                result_queue.put({"ok": True, "result": result.model_dump(mode="json")})
+            except Exception:
+                result_queue.put({"ok": False, "error": traceback.format_exc()})
+
+        return _run_in_subprocess(payload=payload, worker=_worker), None
     return _run_pure_single_episode(
         policy_specs=job.policy_specs,
         job_env=job.env,

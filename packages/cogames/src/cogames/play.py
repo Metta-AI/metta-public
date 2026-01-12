@@ -67,8 +67,9 @@ def play(
 
     # Print replay command if replay was saved
     if replay_path:
-        replay = cast(EpisodeReplay, replay)
-        write_replay(replay, str(replay_path))
+        if replay is not None:
+            replay = cast(EpisodeReplay, replay)
+            write_replay(replay, str(replay_path))
 
         console.print("\n[bold cyan]Replay saved![/bold cyan]")
         console.print("To watch the replay, run:")
