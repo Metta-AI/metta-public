@@ -13,9 +13,10 @@ The executor respects team coordination by checking resource claims, craft queue
 and avoiding collisions with teammates.
 """
 
+import random
 from typing import Optional, TYPE_CHECKING
 
-from .state import HarvestState, HarvestPhase
+from .state import HarvestState, HarvestPhase, ExtractorRevisit
 from .types import CellType
 from .station_finder import StationFinder
 from .pathfinding_manager import PathfindingManager
@@ -562,7 +563,6 @@ class PhaseExecutor:
         # This helps escape dead-ends when pathfinding fails
         if carbon_needed or oxygen_needed or germanium_needed or silicon_needed:
             # Try each direction to find one that works
-            import random
             directions = ["north", "south", "east", "west"]
             random.shuffle(directions)
             for test_dir in directions:
@@ -1000,7 +1000,6 @@ class PhaseExecutor:
         for extractor in scarce_extractors:
             if hasattr(extractor, 'cooldown_remaining') and extractor.cooldown_remaining > 0:
                 # Scarce resource on cooldown - schedule revisit
-                from .state import ExtractorRevisit
                 revisit_step = state.step_count + extractor.cooldown_remaining
                 state.extractors_to_revisit[extractor.position] = ExtractorRevisit(
                     position=extractor.position,

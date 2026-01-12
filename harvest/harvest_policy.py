@@ -222,46 +222,19 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         """Rate limit logging - only log every N steps to reduce spam."""
         return self._verbose or (state.step_count % self._log_every_n_steps == 0)
 
-    def _extract_triangulation_landmarks(self, state: HarvestState) -> list[LandmarkObservation]:
+    def _extract_triangulation_landmarks(self, state: HarvestState) -> list:
         """Extract landmark observations for particle filter update.
 
-        Uses the landmarks stored during triangulation to create observations
-        in the format needed by the particle filter.
+        Note: Particle filter is currently disabled. This returns an empty list.
 
         Args:
             state: Agent state with prev_landmarks from triangulation
 
         Returns:
-            List of LandmarkObservation objects
+            Empty list (particle filter disabled)
         """
-        observations: list[LandmarkObservation] = []
-
-        if not hasattr(state, 'prev_landmarks') or not state.prev_landmarks:
-            return observations
-
-        current_pos = (state.row, state.col)
-
-        for landmark in state.prev_landmarks:
-            # landmark is (tag_id, (observed_r, observed_c), (world_r, world_c))
-            # Type guard: ensure landmark is a tuple
-            if not isinstance(landmark, tuple) or len(landmark) < 3:
-                continue
-
-            _, _, world_pos = landmark
-            # Ensure world_pos is a tuple with 2 elements
-            if not isinstance(world_pos, tuple) or len(world_pos) != 2:
-                continue
-
-            # Compute Manhattan distance to landmark
-            distance = abs(current_pos[0] - world_pos[0]) + abs(current_pos[1] - world_pos[1])
-            observations.append(
-                LandmarkObservation(
-                    landmark_pos=Position(world_pos[0], world_pos[1]),
-                    observed_distance=distance
-                )
-            )
-
-        return observations
+        # Particle filter is currently disabled
+        return []
 
     def step_with_state(self, obs: AgentObservation, state: HarvestState) -> tuple[Action, HarvestState]:
         """Main step function - delegates to specialized managers."""
