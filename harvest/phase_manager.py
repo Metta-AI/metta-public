@@ -214,7 +214,15 @@ class PhaseManager:
 
         # If we have enough resources, craft hearts
         if self._has_crafting_resources(state):
-            if state.stations["assembler"] is not None:
+            # Check if assembler is temporarily blacklisted due to timeout
+            if state.assembler_blocked_until_step > state.step_count:
+                # Assembler is blacklisted - stay in GATHER to explore more
+                steps_remaining = state.assembler_blocked_until_step - state.step_count
+                self._logger.debug(
+                    f"  PHASE: Assembler blacklisted for {steps_remaining} more steps, staying in GATHER"
+                )
+                return HarvestPhase.GATHER
+            elif state.stations["assembler"] is not None:
                 return HarvestPhase.ASSEMBLE
             else:
                 # Don't have assembler yet, keep gathering to find it
@@ -272,6 +280,10 @@ class PhaseManager:
         if new_phase == HarvestPhase.RECHARGE:
             state.recharge_phase_start_step = state.step_count
             state.recharge_failed_attempts = 0
+        elif new_phase == HarvestPhase.ASSEMBLE:
+            state.assemble_phase_start_step = state.step_count
+        elif new_phase == HarvestPhase.GATHER:
+            state.gather_phase_start_step = state.step_count
 
         # Clear cached path on phase transition
         state.cached_path = None
@@ -325,6 +337,40 @@ class PhaseManager:
                 f"  PHASE: {state.recharge_failed_attempts} recharge failures! "
                 "Charger may be unreachable or broken."
             )
+
+    def check_assemble_stuck(
+        self,
+        state: HarvestState,
+        stuck_threshold: int = 100
+    ) -> bool:
+        """Check if agent is stuck in ASSEMBLE phase.
+
+        The ASSEMBLE phase should be quick - agent should navigate to assembler
+        and craft within ~50-100 steps. If stuck longer, assembler is likely
+        unreachable and agent should revert to GATHER phase.
+
+        Args:
+            state: Agent state
+            stuck_threshold: Steps in assemble to trigger stuck (default 100)
+
+        Returns:
+            True if stuck in assemble
+        """
+        from .state import HarvestPhase
+
+        if state.phase != HarvestPhase.ASSEMBLE:
+            return False
+
+        steps_in_assemble = state.step_count - state.assemble_phase_start_step
+
+        if steps_in_assemble > stuck_threshold:
+            self._logger.warning(
+                f"  PHASE: Stuck in ASSEMBLE for {steps_in_assemble} steps! "
+                f"Assembler likely unreachable. Reverting to GATHER."
+            )
+            return True
+
+        return False
 
     def should_explore_for_resources(self, state: HarvestState) -> bool:
         """Check if agent should explore to find more resources.

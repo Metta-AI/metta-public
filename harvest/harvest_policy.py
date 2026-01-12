@@ -280,6 +280,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 self.deadend_manager,
                 self._actions,
                 self._move_deltas,
+                self._logger,
             )
             self._logger.info(f"  MAP: Initialized {state.map_height}x{state.map_width} map")
 
@@ -470,6 +471,21 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Verify and correct station positions to prevent drift
         self._verify_and_correct_station_positions(state, obs)
+
+        # CRITICAL: Check if stuck in ASSEMBLE phase before phase determination
+        # This prevents phase_manager from immediately switching back to ASSEMBLE
+        from .state import HarvestPhase
+        if state.phase == HarvestPhase.ASSEMBLE:
+            steps_in_assemble = state.step_count - state.assemble_phase_start_step
+            if steps_in_assemble > 100:
+                # Force transition to GATHER - assembler is unreachable
+                # Blacklist assembler for 200 steps to prevent immediate re-entry
+                state.assembler_blocked_until_step = state.step_count + 200
+                self._logger.warning(
+                    f"  PHASE TIMEOUT: Stuck in ASSEMBLE for {steps_in_assemble} steps! "
+                    f"Forcing transition to GATHER. Assembler blacklisted until step {state.assembler_blocked_until_step}."
+                )
+                self.phase_manager.transition_phase(state, HarvestPhase.GATHER, "assemble_timeout")
 
         # Update phase using phase manager
         new_phase = self.phase_manager.determine_next_phase(state, state.mission_profile)

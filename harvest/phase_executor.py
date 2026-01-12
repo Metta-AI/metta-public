@@ -54,6 +54,7 @@ class PhaseExecutor:
         deadend_manager,  # DeadEndEscapeManager
         actions,  # PolicyEnvInterface.actions
         move_deltas: dict[str, tuple[int, int]],
+        logger = None,  # Logger instance (optional)
     ):
         """Initialize the phase executor with manager dependencies.
 
@@ -67,6 +68,7 @@ class PhaseExecutor:
             deadend_manager: Comprehensive dead-end escape manager
             actions: Action lookup dict
             move_deltas: Direction to (row, col) delta mapping
+            logger: Logger instance for warnings/info
         """
         self.station_finder = station_finder
         self.pathfinding_manager = pathfinding_manager
@@ -77,6 +79,7 @@ class PhaseExecutor:
         self.deadend_manager = deadend_manager
         self.actions = actions
         self.move_deltas = move_deltas
+        self._logger = logger
 
     def execute_phase(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
         """Execute the current phase and return the next action.
@@ -304,13 +307,55 @@ class PhaseExecutor:
 
         # No current claim - find and claim closest unclaimed extractor
         if target_extractors:
-            # Sort by distance
             current_pos = (state.row, state.col)
-            target_extractors.sort(
-                key=lambda e: abs(e.position[0] - current_pos[0]) + abs(e.position[1] - current_pos[1])
-            )
 
-            closest = target_extractors[0]
+            # PRIORITY FIX: Sort by distance from ASSEMBLER, not from current position
+            # This prevents agents from exploring too far and getting lost
+            assembler_pos = state.stations.get("assembler")
+
+            if assembler_pos:
+                # Prioritize extractors near assembler to reduce navigation distance
+                # Use exploration_radius to control how far agents will venture
+                exploration_radius = 20  # cells from assembler
+
+                # Separate extractors into nearby (safe) and distant (risky)
+                nearby_extractors = []
+                distant_extractors = []
+
+                for ext in target_extractors:
+                    dist_to_assembler = abs(ext.position[0] - assembler_pos[0]) + abs(ext.position[1] - assembler_pos[1])
+                    if dist_to_assembler <= exploration_radius:
+                        nearby_extractors.append(ext)
+                    else:
+                        distant_extractors.append(ext)
+
+                # Sort each group by distance from current position (for navigation efficiency)
+                nearby_extractors.sort(
+                    key=lambda e: abs(e.position[0] - current_pos[0]) + abs(e.position[1] - current_pos[1])
+                )
+                distant_extractors.sort(
+                    key=lambda e: abs(e.position[0] - current_pos[0]) + abs(e.position[1] - current_pos[1])
+                )
+
+                # Prefer nearby extractors, only go distant if necessary
+                if nearby_extractors:
+                    closest = nearby_extractors[0]
+                elif distant_extractors:
+                    closest = distant_extractors[0]
+                    dist_to_assembler = abs(closest.position[0] - assembler_pos[0]) + abs(closest.position[1] - assembler_pos[1])
+                    if self._logger:
+                        self._logger.warning(
+                            f"  DISTANCE WARNING: Target extractor at {closest.position} is {dist_to_assembler} cells from assembler! "
+                            f"Risk of getting lost. Consider exploring for closer extractors."
+                        )
+                else:
+                    closest = target_extractors[0]
+            else:
+                # No assembler yet - just use closest by current position
+                target_extractors.sort(
+                    key=lambda e: abs(e.position[0] - current_pos[0]) + abs(e.position[1] - current_pos[1])
+                )
+                closest = target_extractors[0]
             distance = abs(closest.position[0] - current_pos[0]) + abs(closest.position[1] - current_pos[1])
             estimated_steps = distance + 2  # Add buffer for extraction
 
@@ -509,6 +554,33 @@ class PhaseExecutor:
                         return alt_action, "navigate_to_assembler_avoiding_teammate"
                 return action_name, f"navigate_to_assembler_{assembler_pos}"
             else:
+                # EMERGENCY NAVIGATION: If pathfinding fails, try desperate movement toward assembler
+                # This gives agent a chance to unstuck when normal pathfinding fails
+                steps_in_assemble = state.step_count - state.assemble_phase_start_step
+                if steps_in_assemble >= 50:  # After 50 steps stuck, try emergency nav
+                    # Calculate direction toward assembler (simple heuristic)
+                    dr = assembler_pos[0] - current_pos[0]
+                    dc = assembler_pos[1] - current_pos[1]
+
+                    # Try to move toward assembler (prefer larger delta)
+                    if abs(dr) > abs(dc):
+                        # Move vertically
+                        direction = "south" if dr > 0 else "north"
+                    else:
+                        # Move horizontally
+                        direction = "east" if dc > 0 else "west"
+
+                    # Check if this move is valid (not into wall)
+                    test_r = current_pos[0] + self.move_deltas[direction][0]
+                    test_c = current_pos[1] + self.move_deltas[direction][1]
+
+                    if self.map_manager.is_traversable(test_r, test_c):
+                        if self._logger:
+                            self._logger.warning(
+                                f"  EMERGENCY NAV: Path blocked, trying desperate move {direction} toward assembler"
+                            )
+                        return direction, "emergency_navigation_toward_assembler"
+
                 return "noop", "path_to_assembler_blocked"
         else:
             # Can't find assembler - explore

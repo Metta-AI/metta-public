@@ -241,6 +241,11 @@ class HarvestState:
     recharge_phase_start_step: int = 0
     recharge_failed_attempts: int = 0
 
+    # ASSEMBLE/GATHER PHASE STUCK TRACKING
+    assemble_phase_start_step: int = 0
+    gather_phase_start_step: int = 0
+    assembler_blocked_until_step: int = 0  # Temporarily blacklist assembler after timeout
+
     # TEAM COORDINATION: Multi-agent gameplay support
     team_state: TeamState = TeamState.SOLO
     teammates: dict[int, TeammateState] = field(default_factory=dict)
