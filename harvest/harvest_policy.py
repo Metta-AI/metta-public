@@ -589,6 +589,34 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 state.cached_path_target = None
                 self.phase_manager.transition_phase(state, HarvestPhase.GATHER, "assemble_timeout")
 
+        # CRITICAL: Check if stuck in RECHARGE phase (similar to ASSEMBLE timeout)
+        # This prevents infinite oscillation when trying to reach charger
+        if state.phase == HarvestPhase.RECHARGE:
+            # Track when we entered recharge phase
+            if not hasattr(state, 'recharge_phase_start_step'):
+                state.recharge_phase_start_step = state.step_count
+
+            steps_in_recharge = state.step_count - state.recharge_phase_start_step
+            if steps_in_recharge > 100:
+                # Force transition to GATHER - can't reach charger or stuck oscillating
+                # Blacklist recharge temporarily to allow GATHER to find chargers
+                state.recharge_blocked_until_step = state.step_count + 50
+                self._logger.warning(
+                    f"  PHASE TIMEOUT: Stuck in RECHARGE for {steps_in_recharge} steps! "
+                    f"Forcing transition to GATHER to explore for chargers. "
+                    f"RECHARGE blacklisted until step {state.recharge_blocked_until_step}."
+                )
+                # Clear charger target and cached path
+                state.current_recharge_target = None
+                state.cached_path = None
+                state.cached_path_target = None
+                # Reset recharge tracking for next time
+                state.recharge_phase_start_step = state.step_count
+                self.phase_manager.transition_phase(state, HarvestPhase.GATHER, "recharge_timeout")
+        else:
+            # Not in RECHARGE - reset the tracking
+            state.recharge_phase_start_step = state.step_count
+
         # DELIVERY DETECTION: Check if hearts were delivered (decreased in inventory)
         # This must happen BEFORE determine_next_phase so the agent knows to stop gathering
         current_hearts = state.inventory.get('heart', 0)
