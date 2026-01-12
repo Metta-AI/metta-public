@@ -109,22 +109,67 @@ class PhaseExecutor:
             state.cached_path_target = None
             # Note: Position will be updated by triangulation in next observation processing
 
-        # STUCK RECOVERY: If stuck, clear cached paths and try exploration
+        # STUCK RECOVERY: Escalating recovery with termination fallback
         if state.stuck_recovery_active:
-            # Auto-exit stuck recovery after 50 steps to prevent infinite loops
-            if state.step_count - state.stuck_recovery_start_step > 50:
-                state.stuck_recovery_active = False
-                state.forced_exploration_direction = None
+            stuck_duration = state.step_count - state.stuck_recovery_start_step
 
-            state.cached_path = None
-            state.cached_path_target = None
+            # ESCALATION LEVEL 1 (0-50 steps): Try exploration directions
+            if stuck_duration <= 50:
+                state.cached_path = None
+                state.cached_path_target = None
 
-            # Try exploration-based movement using map manager with dead-end escape
-            direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager, self.deadend_manager)
-            if direction is not None:
-                # Successfully found exploration direction - exit stuck recovery
-                state.stuck_recovery_active = False
-                return direction, "Stuck recovery: exploring in new direction"
+                # Try exploration-based movement using map manager with dead-end escape
+                direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager, self.deadend_manager)
+                if direction is not None:
+                    # Found exploration direction - stay in recovery mode until we actually make progress
+                    # Don't exit recovery immediately or we'll toggle stuck detection every step
+                    return direction, f"stuck_recovery_L1_exploring_{stuck_duration}s"
+
+            # ESCALATION LEVEL 2 (51-100 steps): Try random valid moves
+            elif stuck_duration <= 100:
+                import random
+                directions = ["north", "south", "east", "west"]
+                random.shuffle(directions)
+
+                for direction in directions:
+                    dr = -1 if direction == "north" else (1 if direction == "south" else 0)
+                    dc = -1 if direction == "west" else (1 if direction == "east" else 0)
+                    test_r, test_c = state.row + dr, state.col + dc
+
+                    # Check if direction is valid and not blocked
+                    if (0 <= test_r < state.map_height and 0 <= test_c < state.map_width):
+                        cell = state.occupancy[test_r][test_c] if state.occupancy else 0
+                        if cell != CellType.OBSTACLE.value:
+                            if self._logger:
+                                self._logger.warning(
+                                    f"  🎲 ESCALATION L2: Random move {direction} (stuck {stuck_duration} steps)"
+                                )
+                            return direction, f"stuck_recovery_random_{stuck_duration}"
+
+            # ESCALATION LEVEL 3 (101-150 steps): Try navigating back to assembler/charger
+            elif stuck_duration <= 150:
+                assembler_pos = state.stations.get("assembler")
+                charger_pos = state.stations.get("charger")
+                target = assembler_pos if assembler_pos else charger_pos
+
+                if target and self._logger:
+                    self._logger.error(
+                        f"  💀 ESCALATION L3: Attempting navigation to safe zone (stuck {stuck_duration} steps)"
+                    )
+                    action = self.pathfinding_manager.navigate_to_position(state, target, reach_adjacent=True)
+                    if action:
+                        return action.name, f"stuck_recovery_return_to_base_{stuck_duration}"
+
+            # TERMINATION (150+ steps): Give up - agent is truly stuck
+            if stuck_duration > 150:
+                if self._logger:
+                    self._logger.error(
+                        f"  ☠️  TERMINATION: Stuck for {stuck_duration} steps, agent cannot recover. "
+                        f"Ending episode early to avoid infinite loop."
+                    )
+                # Signal termination by returning noop repeatedly
+                # The episode will timeout naturally with max_episode_steps
+                return "noop", f"stuck_terminated_after_{stuck_duration}_steps"
 
         # Dispatch to phase-specific handler
         if state.phase == HarvestPhase.GATHER:
@@ -313,87 +358,49 @@ class PhaseExecutor:
                         # The agent might just need to wait or position might correct via triangulation
                         return "noop", f"path_blocked_attempt_{state.current_claim_nav_failures}/5_retrying"
 
-        # No current claim - find and claim closest unclaimed extractor
+        # No current claim - use intelligent selector to find best extractor
         if target_extractors:
             current_pos = (state.row, state.col)
 
-            # PRIORITY FIX: Sort by distance from ASSEMBLER, not from current position
-            # This prevents agents from exploring too far and getting lost
-            assembler_pos = state.stations.get("assembler")
+            # INTELLIGENT SELECTION: Consider scarcity, cooldowns, routing, priority
+            closest = self._select_intelligent_extractor(state, target_extractors, resource_priority)
 
-            if assembler_pos:
-                # Prioritize extractors near assembler to reduce navigation distance
-                # Use exploration_radius to control how far agents will venture
-                # REDUCED from 20 to 15 to keep within landmark visibility range
-                exploration_radius = 15  # cells from assembler
+            if closest is None:
+                # Intelligent selector returned None - either wait or explore
+                # This happens when all extractors are on cooldown or should wait for scarce resource
+                # The exploration logic below will handle this
+                pass  # Fall through to exploration logic
+            else:
+                # We have a valid extractor - claim and navigate to it
+                distance = abs(closest.position[0] - current_pos[0]) + abs(closest.position[1] - current_pos[1])
+                # Account for pathfinding detours around obstacles + extraction time
+                # Manhattan distance underestimates actual path length by ~30-50%
+                estimated_steps = int(distance * 1.5) + 5  # 1.5x distance + 5 step buffer
 
-                # Separate extractors into nearby (safe) and distant (risky)
-                nearby_extractors = []
-                distant_extractors = []
+                # Claim the extractor
+                if self.team_coordinator.claim_extractor(
+                    state, closest.position, closest.resource_type, estimated_steps
+                ):
+                    # New claim - reset navigation failure counter
+                    state.current_claim_nav_failures = 0
+                    state.last_claim_position = closest.position
 
-                for ext in target_extractors:
-                    dist_to_assembler = abs(ext.position[0] - assembler_pos[0]) + abs(ext.position[1] - assembler_pos[1])
-                    if dist_to_assembler <= exploration_radius:
-                        nearby_extractors.append(ext)
+                    # Check if we're already ON the extractor we just claimed
+                    if current_pos == closest.position:
+                        # Already on the extractor - use it immediately!
+                        return "noop", f"extracting_{closest.resource_type}_from_{closest.position}"
+
+                    # Navigate toward the claimed extractor
+                    action = self.pathfinding_manager.navigate_to_position(
+                        state, closest.position, reach_adjacent=False  # Move ONTO it
+                    )
+                    if action:
+                        return action.name, f"claimed_and_navigating_to_{closest.resource_type}"
                     else:
-                        distant_extractors.append(ext)
-
-                # Sort each group by distance from current position (for navigation efficiency)
-                nearby_extractors.sort(
-                    key=lambda e: abs(e.position[0] - current_pos[0]) + abs(e.position[1] - current_pos[1])
-                )
-                distant_extractors.sort(
-                    key=lambda e: abs(e.position[0] - current_pos[0]) + abs(e.position[1] - current_pos[1])
-                )
-
-                # Prefer nearby extractors, only go distant if necessary
-                if nearby_extractors:
-                    closest = nearby_extractors[0]
-                elif distant_extractors:
-                    closest = distant_extractors[0]
-                    dist_to_assembler = abs(closest.position[0] - assembler_pos[0]) + abs(closest.position[1] - assembler_pos[1])
-                    if self._logger:
-                        self._logger.warning(
-                            f"  DISTANCE WARNING: Target extractor at {closest.position} is {dist_to_assembler} cells from assembler! "
-                            f"Risk of getting lost. Consider exploring for closer extractors."
-                        )
+                        return "noop", "claimed_but_path_blocked"
                 else:
-                    closest = target_extractors[0]
-            else:
-                # No assembler yet - just use closest by current position
-                target_extractors.sort(
-                    key=lambda e: abs(e.position[0] - current_pos[0]) + abs(e.position[1] - current_pos[1])
-                )
-                closest = target_extractors[0]
-            distance = abs(closest.position[0] - current_pos[0]) + abs(closest.position[1] - current_pos[1])
-            # Account for pathfinding detours around obstacles + extraction time
-            # Manhattan distance underestimates actual path length by ~30-50%
-            estimated_steps = int(distance * 1.5) + 5  # 1.5x distance + 5 step buffer
-
-            # Claim the extractor
-            if self.team_coordinator.claim_extractor(
-                state, closest.position, closest.resource_type, estimated_steps
-            ):
-                # New claim - reset navigation failure counter
-                state.current_claim_nav_failures = 0
-                state.last_claim_position = closest.position
-
-                # Check if we're already ON the extractor we just claimed
-                if current_pos == closest.position:
-                    # Already on the extractor - use it immediately!
-                    return "noop", f"extracting_{closest.resource_type}_from_{closest.position}"
-
-                # Navigate toward the claimed extractor
-                action = self.pathfinding_manager.navigate_to_position(
-                    state, closest.position, reach_adjacent=False  # Move ONTO it
-                )
-                if action:
-                    return action.name, f"claimed_and_navigating_to_{closest.resource_type}"
-                else:
-                    return "noop", "claimed_but_path_blocked"
-            else:
-                # Claim failed (someone else claimed it)
-                return "noop", "claim_failed_extractor_taken"
+                    # Claim failed (someone else claimed it)
+                    return "noop", "claim_failed_extractor_taken"
 
         # No unclaimed extractors available - check if exploration is necessary
         # EFFICIENCY FIX: Don't explore if we've already found extractors for all needed resources
@@ -627,17 +634,55 @@ class PhaseExecutor:
 
         # It's our turn - navigate to assembler and craft
         current_pos = (state.row, state.col)
-        assembler_pos = self.station_finder.find_assembler_in_observation(
-            obs, self.tag_names, current_pos
-        )
+
+        # CRITICAL FIX: Always use discovered assembler position from state.stations
+        # The observation-based search had coordinate conversion bugs
+        assembler_pos = state.stations.get("assembler")
+
+        if self._logger:
+            self._logger.debug(f"  ASSEMBLER DEBUG: state.stations['assembler'] = {assembler_pos}")
+
+        # Only use observation if we haven't discovered any assembler yet
         if not assembler_pos:
-            assembler_pos = state.stations.get("assembler")
+            assembler_pos = self.station_finder.find_assembler_in_observation(
+                obs, self.tag_names, current_pos
+            )
+            if self._logger and assembler_pos:
+                self._logger.debug(f"  ASSEMBLER DEBUG: Using observation position: {assembler_pos}")
 
         if assembler_pos:
-            # Navigate to assembler - try to move ONTO it to trigger protocol
-            # The assembler will intercept the move and craft the heart
+            # Check distance to assembler
+            manhattan_dist = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
+
+            # CRITICAL: If we're already AT the assembler position, the crafting protocol
+            # should have already triggered when we moved here. Don't do noop - just continue
+            # normal phase transitions. The phase manager will detect we have a heart and
+            # transition to DELIVER phase.
+            if manhattan_dist == 0:
+                # Already at assembler - crafting should have happened
+                # Return noop and let phase manager handle transition
+                return "noop", f"at_assembler_{assembler_pos}"
+
+            # If we're adjacent, try direct move into assembler
+            if manhattan_dist == 1:
+                # CRITICAL: We're adjacent! Try to move directly into assembler
+                # The game will intercept this move and trigger crafting protocol
+                dr = assembler_pos[0] - current_pos[0]
+                dc = assembler_pos[1] - current_pos[1]
+
+                if dr == -1:
+                    return "move_north", f"crafting_at_assembler_{assembler_pos}"
+                elif dr == 1:
+                    return "move_south", f"crafting_at_assembler_{assembler_pos}"
+                elif dc == -1:
+                    return "move_west", f"crafting_at_assembler_{assembler_pos}"
+                elif dc == 1:
+                    return "move_east", f"crafting_at_assembler_{assembler_pos}"
+
+            # Not adjacent yet - navigate to assembler
+            # The game will intercept the move INTO assembler and craft
             action = self.pathfinding_manager.navigate_to_position(
-                state, assembler_pos, reach_adjacent=False
+                state, assembler_pos, reach_adjacent=False  # Move INTO assembler
             )
             if action:
                 action_name = action.name
@@ -730,15 +775,43 @@ class PhaseExecutor:
         """
         # Find chest in observation or map
         current_pos = (state.row, state.col)
-        chest_pos = self.station_finder.find_chest_in_observation(
-            obs, self.tag_names, current_pos
-        )
+
+        # CRITICAL FIX: Always use discovered chest position from state.stations
+        # The observation-based search had coordinate conversion bugs
+        chest_pos = state.stations.get("chest")
+
+        # Only use observation if we haven't discovered any chest yet
         if not chest_pos:
-            chest_pos = state.stations.get("chest")
+            chest_pos = self.station_finder.find_chest_in_observation(
+                obs, self.tag_names, current_pos
+            )
 
         if chest_pos:
-            # Check if we're ON the chest
-            if current_pos == chest_pos:
+            # Calculate distance to chest
+            manhattan_dist = abs(current_pos[0] - chest_pos[0]) + abs(current_pos[1] - chest_pos[1])
+            is_on_chest = current_pos == chest_pos
+            is_adjacent = manhattan_dist == 1
+
+            # CRITICAL FIX: Handle chest deposits differently based on position
+            # - Adjacent: MOVE into chest to trigger deposit protocol (like assembler)
+            # - On chest: Use noop for traversable chests
+            if is_adjacent:
+                # We're adjacent! Try to move directly into chest to trigger deposit protocol
+                # The game will intercept this move and handle the deposit
+                dr = chest_pos[0] - current_pos[0]
+                dc = chest_pos[1] - current_pos[1]
+
+                if dr == -1:
+                    return "move_north", f"depositing_at_chest_{chest_pos}"
+                elif dr == 1:
+                    return "move_south", f"depositing_at_chest_{chest_pos}"
+                elif dc == -1:
+                    return "move_west", f"depositing_at_chest_{chest_pos}"
+                elif dc == 1:
+                    return "move_east", f"depositing_at_chest_{chest_pos}"
+
+            if is_on_chest:
+                # Already on chest (traversable chest in Training Facility)
                 # Count hearts being deposited (before they're cleared from inventory)
                 hearts_in_inventory = state.inventory.get('heart', 0)
 
@@ -754,12 +827,13 @@ class PhaseExecutor:
                             f"  ✅ DELIVERED: {hearts_in_inventory} heart(s)! Total delivered: {state.hearts}"
                         )
 
-                # We're on the chest - use NOOP to deposit
+                # Deposit from current position
                 return "noop", "depositing_hearts_in_chest"
             else:
-                # Navigate to chest (move ONTO it)
+                # Navigate to chest - try to get ON it, but will settle for adjacent if blocked
+                # Pathfinding will handle impassable chests by stopping adjacent
                 action = self.pathfinding_manager.navigate_to_position(
-                    state, chest_pos, reach_adjacent=False
+                    state, chest_pos, reach_adjacent=False  # Try to reach chest itself
                 )
                 if action:
                     action_name = action.name
@@ -879,6 +953,144 @@ class PhaseExecutor:
                 if action:
                     return action.name, "exploring_for_charger"
             return "noop", "charger_not_found"
+
+    # Intelligent Resource Selection
+
+    def _select_intelligent_extractor(
+        self,
+        state: HarvestState,
+        target_extractors: list,
+        resource_priority: list[str]
+    ):
+        """Select best extractor using intelligent memory and scarcity awareness.
+
+        Considers:
+        - Resource scarcity (prioritize rare resources)
+        - Cooldown expiration (prefer available now, remember for later)
+        - Multi-resource routing (efficient paths)
+        - Distance to assembler (next destination)
+        - Distance from current position
+
+        Args:
+            state: Current harvest state
+            target_extractors: List of available extractors
+            resource_priority: Ordered list of needed resources
+
+        Returns:
+            Best extractor to claim, or None if should explore/wait
+        """
+        if not target_extractors:
+            return None
+
+        current_pos = (state.row, state.col)
+        assembler_pos = state.stations.get("assembler")
+
+        # SCARCITY PRIORITIZATION: Separate scarce vs abundant resources
+        scarce_extractors = []
+        abundant_extractors = []
+
+        for extractor in target_extractors:
+            resource_type = extractor.resource_type.replace("_a", "")  # Normalize
+            if resource_type in state.scarce_resources:
+                scarce_extractors.append(extractor)
+            else:
+                abundant_extractors.append(extractor)
+
+        # COOLDOWN-AWARE FILTERING: Track unavailable extractors for revisit
+        available_scarce = []
+        available_abundant = []
+        unavailable_for_revisit = []
+
+        for extractor in scarce_extractors:
+            if hasattr(extractor, 'cooldown_remaining') and extractor.cooldown_remaining > 0:
+                # Scarce resource on cooldown - schedule revisit
+                revisit_step = state.step_count + extractor.cooldown_remaining
+                state.extractors_to_revisit[extractor.position] = (
+                    extractor.resource_type,
+                    revisit_step
+                )
+                unavailable_for_revisit.append(extractor)
+            else:
+                available_scarce.append(extractor)
+
+        for extractor in abundant_extractors:
+            if not (hasattr(extractor, 'cooldown_remaining') and extractor.cooldown_remaining > 0):
+                available_abundant.append(extractor)
+
+        # Log revisit scheduling
+        if unavailable_for_revisit and self._logger:
+            for ext in unavailable_for_revisit:
+                resource = ext.resource_type.replace("_a", "")
+                self._logger.info(
+                    f"  ⏰ Scheduled {resource} extractor at {ext.position} "
+                    f"for revisit in {ext.cooldown_remaining} steps"
+                )
+
+        # PRIORITY SELECTION: Scarce available > Abundant available > Explore
+        candidates = available_scarce if available_scarce else available_abundant
+
+        if not candidates:
+            # No extractors available now - check if we should wait for scarce resource
+            if unavailable_for_revisit:
+                # We have scarce resources coming off cooldown - decide wait vs explore
+                min_cooldown = min(ext.cooldown_remaining for ext in unavailable_for_revisit)
+                if min_cooldown <= 20:  # Worth waiting if <20 steps
+                    if self._logger:
+                        self._logger.info(
+                            f"  ⏳ WAITING: Scarce resource available in {min_cooldown} steps"
+                        )
+                    return None  # Signal to wait
+            return None  # Signal to explore
+
+        # INTELLIGENT ROUTING: Score candidates by multiple factors
+        def score_extractor(ext) -> float:
+            """Score extractor (higher is better).
+
+            Factors:
+            - Scarcity bonus: +100 if scarce resource
+            - Distance to current position: -1 per cell
+            - Distance to assembler: -0.5 per cell (next destination)
+            - Resource priority: +50 for higher priority resources
+            """
+            score = 0.0
+
+            # Scarcity bonus
+            resource = ext.resource_type.replace("_a", "")
+            if resource in state.scarce_resources:
+                score += 100
+
+            # Resource priority bonus (earlier in list = higher priority)
+            try:
+                priority_index = resource_priority.index(resource)
+                score += (len(resource_priority) - priority_index) * 50
+            except ValueError:
+                pass
+
+            # Distance from current position (prefer closer for faster collection)
+            dist_from_pos = abs(ext.position[0] - current_pos[0]) + abs(ext.position[1] - current_pos[1])
+            score -= dist_from_pos * 1.0
+
+            # Distance to assembler (prefer closer to reduce return trip)
+            if assembler_pos:
+                dist_to_assembler = abs(ext.position[0] - assembler_pos[0]) + abs(ext.position[1] - assembler_pos[1])
+                score -= dist_to_assembler * 0.5
+
+            return score
+
+        # Sort by score and return best
+        candidates.sort(key=score_extractor, reverse=True)
+        best = candidates[0]
+
+        # Log selection rationale if scarce
+        if self._logger and best.resource_type.replace("_a", "") in state.scarce_resources:
+            resource = best.resource_type.replace("_a", "")
+            dist_pos = abs(best.position[0] - current_pos[0]) + abs(best.position[1] - current_pos[1])
+            self._logger.info(
+                f"  🎯 PRIORITY: Claiming SCARCE {resource} at {best.position} "
+                f"(dist={dist_pos}, total_scarce={len(available_scarce)})"
+            )
+
+        return best
 
     # Helper methods
 

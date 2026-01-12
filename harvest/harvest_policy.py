@@ -95,8 +95,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Logging control
         # PERFORMANCE: Disable verbose logging during evaluation to avoid file I/O overhead
         # Enable it manually (set to True) when debugging specific issues
-        self._verbose = False
-        self._log_every_n_steps = 10  # Only log every 10 steps when verbose enabled
+        self._verbose = True  # TEMP: Re-enable for debugging
+        self._log_every_n_steps = 100  # Log every 100 steps
 
         # Set up logging
         self._logger = logging.getLogger(f"HarvestPolicy.Agent{agent_id}")
@@ -452,6 +452,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             if is_stuck:
                 self._logger.warning(f"  ⚠️ STUCK/OSCILLATION DETECTED at step {state.step_count}")
                 state.stuck_recovery_active = True
+                state.stuck_recovery_start_step = state.step_count  # CRITICAL FIX: Actually set the start step!
                 # Clear cached paths and resource claims to force fresh navigation
                 state.cached_path = None
                 state.cached_path_target = None
@@ -467,8 +468,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 # Only blacklist if we have at least 2 extractors
                 if all_known_extractors >= 2:
                     for pos in list(state.resource_claims.keys()):
+                        # SHORT BLACKLIST: 20 steps to try alternatives before retrying
                         state.blacklisted_extractors[pos] = state.step_count
-                        self._logger.warning(f"  🚫 BLACKLISTED: Extractor at {pos} (failed to reach, blacklisted for 20 steps)")
+                        self._logger.warning(f"  🚫 BLACKLISTED: Extractor at {pos} (blacklisted for 20 steps)")
                 else:
                     self._logger.warning(f"  ⚠️ NOT BLACKLISTING: Only {all_known_extractors} extractor(s) known, need to explore more")
                 # Release all resource claims to allow trying different extractors
@@ -505,6 +507,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             if not state.stuck_recovery_active:
                 self._logger.warning(f"  ⚠️ STUCK: {state.total_steps_without_motion} steps, activating recovery")
                 state.stuck_recovery_active = True
+                state.stuck_recovery_start_step = state.step_count  # Set recovery start time
                 state.cached_path = None
                 state.cached_path_target = None
 
@@ -540,13 +543,17 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         if state.phase == HarvestPhase.ASSEMBLE:
             steps_in_assemble = state.step_count - state.assemble_phase_start_step
             if steps_in_assemble > 100:
-                # Force transition to GATHER - assembler is unreachable
-                # Blacklist assembler for 200 steps to prevent immediate re-entry
-                state.assembler_blocked_until_step = state.step_count + 200
+                # Force transition to GATHER - assembler is unreachable or stuck
+                # CRITICAL FIX: Reduce blacklist from 200→50 steps for open world missions
+                # Long blacklists prevent heart assembly in large maps where navigation takes longer
+                state.assembler_blocked_until_step = state.step_count + 50  # Reduced from 200
                 self._logger.warning(
                     f"  PHASE TIMEOUT: Stuck in ASSEMBLE for {steps_in_assemble} steps! "
                     f"Forcing transition to GATHER. Assembler blacklisted until step {state.assembler_blocked_until_step}."
                 )
+                # Clear cached path to force re-pathfinding when we try assembler again
+                state.cached_path = None
+                state.cached_path_target = None
                 self.phase_manager.transition_phase(state, HarvestPhase.GATHER, "assemble_timeout")
 
         # DELIVERY DETECTION: Check if hearts were delivered (decreased in inventory)

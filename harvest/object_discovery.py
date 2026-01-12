@@ -167,6 +167,18 @@ class ObjectDiscovery:
                 # Update extractor state from observation
                 if state.current_obs is not None:
                     self._update_extractor_state(extractor, state.current_obs, obs_location)
+
+                # INTELLIGENT MEMORY UPDATE: Refresh extractor metadata
+                cooldown_end_step = state.step_count + extractor.cooldown_remaining
+                if pos in state.extractor_memory:
+                    # Update existing memory entry
+                    state.extractor_memory[pos].update({
+                        'cooldown_end_step': cooldown_end_step,
+                        'last_seen_step': state.step_count,
+                        'cooldown_remaining': extractor.cooldown_remaining,
+                        'clipped': extractor.clipped,
+                        'remaining_uses': extractor.remaining_uses
+                    })
                 return
 
         # New extractor - discover it
@@ -183,6 +195,21 @@ class ObjectDiscovery:
 
         state.extractors[resource_type].append(extractor)
         state.found_resource_types.add(resource_type)
+
+        # INTELLIGENT MEMORY: Store extractor with full metadata for smart routing
+        cooldown_end_step = state.step_count + extractor.cooldown_remaining
+        state.extractor_memory[pos] = {
+            'resource_type': resource_type,
+            'cooldown_end_step': cooldown_end_step,
+            'last_seen_step': state.step_count,
+            'times_used': 0,
+            'cooldown_remaining': extractor.cooldown_remaining,
+            'clipped': extractor.clipped,
+            'remaining_uses': extractor.remaining_uses
+        }
+
+        # SCARCITY DETECTION: Update after discovering new extractor
+        self._update_scarcity_tracking(state)
 
         self._logger.info(
             f"  DISCOVER: Found {resource_type} extractor at {pos} "
@@ -303,3 +330,36 @@ class ObjectDiscovery:
                 return True
 
         return False
+
+    def _update_scarcity_tracking(self, state: HarvestState):
+        """Detect and track scarce resources (≤2 extractors).
+
+        Scarcity detection helps prioritize rare resources and enables
+        opportunistic gathering when passing by scarce extractors.
+
+        Args:
+            state: Agent state to update
+        """
+        # Count extractors by resource type
+        resource_counts = {
+            "carbon": len(state.extractors.get("carbon", [])),
+            "oxygen": len(state.extractors.get("oxygen", [])),
+            "germanium": len(state.extractors.get("germanium", [])),
+            "silicon": len(state.extractors.get("silicon", []))
+        }
+
+        # Mark resources with ≤2 extractors as scarce
+        previous_scarce = state.scarce_resources.copy()
+        state.scarce_resources.clear()
+
+        for resource_type, count in resource_counts.items():
+            if 0 < count <= 2:
+                state.scarce_resources.add(resource_type)
+
+        # Log newly detected scarcity
+        newly_scarce = state.scarce_resources - previous_scarce
+        if newly_scarce:
+            self._logger.info(
+                f"  ⚠️  SCARCITY DETECTED: {', '.join(newly_scarce)} "
+                f"(counts: {', '.join(f'{r}={resource_counts[r]}' for r in newly_scarce)})"
+            )

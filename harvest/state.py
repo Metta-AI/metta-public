@@ -140,6 +140,17 @@ class HarvestState:
     discovered_assemblers: set[tuple[int, int]] = field(default_factory=set)
     discovered_chests: set[tuple[int, int]] = field(default_factory=set)
 
+    # INTELLIGENT RESOURCE MEMORY: Track all extractors with metadata
+    # Maps position -> (resource_type, cooldown_end_step, last_seen_step, times_used)
+    extractor_memory: dict[tuple[int, int], dict] = field(default_factory=dict)
+
+    # SCARCITY TRACKING: Which resources are scarce on this map
+    scarce_resources: set[str] = field(default_factory=set)  # Resources with ≤2 extractors
+
+    # PROACTIVE REVISITING: Extractors we should check back on
+    # Maps position -> (resource_type, revisit_after_step)
+    extractors_to_revisit: dict[tuple[int, int], tuple[str, int]] = field(default_factory=dict)
+
     # Resource targets
     target_hearts: int = 1
     inventory: dict[str, int] = field(default_factory=dict)
@@ -270,6 +281,7 @@ class HarvestState:
     last_broadcast_vibe: Optional[str] = None
 
     # STUCK RECOVERY: Temporarily blacklist extractors that we failed to reach
+    # Short blacklist (20 steps) to try alternatives before retrying
     blacklisted_extractors: dict[tuple[int, int], int] = field(default_factory=dict)  # position -> step when blacklisted
 
     # SMARTER OBSTACLE DETECTION: Track failed move attempts per cell
