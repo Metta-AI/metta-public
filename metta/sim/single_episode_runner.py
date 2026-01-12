@@ -4,8 +4,6 @@ import sys
 import uuid
 from uuid import UUID
 
-from pydantic import BaseModel
-
 from alo.pure_single_episode_runner import PureSingleEpisodeJob, PureSingleEpisodeResult, run_single_episode
 from metta.app_backend.clients.stats_client import StatsClient
 from metta.app_backend.models.job_request import JobRequestUpdate
@@ -13,21 +11,8 @@ from metta.common.auth.auth_config_reader_writer import observatory_auth_config
 from metta.common.util.log_config import init_logging, suppress_noisy_logs
 from metta.rl.metta_scheme_resolver import MettaSchemeResolver
 from metta.sim.handle_results import write_single_episode_to_observatory
-from mettagrid import MettaGridConfig
 from mettagrid.util.file import copy_data, read
 from mettagrid.util.uri_resolvers.schemes import parse_uri
-
-
-class SingleEpisodeJob(BaseModel):
-    policy_uris: list[str]
-    assignments: list[int]
-    env: MettaGridConfig
-    results_uri: str | None = None
-    replay_uri: str | None = None
-    seed: int = 0
-    max_action_time_ms: int = 10000
-    episode_tags: dict[str, str] = {}
-
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +32,8 @@ def main():
         job_data = stats_client.get_job(job_id)
         logger.info(f"Started job {job_id}")
 
-        job = SingleEpisodeJob.model_validate(job_data.job)
+        job_payload = job_data.job
+        job = PureSingleEpisodeJob.model_validate(job_payload)
 
         local_results_uri = "file://results.json"
         local_replay_uri = "file://replay.json.z" if job.replay_uri else None
@@ -85,7 +71,10 @@ def main():
                 policy_version = MettaSchemeResolver(stats_server_uri).get_policy_version(policy_uri)
                 policy_version_ids.append(policy_version.id)
 
-        episode_tags = {"job_id": str(job_id), **job.episode_tags}
+        extra_tags = {}
+        if isinstance(job_payload, dict):
+            extra_tags = job_payload.get("episode_tags") or {}
+        episode_tags = {"job_id": str(job_id), **extra_tags}
         episode_id = write_single_episode_to_observatory(
             replay_uri=job.replay_uri,
             assignments=job.assignments,

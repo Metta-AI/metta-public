@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Mapping, Protocol, Sequence
 from uuid import UUID
