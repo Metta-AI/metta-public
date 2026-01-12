@@ -15,6 +15,7 @@ Architecture: This is a thin orchestration layer that delegates to specialized m
 from __future__ import annotations
 
 import logging
+import random
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
@@ -35,8 +36,11 @@ from .energy import EnergyManager
 from .resources import ResourceManager
 from .navigation import NavigationManager
 from .state_tracker import StateTracker
-from .map import MapManager
+from .map import MapManager, MapCellType
 from .maze_navigation import MazeNavigator
+from .particle_filter import ParticleFilterLocalizer, Position, LandmarkObservation
+from .deadend_escape import DeadEndEscapeManager
+from .pathfinding_fast import PathCache
 from .team_coordinator import (
     TeamCoordinator,
     TeammateState,
@@ -148,7 +152,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self.station_finder = StationFinder(self._obs_hr, self._obs_wr, self._logger)
 
         # Initialize particle filter for robust position tracking
-        from .particle_filter import ParticleFilterLocalizer
         self.particle_filter = ParticleFilterLocalizer(
             num_particles=100,
             motion_noise_std=0.3,
@@ -175,7 +178,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         )
 
         # Initialize comprehensive dead-end escape manager
-        from .deadend_escape import DeadEndEscapeManager
         self.deadend_manager = DeadEndEscapeManager(
             self._logger, action_dict, self._move_deltas
         )
@@ -205,8 +207,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         map_size = 500
         center = map_size // 2
 
-        from .pathfinding_fast import PathCache
-
         return HarvestState(
             agent_id=self._agent_id,
             map_height=map_size,
@@ -222,7 +222,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         """Rate limit logging - only log every N steps to reduce spam."""
         return self._verbose or (state.step_count % self._log_every_n_steps == 0)
 
-    def _extract_triangulation_landmarks(self, state: HarvestState) -> list[tuple[tuple[int, int], int]]:
+    def _extract_triangulation_landmarks(self, state: HarvestState) -> list[LandmarkObservation]:
         """Extract landmark observations for particle filter update.
 
         Uses the landmarks stored during triangulation to create observations
@@ -232,9 +232,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             state: Agent state with prev_landmarks from triangulation
 
         Returns:
-            List of (landmark_pos, observed_distance) tuples
+            List of LandmarkObservation objects
         """
-        observations: list[tuple[tuple[int, int], int]] = []
+        observations: list[LandmarkObservation] = []
 
         if not hasattr(state, 'prev_landmarks') or not state.prev_landmarks:
             return observations
@@ -242,14 +242,24 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         current_pos = (state.row, state.col)
 
         for landmark in state.prev_landmarks:
-            # For particle filter, we need world position
-            # Convert observed position to world position using current agent position
-            # This is an approximation - observed position relative to agent's observation window
-            world_pos = (current_pos[0] + landmark.observed_position[0],
-                        current_pos[1] + landmark.observed_position[1])
+            # landmark is (tag_id, (observed_r, observed_c), (world_r, world_c))
+            # Type guard: ensure landmark is a tuple
+            if not isinstance(landmark, tuple) or len(landmark) < 3:
+                continue
+
+            _, _, world_pos = landmark
+            # Ensure world_pos is a tuple with 2 elements
+            if not isinstance(world_pos, tuple) or len(world_pos) != 2:
+                continue
+
             # Compute Manhattan distance to landmark
             distance = abs(current_pos[0] - world_pos[0]) + abs(current_pos[1] - world_pos[1])
-            observations.append((world_pos, distance))
+            observations.append(
+                LandmarkObservation(
+                    landmark_pos=Position(world_pos[0], world_pos[1]),
+                    observed_distance=distance
+                )
+            )
 
         return observations
 
@@ -274,7 +284,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # PARTICLE FILTER: Initialize on first step
         if self.use_particle_filter and not self.particle_filter.initialized:
             self.particle_filter.initialize(
-                initial_pos=(state.row, state.col),
+                initial_pos=Position(state.row, state.col),
                 map_height=state.map_height,
                 map_width=state.map_width,
                 uncertainty_radius=5
@@ -352,11 +362,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         # Only override position if filter is confident
                         if uncertainty < 10.0:  # Confident estimate
                             old_pos = (state.row, state.col)
-                            state.row, state.col = pf_pos
+                            state.row, state.col = pf_pos.row, pf_pos.col
 
-                            if pf_pos != old_pos:
+                            if (pf_pos.row, pf_pos.col) != old_pos:
                                 self._logger.debug(
-                                    f"  PARTICLE FILTER: Smooth correction {old_pos} → {pf_pos} "
+                                    f"  PARTICLE FILTER: Smooth correction {old_pos} → ({pf_pos.row}, {pf_pos.col}) "
                                     f"(uncertainty={uncertainty:.1f})"
                                 )
 
@@ -484,8 +494,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Instead of syncing all 250,000 cells (500x500), only sync the ~100-200 cells
         # that were updated in the current observation. This reduces sync from O(N²) to O(k)
         # where k is the observation window size (~121 cells for 11x11 observation).
-        from .map import MapCellType
-        from .types import CellType
         for r, c in self.map_manager.updated_cells:
             map_cell = self.map_manager.grid[r][c]
             if map_cell == MapCellType.FREE:
@@ -665,7 +673,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
             # After 150 steps, try random walk as desperate recovery
             if state.total_steps_without_motion > 150:
-                import random
                 from typing import Literal
                 directions: list[Literal["north", "south", "east", "west"]] = ["north", "south", "east", "west"]
                 random_dir = random.choice(directions)
@@ -692,7 +699,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # CRITICAL: Check if stuck in ASSEMBLE phase before phase determination
         # This prevents phase_manager from immediately switching back to ASSEMBLE
-        from .state import HarvestPhase
         if state.phase == HarvestPhase.ASSEMBLE:
             steps_in_assemble = state.step_count - state.assemble_phase_start_step
             if steps_in_assemble > 100:

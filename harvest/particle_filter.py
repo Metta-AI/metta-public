@@ -15,12 +15,27 @@ from __future__ import annotations
 
 import math
 import random
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 if TYPE_CHECKING:
     from .map import MapManager
+
+
+@dataclass(frozen=True)
+class Position:
+    """Grid position with row and column coordinates."""
+    row: int
+    col: int
+
+
+@dataclass(frozen=True)
+class LandmarkObservation:
+    """Observation of a landmark with its position and distance."""
+    landmark_pos: Position
+    observed_distance: int
 
 
 class Particle:
@@ -82,7 +97,7 @@ class ParticleFilterLocalizer:
 
     def initialize(
         self,
-        initial_pos: tuple[int, int],
+        initial_pos: Position,
         map_height: int,
         map_width: int,
         uncertainty_radius: int = 5
@@ -90,13 +105,13 @@ class ParticleFilterLocalizer:
         """Initialize particle cloud around initial position.
 
         Args:
-            initial_pos: Initial (row, col) position estimate
+            initial_pos: Initial position estimate
             map_height: Map height for bounds checking
             map_width: Map width for bounds checking
             uncertainty_radius: Spread particles within this radius
         """
         self.particles = []
-        init_row, init_col = initial_pos
+        init_row, init_col = initial_pos.row, initial_pos.col
 
         for _ in range(self.num_particles):
             # Sample position from uniform distribution around initial
@@ -171,16 +186,14 @@ class ParticleFilterLocalizer:
         # Normalize weights after prediction
         self._normalize_weights()
 
-    def update(self, landmark_observations: list[tuple[tuple[int, int], int]]) -> None:
+    def update(self, landmark_observations: list[LandmarkObservation]) -> None:
         """Update step: reweight particles based on sensor observations.
 
         For each particle, compute likelihood of observing the given landmarks
         from that position. Particles consistent with observations get higher weights.
 
         Args:
-            landmark_observations: List of (landmark_pos, observed_distance) pairs
-                landmark_pos is (row, col) of known landmark
-                observed_distance is Manhattan distance observed to landmark
+            landmark_observations: List of landmark observations with positions and distances
         """
         if not self.initialized or not landmark_observations:
             return
@@ -189,15 +202,15 @@ class ParticleFilterLocalizer:
             likelihood = 1.0
 
             # Compute likelihood for each landmark observation
-            for landmark_pos, observed_dist in landmark_observations:
+            for obs in landmark_observations:
                 # Expected distance if particle is at correct position
                 expected_dist = (
-                    abs(particle.row - landmark_pos[0]) +
-                    abs(particle.col - landmark_pos[1])
+                    abs(particle.row - obs.landmark_pos.row) +
+                    abs(particle.col - obs.landmark_pos.col)
                 )
 
                 # Error between expected and observed distance
-                error = abs(expected_dist - observed_dist)
+                error = abs(expected_dist - obs.observed_distance)
 
                 # Gaussian likelihood: exp(-error^2 / (2 * sigma^2))
                 # Small error → high likelihood, large error → low likelihood
@@ -271,14 +284,14 @@ class ParticleFilterLocalizer:
                 f"effective_particles={self.effective_particles:.1f}"
             )
 
-    def get_position_estimate(self) -> tuple[int, int]:
+    def get_position_estimate(self) -> Position:
         """Get current position estimate as weighted mean of particles.
 
         Returns:
-            (row, col) position estimate
+            Position estimate
         """
         if not self.initialized or not self.particles:
-            return (0, 0)
+            return Position(0, 0)
 
         # Weighted average
         total_weight = sum(p.weight for p in self.particles)
@@ -290,7 +303,7 @@ class ParticleFilterLocalizer:
             avg_r = sum(p.row * p.weight for p in self.particles) / total_weight
             avg_c = sum(p.col * p.weight for p in self.particles) / total_weight
 
-        return (int(round(avg_r)), int(round(avg_c)))
+        return Position(int(round(avg_r)), int(round(avg_c)))
 
     def get_uncertainty(self) -> float:
         """Get current position uncertainty (standard deviation).
@@ -336,7 +349,7 @@ class ParticleFilterLocalizer:
         # Compute uncertainty (standard deviation of particle cloud)
         est_pos = self.get_position_estimate()
         variance = sum(
-            ((p.row - est_pos[0])**2 + (p.col - est_pos[1])**2) * p.weight
+            ((p.row - est_pos.row)**2 + (p.col - est_pos.col)**2) * p.weight
             for p in self.particles
         )
         self.uncertainty = math.sqrt(variance)
