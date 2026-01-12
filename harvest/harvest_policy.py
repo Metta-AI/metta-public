@@ -262,18 +262,33 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             else:
                 # No triangulation - use pure dead reckoning
                 # TRUST THE GAME: Assume move succeeded and update position
+                old_row, old_col = state.row, state.col
                 new_row = state.row + dr
                 new_col = state.col + dc
+
+                # Check if move would go out of bounds
+                hit_boundary = (
+                    new_row < 0 or new_row >= state.map_height or
+                    new_col < 0 or new_col >= state.map_width
+                )
 
                 # CRITICAL: Always update position with bounds clamping
                 state.row = max(0, min(new_row, state.map_height - 1))
                 state.col = max(0, min(new_col, state.map_width - 1))
 
-                # Reset failure tracking - trust the move succeeded
-                state.consecutive_failed_moves = 0
-                state.last_successful_move_step = state.step_count
-
-                self._logger.debug(f"  POSITION: Dead reckoning to ({state.row}, {state.col})")
+                if hit_boundary:
+                    # Hit boundary - this is a wall! Mark it and DON'T trust the move
+                    # The out-of-bounds cell is a wall (map boundary)
+                    self._logger.debug(
+                        f"  BOUNDARY: Hit map boundary at ({old_row}, {old_col}), "
+                        f"attempted {direction} to ({new_row}, {new_col})"
+                    )
+                    # Don't reset failure tracking - this is a failed move
+                else:
+                    # Normal move within bounds - trust it succeeded
+                    state.consecutive_failed_moves = 0
+                    state.last_successful_move_step = state.step_count
+                    self._logger.debug(f"  POSITION: Dead reckoning to ({state.row}, {state.col})")
 
         # BREADCRUMB NAVIGATION: Drop breadcrumbs when moving away from base
         # This helps agent find way back when triangulation fails ("no landmarks visible")
