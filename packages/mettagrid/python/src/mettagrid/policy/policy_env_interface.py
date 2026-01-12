@@ -8,7 +8,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, field_serializer, field_validator
 
 from mettagrid.config.id_map import ObservationFeatureSpec
-from mettagrid.config.mettagrid_config import ActionsConfig, MettaGridConfig
+from mettagrid.config.mettagrid_config import MettaGridConfig
 from mettagrid.mettagrid_c import dtype_observations
 
 
@@ -65,19 +65,18 @@ class PolicyEnvInterface(BaseModel):
 
     obs_features: list[ObservationFeatureSpec]
     tags: list[str]
-    actions: ActionsConfig
+    action_names: list[str]
     num_agents: int
     observation_space: gym.spaces.Box
     action_space: gym.spaces.Discrete
     obs_width: int
     obs_height: int
     assembler_protocols: list  # Assembler protocols for recipe initialization
-    tag_id_to_name: dict[int, str]  # Tag ID to name mapping for observation parsing
 
     @property
-    def action_names(self) -> list[str]:
-        """Expose action names for policies that expect a flat list."""
-        return [action.name for action in self.actions.actions()]
+    def tag_id_to_name(self) -> dict[int, str]:
+        """Tag ID to name mapping, derived from alphabetically-sorted tags list."""
+        return {i: name for i, name in enumerate(self.tags)}
 
     @staticmethod
     def from_mg_cfg(mg_cfg: MettaGridConfig) -> "PolicyEnvInterface":
@@ -95,25 +94,22 @@ class PolicyEnvInterface(BaseModel):
         if assembler_config and hasattr(assembler_config, "protocols"):
             assembler_protocols = assembler_config.protocols
 
-        # Get tag ID to name mapping from id_map
         id_map = mg_cfg.game.id_map()
         tag_names_list = id_map.tag_names()
-        # Tag IDs are assigned based on alphabetical order (index in sorted list)
-        tag_id_to_name = {i: name for i, name in enumerate(tag_names_list)}
+        actions_list = mg_cfg.game.actions.actions()
 
         return PolicyEnvInterface(
             obs_features=id_map.features(),
             tags=tag_names_list,
-            actions=mg_cfg.game.actions,
+            action_names=[a.name for a in actions_list],
             num_agents=mg_cfg.game.num_agents,
             observation_space=gym.spaces.Box(
                 0, 255, (mg_cfg.game.obs.num_tokens, mg_cfg.game.obs.token_dim), dtype=dtype_observations
             ),
-            action_space=gym.spaces.Discrete(len(mg_cfg.game.actions.actions())),
+            action_space=gym.spaces.Discrete(len(actions_list)),
             obs_width=mg_cfg.game.obs.width,
             obs_height=mg_cfg.game.obs.height,
             assembler_protocols=assembler_protocols,
-            tag_id_to_name=tag_id_to_name,
         )
 
     def to_json(self) -> str:
