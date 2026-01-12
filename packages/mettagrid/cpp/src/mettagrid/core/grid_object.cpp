@@ -38,10 +38,6 @@ bool GridObject::has_on_update_handlers() const {
   return !_on_update_handlers.empty();
 }
 
-bool GridObject::has_aoe_handlers() const {
-  return !_aoe_handlers.empty();
-}
-
 const std::vector<std::shared_ptr<mettagrid::Handler>>& GridObject::aoe_handlers() const {
   return _aoe_handlers;
 }
