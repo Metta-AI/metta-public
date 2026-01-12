@@ -36,19 +36,46 @@ policy plays with other policies in the pool through running multi-policy, multi
 
 # Get Started
 
-## Step 1: Set up and install
+## Step 1: Installation
 
 Install [cogames](https://pypi.org/project/cogames/) as a Python package.
 
 ```bash
-# We recommend using a virtual env
+pip install cogames
+```
+
+<details><summary>Using uv</summary>
+
+```bash
+# Install uv
 curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Create a virtual environment
 uv venv .venv
 source .venv/bin/activate
 
 # Install cogames
 uv pip install cogames
 ```
+
+</details>
+
+<details><summary>Using Docker</summary>
+
+```dockerfile
+# Ensure Python 3.12 is available
+FROM python:3.12-slim
+
+# Ensure C/C++ compiler is available
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends build-essential && \
+  rm -rf /var/lib/apt/lists/*
+
+# Install cogames
+RUN pip install --no-cache-dir cogames
+```
+
+</details>
 
 ## Step 2: Game tutorial
 
