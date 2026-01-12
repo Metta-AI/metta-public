@@ -41,7 +41,7 @@ def _is_softmax_public_replay_url(replay_url: str) -> bool:
 
 def _normalize_softmax_public_replay_url(replay_url: str) -> str:
     if replay_url.startswith(SOFTMAX_PUBLIC_S3_PREFIX):
-        return f"https://softmax-public.s3.amazonaws.com/{replay_url[len(SOFTMAX_PUBLIC_S3_PREFIX):]}"
+        return f"https://softmax-public.s3.amazonaws.com/{replay_url[len(SOFTMAX_PUBLIC_S3_PREFIX) :]}"
     if _is_softmax_public_replay_url(replay_url):
         return replay_url
     raise HTTPException(status_code=400, detail="replay_url must be in softmax-public S3")
