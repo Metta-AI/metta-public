@@ -202,7 +202,10 @@ class PhaseExecutor:
                     # These trap the agent in infinite stuck loops
                     exit_count = self._count_exits_at_position(extractor.position)
                     if exit_count <= 1:
-                        self._logger.debug(f"  ⚠️  Skipping extractor at {extractor.position} (dead-end with {exit_count} exits)")
+                        import logging
+                        logging.getLogger("HarvestPolicy").debug(
+                            f"  ⚠️  Skipping extractor at {extractor.position} (dead-end with {exit_count} exits)"
+                        )
                         continue
 
                     target_extractors.append(extractor)

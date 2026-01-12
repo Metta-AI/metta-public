@@ -242,38 +242,13 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 # updated position. Calling verify_move would cause false failures because
                 # landmarks were stored BEFORE triangulation updated the position.
             else:
-                # No triangulation - use dead reckoning with verification
-
-                # DRIFT RECOVERY: After many failures, force position updates to escape drift spiral
-                # When position is very wrong, verification will always fail → agent stuck forever
-                # Solution: Trust the game after threshold and force position sync
-                if state.consecutive_failed_moves >= 10:
-                    # Severe drift detected - bypass verification and trust game
-                    failures = state.consecutive_failed_moves
-                    state.row += dr
-                    state.col += dc
-                    state.consecutive_failed_moves = 0  # Reset after forced update
-                    state.last_successful_move_step = state.step_count
-                    self._logger.warning(
-                        f"  🔄 DRIFT RECOVERY: Forced position update to ({state.row}, {state.col}) "
-                        f"after {failures} failures"
-                    )
-                else:
-                    # Normal verification
-                    move_succeeded = self.position_tracker.verify_move(state, direction, move_deltas)
-
-                    if move_succeeded:
-                        # Move verified - update position
-                        state.row += dr
-                        state.col += dc
-                    else:
-                        # Move failed - don't update position
-                        pass
-
-                    # Clear cached path after 3 consecutive failures
-                    if not move_succeeded and state.consecutive_failed_moves >= 3:
-                        state.cached_path = None
-                        state.cached_path_target = None
+                # No triangulation - ALWAYS trust the game (dead reckoning only)
+                # Verification causes position drift when landmarks are unreliable
+                # Better to have slightly wrong position that follows game than completely wrong frozen position
+                state.row += dr
+                state.col += dc
+                state.consecutive_failed_moves = 0
+                state.last_successful_move_step = state.step_count
 
 
         # Clear using_object_this_step flag for next step
@@ -588,6 +563,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         ADAPTIVE VIBES: Broadcasts the resource we're actually gathering,
         based on which extractors we've discovered and claimed.
         """
+        # CRITICAL FIX: When stuck in dead-end escape, use neutral vibe
+        # This allows movement through extractor cells of any type
+        if state.stuck_recovery_active:
+            return "default"
+
         if state.phase == HarvestPhase.GATHER:
             # Check if we have an active claim - broadcast that resource
             for claim in state.resource_claims.values():
