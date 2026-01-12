@@ -106,8 +106,38 @@ message GameRules {
         string name = 2 [json_name="name"];
     }
 
+    // ResourceAmount represents a named resource with an associated quantity.
+    message ResourceAmount {
+        string resource = 1 [json_name="resource"];
+        int32 amount = 2 [json_name="amount"];
+    }
+
+    // AssemblerProtocol describes a recipe that converts input resources
+    // into output resources.
+    message AssemblerProtocol {
+        repeated ResourceAmount input_resources = 1 [json_name="input_resources"];
+        repeated ResourceAmount output_resources = 2 [json_name="output_resources"];
+    }
+
     repeated Feature features = 1 [json_name="features"];
     repeated Action actions = 2 [json_name="actions"];
+
+    // Number of agents in the game.
+    int32 num_agents = 10 [json_name="num_agents"];
+
+    // Observation grid dimensions.
+    int32 obs_width = 11 [json_name="obs_width"];
+    int32 obs_height = 12 [json_name="obs_height"];
+
+    // Tag names in alphabetical order. The index is the tag_id.
+    repeated string tags = 13 [json_name="tags"];
+
+    // Shape of the observation tensor, e.g., [num_tokens, token_dim].
+    repeated int32 observation_shape = 14 [json_name="observation_shape"];
+
+    // Assembler protocols defining available recipes.
+    // Note that this may not be inclusive of all the recipes the environment supports. It may be empty.
+    repeated AssemblerProtocol assembler_protocols = 15 [json_name="assembler_protocols"];
 }
 
 // PreparePolicyRequest informs the policy of the upcoming game's
