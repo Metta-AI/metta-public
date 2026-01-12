@@ -217,10 +217,6 @@ def parse_policy_spec(spec: str) -> PolicySpecWithProportion:
     )
 
 
-def translate_policy_parse_error(e: Exception) -> str:
-    return _translate_error(e)
-
-
 def parse_policy_identifier(identifier: str) -> tuple[str, Optional[int]]:
     """Parse 'name' or 'name:v3' into (name, version)."""
     if ":" in identifier:
