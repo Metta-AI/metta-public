@@ -201,6 +201,14 @@ class PhaseExecutor:
                             # Unblock after 100 steps
                             del state.blocked_extractors[extractor.position]
 
+                    # CRITICAL: Skip extractors on cooldown - can't extract from them yet
+                    if hasattr(extractor, 'cooldown') and extractor.cooldown > 0:
+                        if self._logger:
+                            self._logger.debug(
+                                f"  ⏳ Skipping extractor at {extractor.position} (cooldown={extractor.cooldown})"
+                            )
+                        continue
+
                     # CRITICAL FIX: Skip extractors in dead-end locations (≤1 exit)
                     # These trap the agent in infinite stuck loops
                     exit_count = self._count_exits_at_position(extractor.position)
@@ -358,7 +366,9 @@ class PhaseExecutor:
                 )
                 closest = target_extractors[0]
             distance = abs(closest.position[0] - current_pos[0]) + abs(closest.position[1] - current_pos[1])
-            estimated_steps = distance + 2  # Add buffer for extraction
+            # Account for pathfinding detours around obstacles + extraction time
+            # Manhattan distance underestimates actual path length by ~30-50%
+            estimated_steps = int(distance * 1.5) + 5  # 1.5x distance + 5 step buffer
 
             # Claim the extractor
             if self.team_coordinator.claim_extractor(
@@ -411,19 +421,68 @@ class PhaseExecutor:
                 need_to_explore = True
                 break
 
+        # COOLDOWN CHECK: If we recently forced exploration, don't allow waiting yet
+        # This prevents the agent from immediately returning to wait state after timeout
+        if state.exploration_forced_until_step > 0 and state.step_count < state.exploration_forced_until_step:
+            need_to_explore = True  # Still in cooldown - must explore
+            if self._logger:
+                remaining = state.exploration_forced_until_step - state.step_count
+                self._logger.debug(f"  COOLDOWN: Forced exploration active ({remaining} steps remaining)")
+
         # If we have multiple extractors for all needed resources, wait instead of exploring
         if not need_to_explore:
-            # Multiple extractors per resource - one will free up soon
-            # Try recharging if energy is low, otherwise wait
-            if state.energy < 150 and state.stations["charger"]:
-                # Navigate to charger to recharge while waiting
-                charger_pos = state.stations["charger"]
-                action = self.pathfinding_manager.navigate_to_position(state, charger_pos)
-                if action:
-                    return action.name, "recharging_while_waiting_for_extractors"
+            # Track how long we've been waiting
+            if state.waiting_for_extractors_since is None:
+                state.waiting_for_extractors_since = state.step_count
 
-            # Just wait - don't explore unnecessarily
-            return "noop", "waiting_for_extractors_to_free_up"
+            waiting_steps = state.step_count - state.waiting_for_extractors_since
+
+            # TIMEOUT: If we've been waiting for 10+ steps, give up and explore anyway
+            # PERFORMANCE: Reduced from 30 to 10 to avoid wasting time in wait loops
+            # This prevents infinite waiting loops when extractors never free up
+            # Also check if we're stuck (stationary) - if so, don't wait
+            is_stuck = state.stuck_recovery_active or (state.last_motion_step > 0 and (state.step_count - state.last_motion_step) >= 10)
+
+            if waiting_steps >= 10 or is_stuck:
+                if self._logger:
+                    self._logger.warning(
+                        f"  TIMEOUT: Waited {waiting_steps} steps for extractors, forcing exploration for 50 steps"
+                    )
+                state.waiting_for_extractors_since = None  # Reset waiting tracker
+                state.exploration_forced_until_step = state.step_count + 50  # Don't allow waiting for next 50 steps
+                need_to_explore = True  # Override - force exploration
+            else:
+                # SAFETY CHECK: If we have breadcrumbs but are far from the last one, try to get back
+                # This helps when agent is lost and waiting
+                if state.breadcrumbs and len(state.breadcrumbs) > 0:
+                    current_pos = (state.row, state.col)
+                    last_crumb = state.breadcrumbs[-1]
+                    dist_from_last_crumb = abs(current_pos[0] - last_crumb[0]) + abs(current_pos[1] - last_crumb[1])
+
+                    # If we're more than 10 cells from our last known good position, try to return
+                    if dist_from_last_crumb > 10:
+                        action = self.pathfinding_manager.navigate_to_position(state, last_crumb)
+                        if action:
+                            if self._logger:
+                                self._logger.warning(
+                                    f"  LOST NAV: Returning to breadcrumb {last_crumb} (dist={dist_from_last_crumb})"
+                                )
+                            return action.name, f"lost_returning_to_last_breadcrumb"
+
+                # Multiple extractors per resource - one will free up soon
+                # Try recharging if energy is low, otherwise wait
+                if state.energy < 150 and state.stations["charger"]:
+                    # Navigate to charger to recharge while waiting
+                    charger_pos = state.stations["charger"]
+                    action = self.pathfinding_manager.navigate_to_position(state, charger_pos)
+                    if action:
+                        return action.name, "recharging_while_waiting_for_extractors"
+
+                # Just wait - don't explore unnecessarily
+                return "noop", f"waiting_for_extractors_to_free_up_step_{waiting_steps}"
+        else:
+            # If we're exploring, reset the waiting tracker
+            state.waiting_for_extractors_since = None
 
         # When stuck, use forced direction consistently to avoid oscillation
         if state.stuck_recovery_active and state.forced_exploration_direction:
@@ -680,9 +739,21 @@ class PhaseExecutor:
         if chest_pos:
             # Check if we're ON the chest
             if current_pos == chest_pos:
+                # Count hearts being deposited (before they're cleared from inventory)
+                hearts_in_inventory = state.inventory.get('heart', 0)
+
                 # Reset delivery failure counter on success
                 if hasattr(state, 'delivery_path_failures'):
                     state.delivery_path_failures = 0
+
+                # Update hearts counter BEFORE deposit (inventory will be cleared after noop)
+                if hearts_in_inventory > 0:
+                    state.hearts += hearts_in_inventory
+                    if self._logger:
+                        self._logger.info(
+                            f"  ✅ DELIVERED: {hearts_in_inventory} heart(s)! Total delivered: {state.hearts}"
+                        )
+
                 # We're on the chest - use NOOP to deposit
                 return "noop", "depositing_hearts_in_chest"
             else:

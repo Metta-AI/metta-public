@@ -93,8 +93,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._protocol_output_prefix = "protocol_output:"
 
         # Logging control
-        self._verbose = True
-        self._log_every_n_steps = 1
+        # PERFORMANCE: Disable verbose logging during evaluation to avoid file I/O overhead
+        # Enable it manually (set to True) when debugging specific issues
+        self._verbose = False
+        self._log_every_n_steps = 10  # Only log every 10 steps when verbose enabled
 
         # Set up logging
         self._logger = logging.getLogger(f"HarvestPolicy.Agent{agent_id}")
@@ -336,24 +338,28 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Update map from current observation
         self.map_manager.update_from_observation(state)
 
-        # CRITICAL: Sync state.occupancy from map_manager.grid for pathfinding
-        # Convert MapCellType values to CellType values
+        # PERFORMANCE OPTIMIZATION: Incremental sync - only update cells that changed
+        # Instead of syncing all 250,000 cells (500x500), only sync the ~100-200 cells
+        # that were updated in the current observation. This reduces sync from O(N²) to O(k)
+        # where k is the observation window size (~121 cells for 11x11 observation).
         from .map import MapCellType
         from .types import CellType
-        for r in range(state.map_height):
-            for c in range(state.map_width):
-                map_cell = self.map_manager.grid[r][c]
-                if map_cell == MapCellType.FREE:
-                    state.occupancy[r][c] = CellType.FREE.value
-                elif map_cell in (MapCellType.WALL,):
-                    state.occupancy[r][c] = CellType.OBSTACLE.value
-                elif map_cell == MapCellType.UNKNOWN:
-                    state.occupancy[r][c] = CellType.FREE.value  # Treat unknown as free for pathfinding
-                else:
-                    # Stations and extractors get special STATION designation
-                    # Pathfinding can route TO them but not THROUGH them
-                    # Agents move into station cells to use them
-                    state.occupancy[r][c] = CellType.STATION.value
+        for r, c in self.map_manager.updated_cells:
+            map_cell = self.map_manager.grid[r][c]
+            if map_cell == MapCellType.FREE:
+                state.occupancy[r][c] = CellType.FREE.value
+            elif map_cell in (MapCellType.WALL,):
+                state.occupancy[r][c] = CellType.OBSTACLE.value
+            elif map_cell == MapCellType.UNKNOWN:
+                state.occupancy[r][c] = CellType.FREE.value  # Treat unknown as free for pathfinding
+            else:
+                # Stations and extractors get special STATION designation
+                # Pathfinding can route TO them but not THROUGH them
+                # Agents move into station cells to use them
+                state.occupancy[r][c] = CellType.STATION.value
+
+        # Clear updated cells set after syncing (ready for next step)
+        self.map_manager.updated_cells.clear()
 
         # Detect mission profile early (step 3) for better initial thresholds
         if state.mission_profile is None and state.step_count >= 3:
@@ -493,17 +499,30 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 state.stuck_recovery_active = False
                 state.forced_exploration_direction = None  # Clear forced direction
 
-        # Early termination if stuck too long
-        if state.total_steps_without_motion > 1000:
-            self._logger.warning(f"  🛑 EARLY TERMINATION: Stuck for {state.total_steps_without_motion} steps")
-            return self._actions.noop.Noop(), state
+        # CRITICAL: Don't let agent spin forever when stuck
+        # After 50 steps stuck, activate recovery. After 150 steps, try random walk.
+        if state.total_steps_without_motion > 50:
+            if not state.stuck_recovery_active:
+                self._logger.warning(f"  ⚠️ STUCK: {state.total_steps_without_motion} steps, activating recovery")
+                state.stuck_recovery_active = True
+                state.cached_path = None
+                state.cached_path_target = None
 
-        # Aggressive stuck recovery after 100 steps
-        if state.total_steps_without_motion > 100 and state.total_steps_without_motion % 50 == 0:
-            self._logger.warning(f"  ⚠️ SEVERE STUCK: {state.total_steps_without_motion} steps")
-            state.stuck_recovery_active = True
-            state.cached_path = None
-            state.cached_path_target = None
+            # After 150 steps, try random walk as desperate recovery
+            if state.total_steps_without_motion > 150:
+                import random
+                directions = ["north", "south", "east", "west"]
+                random_dir = random.choice(directions)
+                dr, dc = self._move_deltas.get(random_dir, (0, 0))
+                test_r, test_c = state.row + dr, state.col + dc
+
+                # Check if random direction is valid (not into wall, in bounds)
+                if (0 <= test_r < state.map_height and 0 <= test_c < state.map_width and
+                    state.occupancy[test_r][test_c] != CellType.OBSTACLE.value):
+                    self._logger.warning(f"  🎲 DESPERATE: Random walk {random_dir} after {state.total_steps_without_motion} stuck steps")
+                    action = self._actions.move.Move(random_dir)
+                    state.last_action = action
+                    return action, state
 
         # Discover objects using object discovery manager
         # CRITICAL: Only discover when triangulation succeeded to prevent pollution with drifted positions
@@ -529,6 +548,18 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     f"Forcing transition to GATHER. Assembler blacklisted until step {state.assembler_blocked_until_step}."
                 )
                 self.phase_manager.transition_phase(state, HarvestPhase.GATHER, "assemble_timeout")
+
+        # DELIVERY DETECTION: Check if hearts were delivered (decreased in inventory)
+        # This must happen BEFORE determine_next_phase so the agent knows to stop gathering
+        current_hearts = state.inventory.get('heart', 0)
+        if current_hearts < state.previous_heart_inventory:
+            # Hearts decreased - delivery happened!
+            hearts_delivered = state.previous_heart_inventory - current_hearts
+            state.hearts += hearts_delivered
+            self._logger.info(
+                f"  ✅ DELIVERED: {hearts_delivered} heart(s)! Total: {state.hearts}/{state.target_hearts}"
+            )
+        state.previous_heart_inventory = current_hearts
 
         # Update phase using phase manager
         new_phase = self.phase_manager.determine_next_phase(state, state.mission_profile)

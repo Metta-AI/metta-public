@@ -73,6 +73,10 @@ class MapManager:
         self.silicon_extractors: set[tuple[int, int]] = set()
         self.dead_ends: set[tuple[int, int]] = set()
 
+        # PERFORMANCE: Track which cells were updated this step for incremental sync
+        # Only these cells need to be copied to state.occupancy
+        self.updated_cells: set[tuple[int, int]] = set()
+
     def update_from_observation(self, state: HarvestState):
         """Update map based on current observation.
 
@@ -146,6 +150,7 @@ class MapManager:
         # Charger
         if "charger" in tag_name:
             self.grid[row][col] = MapCellType.CHARGER
+            self.updated_cells.add(pos)  # Track for incremental sync
             if pos not in self.chargers:
                 self.chargers.add(pos)
                 self._logger.info(f"  MAP: Charger at {pos}")
@@ -153,10 +158,12 @@ class MapManager:
         # Wall
         elif "wall" in tag_name:
             self.grid[row][col] = MapCellType.WALL
+            self.updated_cells.add(pos)  # Track for incremental sync
 
         # Assembler
         elif "assembler" in tag_name:
             self.grid[row][col] = MapCellType.ASSEMBLER
+            self.updated_cells.add(pos)  # Track for incremental sync
             if pos not in self.assemblers:
                 self.assemblers.add(pos)
                 self._logger.info(f"  MAP: Assembler at {pos}")
@@ -164,6 +171,7 @@ class MapManager:
         # Chest
         elif "chest" in tag_name:
             self.grid[row][col] = MapCellType.CHEST
+            self.updated_cells.add(pos)  # Track for incremental sync
             if pos not in self.chests:
                 self.chests.add(pos)
                 self._logger.info(f"  MAP: Chest at {pos}")
@@ -171,24 +179,28 @@ class MapManager:
         # Extractors
         elif "carbon_extractor" in tag_name:
             self.grid[row][col] = MapCellType.CARBON_EXTRACTOR
+            self.updated_cells.add(pos)  # Track for incremental sync
             if pos not in self.carbon_extractors:
                 self.carbon_extractors.add(pos)
                 self._logger.info(f"  MAP: Carbon extractor at {pos}")
 
         elif "oxygen_extractor" in tag_name:
             self.grid[row][col] = MapCellType.OXYGEN_EXTRACTOR
+            self.updated_cells.add(pos)  # Track for incremental sync
             if pos not in self.oxygen_extractors:
                 self.oxygen_extractors.add(pos)
                 self._logger.info(f"  MAP: Oxygen extractor at {pos}")
 
         elif "germanium_extractor" in tag_name:
             self.grid[row][col] = MapCellType.GERMANIUM_EXTRACTOR
+            self.updated_cells.add(pos)  # Track for incremental sync
             if pos not in self.germanium_extractors:
                 self.germanium_extractors.add(pos)
                 self._logger.info(f"  MAP: Germanium extractor at {pos}")
 
         elif "silicon_extractor" in tag_name:
             self.grid[row][col] = MapCellType.SILICON_EXTRACTOR
+            self.updated_cells.add(pos)  # Track for incremental sync
             if pos not in self.silicon_extractors:
                 self.silicon_extractors.add(pos)
                 self._logger.info(f"  MAP: Silicon extractor at {pos} (instance {self._instance_id}, total={len(self.silicon_extractors)})")
@@ -210,6 +222,7 @@ class MapManager:
                 # If cell is UNKNOWN, mark as FREE (no objects seen there)
                 if self.grid[world_r][world_c] == MapCellType.UNKNOWN:
                     self.grid[world_r][world_c] = MapCellType.FREE
+                    self.updated_cells.add((world_r, world_c))  # Track for incremental sync
 
     def mark_dead_end(self, row: int, col: int):
         """Mark a position as a dead-end for pathfinding purposes.
@@ -251,6 +264,7 @@ class MapManager:
             if current_type in (MapCellType.UNKNOWN, MapCellType.FREE):
                 old_type = current_type.name
                 self.grid[row][col] = MapCellType.WALL
+                self.updated_cells.add((row, col))  # Track for incremental sync
                 self._logger.debug(f"  MAP: Marked ({row}, {col}) as WALL due to failed move (was {old_type})")
 
     def is_traversable(self, row: int, col: int) -> bool:

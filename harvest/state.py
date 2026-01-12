@@ -67,18 +67,24 @@ class MissionProfile:
     @property
     def recharge_low(self) -> int:
         """Low energy threshold - enter RECHARGE phase."""
-        # Higher thresholds to reduce constant recharging
+        # Conservative thresholds - only recharge when actually needed
+        if self.map_size == "large":
+            return 50
+        elif self.map_size == "medium":
+            return 40
+        else:
+            return 30  # Small maps don't need frequent recharging
+
+    @property
+    def recharge_high(self) -> int:
+        """High energy threshold - stay in RECHARGE until this level."""
+        # Don't charge to nearly full - waste of time
         if self.map_size == "large":
             return 80
         elif self.map_size == "medium":
             return 70
         else:
-            return 60  # Increased from 35 to allow longer exploration
-
-    @property
-    def recharge_high(self) -> int:
-        """High energy threshold - stay in RECHARGE until this level."""
-        return 95  # Always charge to nearly full
+            return 60  # Small maps: quick recharge then back to work
 
     @property
     def stuck_threshold(self) -> int:
@@ -137,6 +143,7 @@ class HarvestState:
     # Resource targets
     target_hearts: int = 1
     inventory: dict[str, int] = field(default_factory=dict)
+    previous_heart_inventory: int = 0  # Track previous step's hearts for delivery detection
 
     # Heart crafting recipe (discovered from assembler)
     heart_recipe: Optional[dict[str, int]] = None
@@ -249,6 +256,10 @@ class HarvestState:
     # BREADCRUMB NAVIGATION: Track path from base for return navigation
     breadcrumbs: list[tuple[int, int]] = field(default_factory=list)  # Positions on path from base
     last_breadcrumb_step: int = 0  # Step when last breadcrumb was dropped
+
+    # WAITING STATE: Track how long agent has been waiting for extractors
+    waiting_for_extractors_since: Optional[int] = None  # Step when agent started waiting (None if not waiting)
+    exploration_forced_until_step: int = 0  # Cooldown after forcing exploration (prevent immediate re-wait)
 
     # TEAM COORDINATION: Multi-agent gameplay support
     team_state: TeamState = TeamState.SOLO
