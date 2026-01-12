@@ -212,14 +212,21 @@ class MapManager:
                     self.grid[world_r][world_c] = MapCellType.FREE
 
     def mark_dead_end(self, row: int, col: int):
-        """Mark a position as a dead-end.
+        """Mark a position as a dead-end for pathfinding purposes.
+
+        IMPORTANT: We track dead-ends in self.dead_ends set for routing decisions,
+        but we DON'T mark them as DEAD_END in the grid. The grid should only
+        contain physical reality (walls, objects). Dead-ends are navigation metadata
+        that pathfinding can check separately. If we mark them in the grid as DEAD_END,
+        the agent can't traverse back through them and traps itself.
 
         Args:
             row: Cell row
             col: Cell column
         """
         if self._is_valid_position(row, col):
-            self.grid[row][col] = MapCellType.DEAD_END
+            # DON'T modify grid - keep it as whatever it actually is (FREE, WALL, etc.)
+            # Only track in the dead_ends set for pathfinding to avoid
             self.dead_ends.add((row, col))
 
     def mark_wall(self, row: int, col: int):
