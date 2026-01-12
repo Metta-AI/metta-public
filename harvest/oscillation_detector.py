@@ -304,12 +304,20 @@ class OscillationDetector:
     ):
         """Mark a position as a dead end to avoid returning.
 
+        CRITICAL: Don't mark positions with extractors or stations as dead-ends,
+        even if agent is stuck there. The agent might need to return later.
+
         Args:
             state: Agent state
             position: Position to mark as dead end
             map_manager: Map manager to update
         """
         if position not in state.dead_end_positions:
+            # Check if position has important objects
+            if self._has_important_object(position, map_manager):
+                self._logger.info(f"  STUCK: NOT marking {position} as dead-end (has important object)")
+                return
+
             state.dead_end_positions.add(position)
             map_manager.mark_dead_end(position[0], position[1])
             self._logger.info(f"  STUCK: Marked {position} as dead end")
@@ -350,3 +358,35 @@ class OscillationDetector:
                 f"  STUCK: No motion for {state.total_steps_without_motion} steps! "
                 "Agent may be permanently stuck."
             )
+
+    def _has_important_object(self, position: tuple[int, int], map_manager) -> bool:
+        """Check if position contains an important object (extractor, station).
+
+        Args:
+            position: Position to check
+            map_manager: Map manager
+
+        Returns:
+            True if position has extractor or station
+        """
+        from .map import MapCellType
+
+        # Check if out of bounds
+        row, col = position
+        if not (0 <= row < map_manager.map_height and 0 <= col < map_manager.map_width):
+            return False
+
+        cell_type = map_manager.grid[row][col]
+
+        # These cell types are important and should not be marked as dead-ends
+        important_types = {
+            MapCellType.CHARGER,
+            MapCellType.ASSEMBLER,
+            MapCellType.CHEST,
+            MapCellType.CARBON_EXTRACTOR,
+            MapCellType.OXYGEN_EXTRACTOR,
+            MapCellType.GERMANIUM_EXTRACTOR,
+            MapCellType.SILICON_EXTRACTOR,
+        }
+
+        return cell_type in important_types

@@ -253,6 +253,22 @@ class PhaseExecutor:
                     return action_name, f"navigate_to_claimed_extractor_{extractor_pos}"
                 else:
                     # Path blocked - track failures for THIS specific claim
+                    # DEBUG: Log why pathfinding failed
+                    import logging
+                    logger = logging.getLogger("HarvestPolicy")
+                    from .map import MapCellType
+                    logger.info(
+                        f"  ⚠️  PATH BLOCKED to {extractor_pos} from {current_pos}, "
+                        f"distance={abs(extractor_pos[0] - current_pos[0]) + abs(extractor_pos[1] - current_pos[1])}"
+                    )
+                    # Check cells around target
+                    for dr, dc in [(-1,0), (1,0), (0,-1), (0,1)]:
+                        check_r, check_c = extractor_pos[0] + dr, extractor_pos[1] + dc
+                        if 0 <= check_r < state.map_height and 0 <= check_c < state.map_width:
+                            cell_type = self.map_manager.grid[check_r][check_c]
+                            cell_name = cell_type.name if hasattr(cell_type, 'name') else str(cell_type)
+                            logger.info(f"    Adjacent ({check_r},{check_c}): {cell_name}")
+
                     if state.last_claim_position != extractor_pos:
                         # New claim - reset counter
                         state.current_claim_nav_failures = 0
@@ -520,6 +536,9 @@ class PhaseExecutor:
         if chest_pos:
             # Check if we're ON the chest
             if current_pos == chest_pos:
+                # Reset delivery failure counter on success
+                if hasattr(state, 'delivery_path_failures'):
+                    state.delivery_path_failures = 0
                 # We're on the chest - use NOOP to deposit
                 return "noop", "depositing_hearts_in_chest"
             else:
@@ -539,7 +558,31 @@ class PhaseExecutor:
                             return alt_action, "navigate_to_chest_avoiding_teammate"
                     return action_name, f"navigate_to_chest_{chest_pos}"
                 else:
-                    return "noop", "path_to_chest_blocked"
+                    # DELIVERY STUCK RECOVERY: Track failures and clear obstacles
+                    # Initialize counter if not present
+                    if not hasattr(state, 'delivery_path_failures'):
+                        state.delivery_path_failures = 0
+
+                    state.delivery_path_failures += 1
+
+                    # After 5 failures, clear dead-ends near chest to enable re-exploration
+                    if state.delivery_path_failures == 5:
+                        self._logger.warning(f"  🚨 DELIVERY STUCK: Clearing dead-ends near chest {chest_pos}")
+                        # Clear dead-ends in 10-cell radius around chest
+                        for dr in range(-10, 11):
+                            for dc in range(-10, 11):
+                                pos = (chest_pos[0] + dr, chest_pos[1] + dc)
+                                state.dead_end_positions.discard(pos)
+
+                    # After 10 failures, try random exploration to break free
+                    if state.delivery_path_failures >= 10:
+                        self._logger.error(f"  💀 DELIVERY BLOCKED: {state.delivery_path_failures} failures, trying random exploration")
+                        import random
+                        directions = ["north", "south", "east", "west"]
+                        random.shuffle(directions)
+                        return directions[0], "delivery_stuck_random_walk"
+
+                    return "noop", f"path_to_chest_blocked_attempt_{state.delivery_path_failures}"
         else:
             # Can't find chest - explore
             target = self.pathfinding_manager.find_exploration_target(

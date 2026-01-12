@@ -67,13 +67,13 @@ class MissionProfile:
     @property
     def recharge_low(self) -> int:
         """Low energy threshold - enter RECHARGE phase."""
-        # Large maps need higher threshold (more energy to reach charger)
+        # Higher thresholds to reduce constant recharging
         if self.map_size == "large":
-            return 50
+            return 80
         elif self.map_size == "medium":
-            return 40
+            return 70
         else:
-            return 35
+            return 60  # Increased from 35 to allow longer exploration
 
     @property
     def recharge_high(self) -> int:
@@ -188,9 +188,14 @@ class HarvestState:
     # Single-use tracking - remember which extractors we've exhausted
     used_extractors: set[tuple[int, int]] = field(default_factory=set)
 
+    # Blocked extractor tracking - remember which extractors had path failures
+    # Map from extractor position to step when it was blocked
+    blocked_extractors: dict[tuple[int, int], int] = field(default_factory=dict)
+
     # Stuck recovery - cycle through directions when stuck
     stuck_direction_idx: int = 0
     stuck_recovery_active: bool = False
+    stuck_recovery_start_step: int = 0  # Step when stuck recovery was activated
     total_steps_without_motion: int = 0
     last_motion_step: int = 0
 
@@ -251,6 +256,15 @@ class HarvestState:
     # Don't permanently mark walls after 1 failure - could be temporary (other agent, lag)
     failed_move_attempts: dict[tuple[int, int], int] = field(default_factory=dict)  # position -> attempt count
     temporarily_blocked_cells: dict[tuple[int, int], int] = field(default_factory=dict)  # position -> step when blocked
+
+    # CLAIM NAVIGATION FAILURES: Track consecutive path failures for current claim
+    # Prevents vibe thrashing when agent is stuck
+    current_claim_nav_failures: int = 0
+    last_claim_position: Optional[tuple[int, int]] = None
+
+    # DELIVERY STUCK RECOVERY: Track consecutive delivery path failures
+    # Helps agent escape when stuck trying to deliver hearts to chest
+    delivery_path_failures: int = 0
 
 
 # Needed to avoid circular import with Action

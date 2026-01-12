@@ -420,10 +420,19 @@ class PathfindingManager:
 
         # PHASE 2: Check if we need to backtrack to a junction
         if state.backtrack_target_junction and state.backtrack_path:
-            self._logger.debug(f"  🔙 BACKTRACK MODE: Navigating to junction {state.backtrack_target_junction}")
-            action = deadend_manager.execute_backtrack(state, state.backtrack_target_junction, state.backtrack_path) if deadend_manager else None
-            if action:
-                return action.name.replace("move_", "")
+            # Check if we're stuck oscillating - if so, abandon backtracking
+            if len(state.position_history) >= 5:
+                recent_positions = state.position_history[-5:]
+                if len(set(recent_positions)) <= 2:  # Oscillating between 2 or fewer positions
+                    self._logger.warning(f"  🚫 BACKTRACK: Abandoned due to oscillation, clearing target")
+                    state.backtrack_target_junction = None
+                    state.backtrack_path = None
+                    state.in_dead_end_corridor = False
+                else:
+                    self._logger.debug(f"  🔙 BACKTRACK MODE: Navigating to junction {state.backtrack_target_junction}")
+                    action = deadend_manager.execute_backtrack(state, state.backtrack_target_junction, state.backtrack_path) if deadend_manager else None
+                    if action:
+                        return action.name.replace("move_", "")
             # Arrived at junction or backtrack failed - continue to normal exploration
 
         # PHASE 3: Check if we're at a junction with untried directions
@@ -546,9 +555,14 @@ class PathfindingManager:
         # DEAD END ESCAPE: If still no direction (completely trapped), backtrack
         if not best_direction and len(state.position_history) > 1:
             self._logger.info(f"  🚪 DEAD END: All directions blocked at {current_pos}, backtracking...")
-            # Mark current position as dead end
-            map_manager.mark_dead_end(current_pos[0], current_pos[1])
-            state.dead_end_positions.add(current_pos)
+
+            # CRITICAL: Don't mark positions with extractors/stations as dead-ends
+            if not self._has_important_object(current_pos, map_manager):
+                # Mark current position as dead end
+                map_manager.mark_dead_end(current_pos[0], current_pos[1])
+                state.dead_end_positions.add(current_pos)
+            else:
+                self._logger.info(f"  🎯 DEAD END: NOT marking {current_pos} (has important object)")
 
             # Find the direction to the most recent position in history
             # that is NOT the current position and IS traversable
@@ -629,3 +643,35 @@ class PathfindingManager:
             state.last_exploration_direction = best_direction
 
         return best_direction
+
+    def _has_important_object(self, position: tuple[int, int], map_manager) -> bool:
+        """Check if position contains an important object (extractor, station).
+
+        Args:
+            position: Position to check
+            map_manager: Map manager
+
+        Returns:
+            True if position has extractor or station
+        """
+        from .map import MapCellType
+
+        # Check if out of bounds
+        row, col = position
+        if not (0 <= row < map_manager.map_height and 0 <= col < map_manager.map_width):
+            return False
+
+        cell_type = map_manager.grid[row][col]
+
+        # These cell types are important and should not be marked as dead-ends
+        important_types = {
+            MapCellType.CHARGER,
+            MapCellType.ASSEMBLER,
+            MapCellType.CHEST,
+            MapCellType.CARBON_EXTRACTOR,
+            MapCellType.OXYGEN_EXTRACTOR,
+            MapCellType.GERMANIUM_EXTRACTOR,
+            MapCellType.SILICON_EXTRACTOR,
+        }
+
+        return cell_type in important_types
