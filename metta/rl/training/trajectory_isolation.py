@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import logging
+from dataclasses import dataclass
 from typing import Any, Literal, Mapping
 
+import torch
 from pydantic import Field, model_validator
+from tensordict import TensorDict
 
 from metta.rl.training.component import TrainerComponent
 from metta.rl.training.scheduler import ScheduleRule
 from mettagrid.base_config import Config
+
+logger = logging.getLogger(__name__)
 
 
 class SamplingConfig(Config):
@@ -38,7 +44,7 @@ class TrajectoryIsolationSliceConfig(Config):
     """
 
     name: str = Field(min_length=1)
-    env_ratio: float = Field(gt=0.0, le=1.0)
+    env_ratio: float = Field(gt=0.0, le=1.0)  # can be updated by the scheduler from epoch to epoch
     policies: list[str] = Field(min_length=1)
     losses: list[TrajectoryIsolationLossRef] = Field(default_factory=list)
     sampling: SamplingConfig = Field(default_factory=SamplingConfig)
@@ -61,10 +67,6 @@ class TrajectoryIsolationConfig(Config):
     """Config for trajectory isolation slicing."""
 
     slices: list[TrajectoryIsolationSliceConfig] = Field(default_factory=list)
-
-    @property
-    def enabled(self) -> bool:
-        return bool(self.slices)
 
     @model_validator(mode="after")
     def _validate_fields(self) -> "TrajectoryIsolationConfig":
@@ -136,6 +138,26 @@ def _available_loss_keys(losses: Any) -> set[str]:
     return set()
 
 
+@dataclass(frozen=True)
+class TrajectoryIsolationSliceRuntime:
+    """runtime-derived slice information. the object is meant to live for an epoch.
+
+    Depends on:
+    - scheduled/annealed ratios (which change the config and can change epoch-to-epoch)
+    - device / env batch sizing
+    - self._rand_assignments
+    """
+
+    cfg: TrajectoryIsolationSliceConfig
+    lower: float
+    upper: float
+    env_mask: torch.Tensor  # bool tensor aligned with env batch dimension
+
+    @property
+    def name(self) -> str:
+        return self.cfg.name
+
+
 class TrajectoryIsolator(TrainerComponent):
     """Runtime controller for trajectory isolation."""
 
@@ -149,12 +171,25 @@ class TrajectoryIsolator(TrainerComponent):
         self.config = config or TrajectoryIsolationConfig()
         self.rules: list[ScheduleRule] = list(rules or [])
 
+        # Keep random assignments stable across epochs to preserve env->slice continuity.
+        # Initialized in `register()` once context/device/env are available.
+        self._rand_assignments: torch.Tensor | None = None
+
+        # Derived per-epoch runtime slices (do not mutate config objects).
+        self._slice_plan: list[TrajectoryIsolationSliceRuntime] = []
+
+        # Latest per-slice TensorDict views created during rollout prep (ephemeral).
+        self._latest_slice_tds: dict[str, TensorDict] = {}
+
     def register(self, context) -> None:  # type: ignore[override]
         super().register(context)
         # Attach to context so other components can discover it.
         context.trajectory_isolator = self
+
         # Initialize scheduled values for epoch 0 / first rollout.
         self.apply_rules()
+        self._ensure_rand_assignments()
+        self.update_slice_ids(context=self.context)
 
     def apply_rules(self) -> None:
         if not self.rules:
@@ -170,18 +205,97 @@ class TrajectoryIsolator(TrainerComponent):
     def on_epoch_end(self, epoch: int) -> None:  # type: ignore[override]
         # Prepare values for next epoch's rollout.
         self.apply_rules()
+        self.update_slice_ids(context=self.context)
 
-    # ----------------- Future integration points -----------------
-    def route_rollout(self, td: Any, *, training_env_id: slice, context: Any) -> None:
-        """Hook called from the core training loop near inference.
+    @property
+    def slice_plan(self) -> list[TrajectoryIsolationSliceRuntime]:
+        """Latest per-epoch slice runtime plan."""
 
-        The implementation will eventually split `td` by slice, forward the appropriate policy/policies,
-        and stitch outputs (including actions) back into `td`.
+        return self._slice_plan
+
+    @property
+    def latest_slice_tds(self) -> dict[str, TensorDict]:
+        """Most recently prepared per-slice TensorDict views (ephemeral)."""
+
+        return self._latest_slice_tds
+
+    def _ensure_rand_assignments(self) -> None:
+        # Only valid after register().
+        # keep rand_assignments around: as we update every epoch, we want to try to keep the same trajectories
+        # assigned to the same policy as much as possible to support state tracking for policy memory units.
+        batch_size = int(self.context.env.batch_info.batch_size)
+        device = self.context.device
+        if self._rand_assignments is None:
+            self._rand_assignments = torch.rand(batch_size, device=device)
+            return
+        if self._rand_assignments.numel() != batch_size:
+            # Env sizing changed; reinitialize.
+            self._rand_assignments = torch.rand(batch_size, device=device)
+            logger.warning(
+                "Rand assignments reinitialized at epoch %s due to batch sizing change",
+                getattr(self.context, "epoch", None),
+            )
+
+    def update_slice_ids(self, context: Any) -> None:
+        """Recompute the per-epoch slice plan from the current config.
+        Schedulers may update env_ratio each epoch, so we recompute every epoch.
         """
+        self._ensure_rand_assignments()
 
-        _ = (td, training_env_id, context)
+        # Validate that slice ratios sum to <= 1.0. We need to re-validate since a scheduler may update ratios.
+        total_ratio = sum(slice.env_ratio for slice in self.config.slices)
+        if total_ratio > 1.0 + 1e-9:
+            # error message gives you epoch number anticipating bad scheduler config
+            raise ValueError(f"Sum of slice env_ratio must be <= 1.0 (got {total_ratio}) at epoch {context.epoch}")
+
+        plan: list[TrajectoryIsolationSliceRuntime] = []
+        lower = 0.0
+        for slice_cfg in self.config.slices:
+            upper = lower + float(slice_cfg.env_ratio)
+            env_mask = (self._rand_assignments >= lower) & (self._rand_assignments < upper)
+            env_mask = env_mask.to(device=self.context.device)
+            plan.append(
+                TrajectoryIsolationSliceRuntime(
+                    cfg=slice_cfg,
+                    lower=float(lower),
+                    upper=float(upper),
+                    env_mask=env_mask,
+                )
+            )
+            lower = upper
+
+        self._slice_plan = plan
         return
 
+    # ----------------- Rollout Methods -----------------
+    def prep_rollout_tds(self, world_td: TensorDict) -> None:
+        """For each slice, create a nested key in the td with obs."""
+        # These views are runtime-only and are overwritten each rollout.
+        self._latest_slice_tds = {}
+
+        # av need to figure out pre-allocation
+        for runtime_slice in self._slice_plan:
+            if runtime_slice.env_mask.numel() == 0 or not bool(runtime_slice.env_mask.any()):
+                # this slice no longer has any envs assigned to it
+                continue
+            slice_td = world_td[runtime_slice.env_mask]
+            for policy in runtime_slice.cfg.policies:
+                # Use nested-key set to avoid relying on implicit TensorDict construction.
+                slice_td.set((policy, "env_obs"), slice_td["env"])
+            self._latest_slice_tds[runtime_slice.name] = slice_td
+
+        return
+
+    def losses_preprocess_tds():
+        pass
+
+    def forward_policies(self):
+        pass
+
+    def losses_postprocess_tds():
+        pass
+
+    # ----------------- Evaluator/Simulation Methods -----------------
     def build_eval_plan(self, *args: Any, **kwargs: Any) -> None:
         """Hook called from the evaluator to plan per-slice evaluations.
 

@@ -4,7 +4,7 @@ from pydantic import ConfigDict, Field, model_validator
 
 from metta.rl.loss.losses import LossesConfig
 from metta.rl.training import HeartbeatConfig
-from metta.rl.training.trajectory_isolation import SamplingConfig
+from metta.rl.training.trajectory_isolation import SamplingConfig, TrajectoryIsolationConfig
 from metta.rl.training.update_epochs_tuner import UpdateEpochAutoTunerConfig
 from mettagrid.base_config import Config
 
@@ -53,6 +53,10 @@ class TrainerConfig(Config):
     total_timesteps: int = Field(default=10_000_000_000, gt=0)
     losses: LossesConfig = Field(default_factory=LossesConfig)
     sampling: SamplingConfig = Field(default_factory=SamplingConfig)
+    # Declarative slicing of the environment workload across policies/losses.
+    # Cross-object reference validation is performed during Trainer initialization
+    # once policy_assets and losses are available.
+    trajectory_isolation: TrajectoryIsolationConfig = Field(default_factory=TrajectoryIsolationConfig)
     advantage: AdvantageConfig = Field(default_factory=AdvantageConfig)
 
     require_contiguous_env_ids: bool = False

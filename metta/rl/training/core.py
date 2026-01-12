@@ -9,6 +9,7 @@ from metta.agent.policy import Policy
 from metta.rl.advantage import compute_advantage
 from metta.rl.loss.loss import Loss
 from metta.rl.training import ComponentContext, Experience, TrainingEnvironment
+from metta.rl.training.trajectory_isolation import TrajectoryIsolator
 from metta.rl.utils import add_dummy_loss_for_unused_params, forward_policy_for_training
 from mettagrid.base_config import Config
 
@@ -35,6 +36,7 @@ class CoreTrainingLoop:
         losses: dict[str, Loss],
         device: torch.device,
         context: ComponentContext,
+        trajectory_isolator: TrajectoryIsolator,
     ):
         """Initialize core training loop.
 
@@ -52,6 +54,7 @@ class CoreTrainingLoop:
         self.accumulate_minibatches = experience.accumulate_minibatches
         self.context = context
         self.last_action = None
+        self.trajectory_isolator = trajectory_isolator
 
         # Cache environment indices to avoid reallocating per rollout batch
         self._env_index_cache = experience._range_tensor.to(device=device, dtype=torch.long)
@@ -130,15 +133,15 @@ class CoreTrainingLoop:
 
                 self._ensure_rollout_metadata(td)
 
+                world_td = TensorDict({"env": td}, batch_size=td.batch_size, device=td.device)
+
             # Allow losses to mutate td (policy inference, bookkeeping, etc.)
             with context.stopwatch("_rollout.inference"):
                 context.training_env_id = training_env_id
-                trajectory_isolator = getattr(context, "trajectory_isolator", None)
-                if trajectory_isolator is not None:
-                    trajectory_isolator.route_rollout(td, training_env_id=training_env_id, context=context)
-                for loss in self.losses.values():
-                    loss.rollout(td, context)
+                self.trajectory_isolator.prep_rollout_tds(world_td)
 
+                # for loss in self.losses.values():
+                #     loss.rollout(td, context)
             self.experience.store(data_td=td, env_id=training_env_id)
 
             avg_reward = context.state.avg_reward

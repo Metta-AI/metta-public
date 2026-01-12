@@ -128,7 +128,7 @@ def train(
         torch_profiler=TorchProfilerConfig(),
     )
 
-    trajectory_isolation = TrajectoryIsolationConfig(
+    trainer_cfg.trajectory_isolation = TrajectoryIsolationConfig(
         slices=[
             TrajectoryIsolationSliceConfig(
                 name="all",
@@ -138,7 +138,6 @@ def train(
             )
         ]
     )
-    trajectory_isolation.validate_references(policy_assets=tt.policy_assets, losses=trainer_cfg.losses)
 
     # Enable optional teacher phases (e.g., sliced_cloner) when provided.
     scheduler_run_gates: list[LossRunGate] = []
