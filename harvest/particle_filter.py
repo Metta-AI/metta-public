@@ -13,6 +13,7 @@ References:
 """
 from __future__ import annotations
 
+import logging
 import math
 import random
 from dataclasses import dataclass
@@ -86,7 +87,7 @@ class ParticleFilterLocalizer:
         self.num_particles = num_particles
         self.motion_noise_std = motion_noise_std
         self.sensor_noise_std = sensor_noise_std
-        self._logger = logger
+        self._logger = logger if logger is not None else logging.getLogger("ParticleFilterLocalizer")
 
         self.particles: list[Particle] = []
         self.initialized = False
@@ -127,11 +128,10 @@ class ParticleFilterLocalizer:
         self.initialized = True
         self._update_statistics()
 
-        if self._logger:
-            self._logger.info(
-                f"  PARTICLE FILTER: Initialized {self.num_particles} particles "
-                f"around {initial_pos} (radius={uncertainty_radius})"
-            )
+        self._logger.info(
+            f"  PARTICLE FILTER: Initialized {self.num_particles} particles "
+            f"around {initial_pos} (radius={uncertainty_radius})"
+        )
 
     def predict(
         self,
@@ -227,11 +227,10 @@ class ParticleFilterLocalizer:
         self._normalize_weights()
         self._update_statistics()
 
-        if self._logger:
-            self._logger.debug(
-                f"  PARTICLE FILTER: Updated with {len(landmark_observations)} landmarks, "
-                f"uncertainty={self.uncertainty:.1f}"
-            )
+        self._logger.debug(
+            f"  PARTICLE FILTER: Updated with {len(landmark_observations)} landmarks, "
+            f"uncertainty={self.uncertainty:.1f}"
+        )
 
     def resample(self) -> None:
         """Resample particles using low-variance resampling.
@@ -278,11 +277,10 @@ class ParticleFilterLocalizer:
         self.particles = new_particles
         self._update_statistics()
 
-        if self._logger:
-            self._logger.debug(
-                f"  PARTICLE FILTER: Resampled, "
-                f"effective_particles={self.effective_particles:.1f}"
-            )
+        self._logger.debug(
+            f"  PARTICLE FILTER: Resampled, "
+            f"effective_particles={self.effective_particles:.1f}"
+        )
 
     def get_position_estimate(self) -> Position:
         """Get current position estimate as weighted mean of particles.

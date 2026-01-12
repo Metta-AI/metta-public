@@ -13,6 +13,7 @@ The executor respects team coordination by checking resource claims, craft queue
 and avoiding collisions with teammates.
 """
 
+import logging
 import random
 from typing import Optional, TYPE_CHECKING
 
@@ -80,7 +81,7 @@ class PhaseExecutor:
         self.deadend_manager = deadend_manager
         self.actions = actions
         self.move_deltas = move_deltas
-        self._logger = logger
+        self._logger = logger if logger is not None else logging.getLogger("PhaseExecutor")
 
     def execute_phase(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
         """Execute the current phase and return the next action.
@@ -141,10 +142,9 @@ class PhaseExecutor:
                     if (0 <= test_r < state.map_height and 0 <= test_c < state.map_width):
                         cell = state.occupancy[test_r][test_c] if state.occupancy else 0
                         if cell != CellType.OBSTACLE.value:
-                            if self._logger:
-                                self._logger.warning(
-                                    f"  🎲 ESCALATION L2: Random move {direction} (stuck {stuck_duration} steps)"
-                                )
+                            self._logger.warning(
+                                f"  🎲 ESCALATION L2: Random move {direction} (stuck {stuck_duration} steps)"
+                            )
                             return direction, f"stuck_recovery_random_{stuck_duration}"
 
             # ESCALATION LEVEL 3 (101-150 steps): Try navigating back to assembler/charger
@@ -153,7 +153,7 @@ class PhaseExecutor:
                 charger_pos = state.stations.get("charger")
                 target = assembler_pos if assembler_pos else charger_pos
 
-                if target and self._logger:
+                if target:
                     self._logger.error(
                         f"  💀 ESCALATION L3: Attempting navigation to safe zone (stuck {stuck_duration} steps)"
                     )
@@ -165,11 +165,10 @@ class PhaseExecutor:
             if stuck_duration > 150:
                 # Log termination only once to avoid spam
                 if not getattr(state, 'termination_logged', False):
-                    if self._logger:
-                        self._logger.error(
-                            f"  ☠️  TERMINATION: Stuck for {stuck_duration} steps, agent cannot recover. "
-                            f"Ending episode early to avoid infinite loop."
-                        )
+                    self._logger.error(
+                        f"  ☠️  TERMINATION: Stuck for {stuck_duration} steps, agent cannot recover. "
+                        f"Ending episode early to avoid infinite loop."
+                    )
                     state.termination_logged = True
                 # Signal termination by returning noop repeatedly
                 # The episode will timeout naturally with max_episode_steps
@@ -252,18 +251,16 @@ class PhaseExecutor:
 
                     # CRITICAL: Skip extractors on cooldown - can't extract from them yet
                     if hasattr(extractor, 'cooldown_remaining') and extractor.cooldown_remaining > 0:
-                        if self._logger:
-                            self._logger.debug(
-                                f"  ⏳ Skipping extractor at {extractor.position} (cooldown={extractor.cooldown_remaining})"
-                            )
+                        self._logger.debug(
+                            f"  ⏳ Skipping extractor at {extractor.position} (cooldown={extractor.cooldown_remaining})"
+                        )
                         continue
 
                     # CRITICAL FIX: Skip extractors in dead-end locations (≤1 exit)
                     # These trap the agent in infinite stuck loops
                     exit_count = self._count_exits_at_position(extractor.position)
                     if exit_count <= 1:
-                        import logging
-                        logging.getLogger("HarvestPolicy").debug(
+                        self._logger.debug(
                             f"  ⚠️  Skipping extractor at {extractor.position} (dead-end with {exit_count} exits)"
                         )
                         continue
@@ -436,9 +433,8 @@ class PhaseExecutor:
         # This prevents the agent from immediately returning to wait state after timeout
         if state.exploration_forced_until_step > 0 and state.step_count < state.exploration_forced_until_step:
             need_to_explore = True  # Still in cooldown - must explore
-            if self._logger:
-                remaining = state.exploration_forced_until_step - state.step_count
-                self._logger.debug(f"  COOLDOWN: Forced exploration active ({remaining} steps remaining)")
+            remaining = state.exploration_forced_until_step - state.step_count
+            self._logger.debug(f"  COOLDOWN: Forced exploration active ({remaining} steps remaining)")
 
         # If we have multiple extractors for all needed resources, wait instead of exploring
         if not need_to_explore:
@@ -455,10 +451,9 @@ class PhaseExecutor:
             is_stuck = state.stuck_recovery_active or (state.last_motion_step > 0 and (state.step_count - state.last_motion_step) >= 10)
 
             if waiting_steps >= 10 or is_stuck:
-                if self._logger:
-                    self._logger.warning(
-                        f"  TIMEOUT: Waited {waiting_steps} steps for extractors, forcing exploration for 50 steps"
-                    )
+                self._logger.warning(
+                    f"  TIMEOUT: Waited {waiting_steps} steps for extractors, forcing exploration for 50 steps"
+                )
                 state.waiting_for_extractors_since = None  # Reset waiting tracker
                 state.exploration_forced_until_step = state.step_count + 50  # Don't allow waiting for next 50 steps
                 need_to_explore = True  # Override - force exploration
@@ -474,10 +469,9 @@ class PhaseExecutor:
                     if dist_from_last_crumb > 10:
                         action = self.pathfinding_manager.navigate_to_position(state, last_crumb)
                         if action:
-                            if self._logger:
-                                self._logger.warning(
-                                    f"  LOST NAV: Returning to breadcrumb {last_crumb} (dist={dist_from_last_crumb})"
-                                )
+                            self._logger.warning(
+                                f"  LOST NAV: Returning to breadcrumb {last_crumb} (dist={dist_from_last_crumb})"
+                            )
                             return action.name, f"lost_returning_to_last_breadcrumb"
 
                 # Multiple extractors per resource - one will free up soon
@@ -642,15 +636,14 @@ class PhaseExecutor:
         # The observation-based search had coordinate conversion bugs
         assembler_pos = state.stations.get("assembler")
 
-        if self._logger:
-            self._logger.debug(f"  ASSEMBLER DEBUG: state.stations['assembler'] = {assembler_pos}")
+        self._logger.debug(f"  ASSEMBLER DEBUG: state.stations['assembler'] = {assembler_pos}")
 
         # Only use observation if we haven't discovered any assembler yet
         if not assembler_pos:
             assembler_pos = self.station_finder.find_assembler_in_observation(
                 obs, self.tag_names, current_pos
             )
-            if self._logger and assembler_pos:
+            if assembler_pos:
                 self._logger.debug(f"  ASSEMBLER DEBUG: Using observation position: {assembler_pos}")
 
         if assembler_pos:
@@ -709,10 +702,9 @@ class PhaseExecutor:
                         # Try to navigate to this breadcrumb
                         action = self.pathfinding_manager.navigate_to_position(state, closest_crumb)
                         if action:
-                            if self._logger:
-                                self._logger.info(
-                                    f"  BREADCRUMB NAV: Following breadcrumb to {closest_crumb} (dist={min_dist})"
-                                )
+                            self._logger.info(
+                                f"  BREADCRUMB NAV: Following breadcrumb to {closest_crumb} (dist={min_dist})"
+                            )
                             return action.name, f"breadcrumb_navigation_to_{closest_crumb}"
 
                 # STRATEGY 2: Greedy movement toward assembler (fallback)
@@ -734,10 +726,9 @@ class PhaseExecutor:
                     test_c = current_pos[1] + self.move_deltas[direction][1]
 
                     if self.map_manager.is_traversable(test_r, test_c):
-                        if self._logger:
-                            self._logger.warning(
-                                f"  EMERGENCY NAV: Path blocked, trying desperate move {direction} toward assembler"
-                            )
+                        self._logger.warning(
+                            f"  EMERGENCY NAV: Path blocked, trying desperate move {direction} toward assembler"
+                        )
                         return direction, "emergency_navigation_toward_assembler"
 
                 return "noop", "path_to_assembler_blocked"
@@ -816,10 +807,9 @@ class PhaseExecutor:
                 # Update hearts counter BEFORE deposit (inventory will be cleared after noop)
                 if hearts_in_inventory > 0:
                     state.hearts += hearts_in_inventory
-                    if self._logger:
-                        self._logger.info(
-                            f"  ✅ DELIVERED: {hearts_in_inventory} heart(s)! Total delivered: {state.hearts}"
-                        )
+                    self._logger.info(
+                        f"  ✅ DELIVERED: {hearts_in_inventory} heart(s)! Total delivered: {state.hearts}"
+                    )
 
                 # Deposit from current position
                 return "noop", "depositing_hearts_in_chest"
@@ -850,8 +840,7 @@ class PhaseExecutor:
 
                     # After 5 failures, clear dead-ends near chest to enable re-exploration
                     if state.delivery_path_failures == 5:
-                        if self._logger:
-                            self._logger.warning(f"  🚨 DELIVERY STUCK: Clearing dead-ends near chest {chest_pos}")
+                        self._logger.warning(f"  🚨 DELIVERY STUCK: Clearing dead-ends near chest {chest_pos}")
                         # Clear dead-ends in 10-cell radius around chest
                         for dr in range(-10, 11):
                             for dc in range(-10, 11):
@@ -860,9 +849,7 @@ class PhaseExecutor:
 
                     # After 10 failures, try random exploration to break free
                     if state.delivery_path_failures >= 10:
-                        if self._logger:
-                            self._logger.error(f"  💀 DELIVERY BLOCKED: {state.delivery_path_failures} failures, trying random exploration")
-                        import random
+                        self._logger.error(f"  💀 DELIVERY BLOCKED: {state.delivery_path_failures} failures, trying random exploration")
                         directions = ["north", "south", "east", "west"]
                         random.shuffle(directions)
                         return directions[0], "delivery_stuck_random_walk"
@@ -1015,7 +1002,7 @@ class PhaseExecutor:
                 available_abundant.append(extractor)
 
         # Log revisit scheduling
-        if unavailable_for_revisit and self._logger:
+        if unavailable_for_revisit:
             for ext in unavailable_for_revisit:
                 resource = ext.resource_type.replace("_a", "")
                 self._logger.info(
@@ -1032,10 +1019,9 @@ class PhaseExecutor:
                 # We have scarce resources coming off cooldown - decide wait vs explore
                 min_cooldown = min(ext.cooldown_remaining for ext in unavailable_for_revisit)
                 if min_cooldown <= 20:  # Worth waiting if <20 steps
-                    if self._logger:
-                        self._logger.info(
-                            f"  ⏳ WAITING: Scarce resource available in {min_cooldown} steps"
-                        )
+                    self._logger.info(
+                        f"  ⏳ WAITING: Scarce resource available in {min_cooldown} steps"
+                    )
                     return None  # Signal to wait
             return None  # Signal to explore
 

@@ -158,7 +158,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             sensor_noise_std=2.0,
             logger=self._logger
         )
-        self.use_particle_filter = True  # Enable/disable particle filter
+        self.use_particle_filter = True  # Enable particle filter
 
         # Convert ActionsConfig to dict for PathfindingManager
         action_dict = {}
@@ -290,7 +290,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         f"due to {drift_distance} cell correction"
                     )
                     # Clear walls in 20x20 area centered on new position
-                    from .map import MapCellType
                     for dr in range(-10, 11):
                         for dc in range(-10, 11):
                             r, c = state.row + dr, state.col + dc
