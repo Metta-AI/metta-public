@@ -470,7 +470,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             state.cached_path_target = None
 
         # Discover objects using object discovery manager
-        self.object_discovery.discover_objects_from_observation(state, obs, self._tag_names)
+        # CRITICAL: Only discover when triangulation succeeded to prevent pollution with drifted positions
+        if triangulated or state.consecutive_failed_moves < 5:
+            self.object_discovery.discover_objects_from_observation(state, obs, self._tag_names)
+        else:
+            self._logger.debug("  DISCOVERY: Skipped (position uncertain, triangulation failed)")
 
         # Verify and correct station positions to prevent drift
         self._verify_and_correct_station_positions(state, obs)

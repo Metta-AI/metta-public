@@ -131,6 +131,9 @@ class PathCache:
         def is_walkable(r: int, c: int) -> bool:
             if not (0 <= r < self.height and 0 <= c < self.width):
                 return False
+            # Start position is always walkable (agent is already there)
+            if (r, c) == start:
+                return True
             # Goals can be blocked or be STATION cells
             if (r, c) in goal_set:
                 return occupancy[r][c] in (cell_type.FREE.value, cell_type.STATION.value) or allow_goal_block

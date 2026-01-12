@@ -73,6 +73,21 @@ class PositionTracker:
                         f"(drift: {distance} cells)"
                     )
 
+                # CRITICAL: Clear discovered objects if severe drift (>10 cells)
+                # Objects discovered with wrong position would poison triangulation
+                if distance > 10:
+                    self._logger.warning(
+                        f"  TRIANGULATION: Severe drift ({distance} cells), clearing object database"
+                    )
+                    # Clear extractors (keep only known stations as they're usually near spawn)
+                    state.extractors = {"carbon": [], "oxygen": [], "germanium": [], "silicon": []}
+                    state.discovered_extractors = {
+                        "carbon_extractors": set(),
+                        "oxygen_extractors": set(),
+                        "germanium_extractors": set(),
+                        "silicon_extractors": set()
+                    }
+
             # Store landmarks for next step's verification
             self._store_landmarks(state, obs, tag_names)
 
@@ -436,10 +451,11 @@ class PositionTracker:
             return None  # Didn't see any known landmarks
 
         # Use consensus position (median to handle outliers)
-        if len(position_votes) == 1:
-            result = position_votes[0]
-            self._logger.debug(f"  TRIANGULATION: Single landmark → position {result}")
-            return result
+        # CRITICAL: Require at least 2 landmarks for reliable triangulation
+        # Single landmark only constrains to a circle, not a unique position
+        if len(position_votes) < 2:
+            self._logger.debug(f"  TRIANGULATION: Only {len(position_votes)} landmark - need 2+ for reliable position")
+            return None
 
         # Calculate median position
         rows = sorted(pos[0] for pos in position_votes)
