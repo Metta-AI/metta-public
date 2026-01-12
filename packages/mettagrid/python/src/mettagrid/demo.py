@@ -8,11 +8,11 @@ import argparse
 import logging
 from typing import get_args
 
-from alo.pure_single_episode_runner import PureSingleEpisodeSpecJob, run_pure_single_episode_from_specs
+from alo.pure_single_episode_runner import PureSingleEpisodeJob, run_pure_single_episode
+from mettagrid.config.vibes import VIBES as ALL_VIBES
 from mettagrid.builder import building
 from mettagrid.config.mettagrid_config import MettaGridConfig
 from mettagrid.map_builder.random_map import RandomMapBuilder
-from mettagrid.policy.policy import PolicySpec
 from mettagrid.renderer.renderer import RenderMode
 
 logger = logging.getLogger("mettagrid.demo")
@@ -64,7 +64,6 @@ def main():
 
     # Enable change_vibe for GUI control, but create a policy config without it for random actions
     cfg.game.actions.change_vibe.enabled = True
-    from mettagrid.config.vibes import VIBES as ALL_VIBES
 
     cfg.game.actions.change_vibe.vibes = list(ALL_VIBES[:10])
 
@@ -94,17 +93,19 @@ def main():
     logger.info("=== Map Generated ===")
     logger.debug(game_map.grid)
 
-    policy_spec = PolicySpec(class_path="mettagrid.policy.random_agent.RandomMultiAgentPolicy")
-    job = PureSingleEpisodeSpecJob(
-        policy_specs=[policy_spec],
+    policy_uri = "metta://policy/random"
+    job = PureSingleEpisodeJob(
+        policy_uris=[policy_uri],
         assignments=[0] * cfg.game.num_agents,
         env=cfg,
+        results_uri=None,
+        replay_uri=None,
         seed=42,
         max_action_time_ms=10000,
     )
 
     logger.info("\n=== Running simulation ===")
-    results, _replay = run_pure_single_episode_from_specs(job, device="cpu", render_mode=args.render)
+    results, _replay = run_pure_single_episode(job, device="cpu", render_mode=args.render)
     logger.info("=== Simulation complete ===")
     logger.info(f"Total steps: {results.steps}")
     logger.info(f"Total rewards: {results.rewards}")
