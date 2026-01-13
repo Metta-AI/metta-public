@@ -273,7 +273,7 @@ class PhaseManager:
             True if has all required resources
         """
         if state.discovery.heart_recipe is None:
-            self._logger.debug(f"  CRAFT CHECK: No recipe known yet")
+            self._logger.debug("  CRAFT CHECK: No recipe known yet")
             return False
 
         missing = []

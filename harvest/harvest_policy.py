@@ -42,6 +42,7 @@ from .energy import EnergyManager
 from .exploration import ExplorationManager
 from .map import MapCellType, MapManager
 from .maze_navigation import MazeNavigator
+from .nav_state_manager import NavigationStateManager
 from .navigation import NavigationManager
 from .object_discovery import ObjectDiscovery
 from .oscillation_detector import OscillationDetector
@@ -484,8 +485,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     f"Forcing transition to GATHER. Assembler blacklisted until step "
                     f"{state.assembler_blocked_until_step}."
                 )
-                state.nav.cached_path = None
-                state.nav.cached_path_target = None
+                NavigationStateManager.clear_cached_path(state.nav)
                 self.phase_manager.transition_phase(state, HarvestPhase.GATHER, "assemble_timeout")
 
         # Check RECHARGE timeout
@@ -499,8 +499,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     f"RECHARGE blacklisted until step {state.recharge_blocked_until_step}."
                 )
                 state.current_recharge_target = None
-                state.nav.cached_path = None
-                state.nav.cached_path_target = None
+                NavigationStateManager.clear_cached_path(state.nav)
                 state.recharge_phase_start_step = state.step_count
                 self.phase_manager.transition_phase(state, HarvestPhase.GATHER, "recharge_timeout")
         else:
@@ -550,8 +549,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 )
 
             # Clear cached path since we hit an obstacle (even if temporary)
-            state.nav.cached_path = None
-            state.nav.cached_path_target = None
+            NavigationStateManager.clear_cached_path(state.nav)
         else:
             # Move succeeded! Clear failed attempt counter for this cell
             tr, tc = state.intended_target
@@ -695,10 +693,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         )
 
         # Reset navigation failure counters to give fresh observations a chance
-        state.nav.consecutive_failed_moves = 0
-        state.nav.nav_failure_recovery_active = False
-        state.nav.cached_path = None
-        state.nav.cached_path_target = None
+        NavigationStateManager.reset_failure_counters(state.nav)
+        NavigationStateManager.end_recovery(state.nav)
+        NavigationStateManager.clear_cached_path(state.nav)
 
     def _detect_and_handle_nav_failures(
         self, state: HarvestState, current_pos: tuple[int, int]
@@ -738,11 +735,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 if not state.nav.nav_failure_recovery_active:
                     # First time detecting navigation failure - start the recovery timer
                     self._logger.warning(f"  ⚠️ NAV FAILURE/OSCILLATION DETECTED at step {state.step_count}")
-                    state.nav.nav_failure_recovery_active = True
-                    state.nav.nav_failure_recovery_start_step = state.step_count
+                    NavigationStateManager.start_recovery(state.nav, state.step_count)
                 # Clear cached paths and resource claims to force fresh navigation
-                state.nav.cached_path = None
-                state.nav.cached_path_target = None
+                NavigationStateManager.clear_cached_path(state.nav)
                 # Blacklist claimed extractors before clearing to avoid reclaiming unreachable ones
                 all_known_extractors = (
                     len(self.map_manager.carbon_extractors)
@@ -774,30 +769,25 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
             if state.using_object_this_step or is_recharging:
                 # Intentionally stationary - reset counters
-                state.nav.consecutive_failed_moves = 0
-                state.nav.total_steps_without_motion = 0
+                NavigationStateManager.reset_failure_counters(state.nav)
                 if is_recharging and self._should_log_this_step(state):
                     self._logger.debug(f"  RECHARGE: Staying at charger (energy={state.energy})")
             else:
                 # Navigation failing - increment failure counter
-                state.nav.consecutive_failed_moves = max(state.nav.consecutive_failed_moves, same_position_count)
-                state.nav.total_steps_without_motion += 1
+                NavigationStateManager.record_same_position(state.nav, same_position_count)
                 if self._should_log_this_step(state):
                     self._logger.debug(f"  NAV FAILURE: same position for {same_position_count} steps")
         else:
             # Moving or oscillating - only fully reset if making good progress
             if same_position_count <= RecoveryThresholds.GOOD_MOVEMENT_THRESHOLD:
-                state.nav.consecutive_failed_moves = 0
-                state.nav.total_steps_without_motion = 0
-                state.nav.last_motion_step = state.step_count
+                NavigationStateManager.record_successful_move(state.nav, state.step_count)
 
                 # Only exit navigation failure recovery if we've been in recovery for a while AND making progress
                 # Don't exit immediately after 1-2 moves - ensure navigation has actually recovered
                 if state.nav.nav_failure_recovery_active:
                     recovery_duration = state.step_count - state.nav.nav_failure_recovery_start_step
                     if recovery_duration > RecoveryThresholds.RECOVERY_EXIT_DURATION:
-                        state.nav.nav_failure_recovery_active = False
-                        state.nav.forced_exploration_direction = None
+                        NavigationStateManager.end_recovery(state.nav)
                     # Otherwise stay in recovery mode to continue recovering
                 else:
                     state.nav.forced_exploration_direction = None
@@ -808,10 +798,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 self._logger.warning(
                     f"  ⚠️ NAV FAILURE: {state.nav.total_steps_without_motion} steps without motion, activating recovery"
                 )
-                state.nav.nav_failure_recovery_active = True
-                state.nav.nav_failure_recovery_start_step = state.step_count  # Set recovery start time
-                state.nav.cached_path = None
-                state.nav.cached_path_target = None
+                NavigationStateManager.start_recovery(state.nav, state.step_count)
 
             # After LEVEL_3 steps, try random walk as desperate recovery
             if state.nav.total_steps_without_motion > RecoveryThresholds.LEVEL_3_STEPS:
@@ -925,8 +912,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
             if triangulated:
                 # Triangulation succeeded - trust it as ground truth
-                state.nav.consecutive_failed_moves = 0
-                state.nav.last_successful_move_step = state.step_count
+                NavigationStateManager.record_successful_move(state.nav, state.step_count)
 
                 # Sync particle filter to triangulation position if it drifted
                 if self.use_particle_filter and self.particle_filter.initialized:
@@ -983,11 +969,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             dist_to_assembler = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
             if dist_to_assembler <= PositionTrackingThresholds.BREADCRUMB_PROXIMITY and len(state.nav.breadcrumbs) > 5:
                 # Back at base - clear old breadcrumbs for fresh trail next time
-                state.nav.breadcrumbs = []
+                NavigationStateManager.clear_breadcrumbs(state.nav)
         elif chest_pos:
             dist_to_chest = abs(current_pos[0] - chest_pos[0]) + abs(current_pos[1] - chest_pos[1])
             if dist_to_chest <= PositionTrackingThresholds.BREADCRUMB_PROXIMITY and len(state.nav.breadcrumbs) > 5:
-                state.nav.breadcrumbs = []
+                NavigationStateManager.clear_breadcrumbs(state.nav)
 
         if assembler_pos and triangulated:
             # Only drop breadcrumbs when we have good position (triangulation succeeded)
@@ -1010,11 +996,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     should_drop = True
 
             if should_drop:
-                state.nav.breadcrumbs.append(current_pos)
-                state.nav.last_breadcrumb_step = state.step_count
-                # Keep breadcrumbs list manageable
-                if len(state.nav.breadcrumbs) > PositionTrackingThresholds.MAX_BREADCRUMBS:
-                    state.nav.breadcrumbs = state.nav.breadcrumbs[-PositionTrackingThresholds.MAX_BREADCRUMBS :]
+                NavigationStateManager.add_breadcrumb(
+                    state.nav, current_pos, state.step_count, PositionTrackingThresholds.MAX_BREADCRUMBS
+                )
 
     def _get_vibe_for_phase(self, state: HarvestState) -> str:
         """Get the vibe to broadcast for the current phase.

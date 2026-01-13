@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
+from .nav_state_manager import NavigationStateManager
+
 if TYPE_CHECKING:
     from mettagrid.simulator.interface import AgentObservation
 
@@ -234,19 +236,17 @@ class PositionTracker:
         """
         # PRIORITIZE energy verification - it's more reliable
         if self._verify_with_energy(state):
-            state.nav.consecutive_failed_moves = 0
-            state.nav.last_successful_move_step = state.step_count
+            NavigationStateManager.record_successful_move(state.nav, state.step_count)
             return True
 
         # If energy verification fails, check landmarks
         # But be more lenient - only reject if we have clear contradictions
         if self._verify_with_landmarks(state, intended_direction, move_deltas):
-            state.nav.consecutive_failed_moves = 0
-            state.nav.last_successful_move_step = state.step_count
+            NavigationStateManager.record_successful_move(state.nav, state.step_count)
             return True
 
         # Move failed - update drift tracking
-        state.nav.consecutive_failed_moves += 1
+        NavigationStateManager.record_failed_move(state.nav)
         self._logger.debug(
             f"  POSITION: Move {intended_direction} FAILED (consecutive failures: {state.nav.consecutive_failed_moves})"
         )
@@ -454,11 +454,7 @@ class PositionTracker:
             state: Agent state
         """
         current_pos = (state.row, state.col)
-        state.nav.position_history.append(current_pos)
-
-        # Keep only last 10 positions
-        if len(state.nav.position_history) > 10:
-            state.nav.position_history.pop(0)
+        NavigationStateManager.add_to_position_history(state.nav, current_pos, max_length=10)
 
     def check_if_moved(self, state: HarvestState) -> bool:
         """Check if agent has moved since last step.

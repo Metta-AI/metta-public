@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 
 from .map import MapCellType
+from .nav_state_manager import NavigationStateManager
 from .pathfinding import shortest_path
 from .pathfinding_fast import compute_goal_cells_fast
 from .types import CellType
@@ -192,9 +193,7 @@ class PathfindingManager:
             path: Path to cache
             reach_adjacent: Whether path stops adjacent
         """
-        state.nav.cached_path = path
-        state.nav.cached_path_target = goal
-        state.nav.cached_path_reach_adjacent = reach_adjacent
+        NavigationStateManager.set_cached_path(state.nav, path, goal, reach_adjacent)
 
     def get_next_move_from_path(self, state: HarvestState, path: list[tuple[int, int]]) -> Optional[Action]:
         """Get next move action from a path.
@@ -359,9 +358,7 @@ class PathfindingManager:
         Args:
             state: Agent state
         """
-        state.nav.cached_path = None
-        state.nav.cached_path_target = None
-        state.nav.cached_path_reach_adjacent = False
+        NavigationStateManager.clear_cached_path(state.nav)
 
     def estimate_distance(self, pos1: tuple[int, int], pos2: tuple[int, int]) -> int:
         """Estimate distance between two positions (Manhattan distance).
@@ -399,9 +396,7 @@ class PathfindingManager:
                 recent_positions = state.nav.position_history[-5:]
                 if len(set(recent_positions)) <= 2:  # Oscillating between 2 or fewer positions
                     self._logger.warning("  🚫 BACKTRACK: Abandoned due to oscillation, clearing target")
-                    state.nav.backtrack_target_junction = None
-                    state.nav.backtrack_path = None
-                    state.nav.in_dead_end_corridor = False
+                    NavigationStateManager.clear_dead_end_state(state.nav)
                 else:
                     self._logger.debug(
                         f"  🔙 BACKTRACK MODE: Navigating to junction {state.nav.backtrack_target_junction}"
@@ -428,14 +423,13 @@ class PathfindingManager:
         # PHASE 4: Detect if we're in a dead-end corridor
         if deadend_manager and deadend_manager.is_in_dead_end_corridor(state, map_manager):
             self._logger.info(f"  🚨 DEAD-END CORRIDOR: Detected at {current_pos}")
-            state.nav.in_dead_end_corridor = True
+            NavigationStateManager.enter_dead_end_corridor(state.nav)
 
             # Find escape route to nearest junction
             escape_result = deadend_manager.find_escape_route(state, map_manager)
             if escape_result:
                 junction, path = escape_result
-                state.nav.backtrack_target_junction = junction
-                state.nav.backtrack_path = path if path else None
+                NavigationStateManager.set_backtrack_target(state.nav, junction, path if path else None)
                 self._logger.info(f"  🔙 INITIATING BACKTRACK: To junction {junction}")
 
                 # If we have a path, start backtracking

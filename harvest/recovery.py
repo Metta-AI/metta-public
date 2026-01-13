@@ -20,6 +20,7 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING, Optional
 
 from .constants import RecoveryThresholds
+from .nav_state_manager import NavigationStateManager
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -114,12 +115,7 @@ class NavigationRecoveryManager:
             return  # Already in recovery
 
         self._logger.warning(f"  NAV RECOVERY: Starting recovery at step {state.step_count}")
-        state.nav.nav_failure_recovery_active = True
-        state.nav.nav_failure_recovery_start_step = state.step_count
-
-        # Clear cached paths to force fresh navigation
-        state.nav.cached_path = None
-        state.nav.cached_path_target = None
+        NavigationStateManager.start_recovery(state.nav, state.step_count)
 
     def end_recovery(self, state: HarvestState) -> None:
         """End navigation failure recovery.
@@ -132,7 +128,7 @@ class NavigationRecoveryManager:
 
         duration = state.step_count - state.nav.nav_failure_recovery_start_step
         self._logger.info(f"  NAV RECOVERY: Ended after {duration} steps")
-        state.nav.nav_failure_recovery_active = False
+        NavigationStateManager.end_recovery(state.nav)
 
     def try_recovery_action(self, state: HarvestState) -> Optional[tuple[str, str]]:
         """Try to get a recovery action for the current level.

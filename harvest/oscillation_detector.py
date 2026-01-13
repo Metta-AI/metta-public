@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from .constants import NavFailureThresholds, RecoveryThresholds
 from .map import MapCellType
+from .nav_state_manager import NavigationStateManager
 
 if TYPE_CHECKING:
     from .state import HarvestState
@@ -229,16 +230,12 @@ class OscillationDetector:
         # Compute hash of current observation (simple: token count and first few tokens)
         obs_hash = self._compute_observation_hash(state.current_obs)
 
-        if obs_hash == state.nav.prev_obs_hash:
-            state.nav.same_observation_count += 1
-
+        is_same = NavigationStateManager.update_observation_hash(state.nav, obs_hash)
+        if is_same:
             if state.nav.same_observation_count >= 5:
                 self._logger.info(f"  NAV FAILURE: Same observation for {state.nav.same_observation_count} steps!")
                 return True
-        else:
-            state.nav.same_observation_count = 0
 
-        state.nav.prev_obs_hash = obs_hash
         return False
 
     def _compute_observation_hash(self, obs) -> int:
@@ -281,7 +278,7 @@ class OscillationDetector:
             # Use nav escape direction index to cycle through directions
             escape_direction = directions[state.nav.nav_escape_direction_idx % 4]
 
-        state.nav.nav_escape_direction_idx = (state.nav.nav_escape_direction_idx + 1) % 4
+        NavigationStateManager.advance_escape_direction(state.nav)
 
         self._logger.info(f"  ESCAPE: Chose direction {escape_direction} to escape navigation failure")
         return escape_direction
@@ -294,10 +291,7 @@ class OscillationDetector:
         Args:
             state: Agent state
         """
-        state.nav.consecutive_failed_moves = 0
-        state.nav.same_observation_count = 0
-        state.nav.nav_failure_recovery_active = False
-        state.nav.forced_exploration_direction = None
+        NavigationStateManager.reset_recovery_state(state.nav)
 
     def mark_dead_end(self, state: HarvestState, position: tuple[int, int], map_manager):
         """Mark a position as a dead end to avoid returning.
@@ -343,8 +337,7 @@ class OscillationDetector:
             moved: Whether agent moved this step
         """
         if moved:
-            state.nav.last_motion_step = state.step_count
-            state.nav.total_steps_without_motion = 0
+            NavigationStateManager.record_motion(state.nav, state.step_count)
         else:
             state.nav.total_steps_without_motion += 1
 

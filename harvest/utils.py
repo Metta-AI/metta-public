@@ -189,6 +189,21 @@ def read_inventory_from_obs(
                 resource_name = feature_name[4:]  # Remove "inv:" prefix
                 inv[resource_name] = tok.value
 
+    # DEBUG: Log inventory when resources > 0
+    try:
+        step = state.step_count
+        has_resources = (
+            inv.get("carbon", 0) > 0 or inv.get("oxygen", 0) > 0 or
+            inv.get("germanium", 0) > 0 or inv.get("silicon", 0) > 0
+        )
+        if step % 50 == 0 and has_resources:
+            import logging
+            logger = logging.getLogger("HarvestPolicy.Agent0")
+            c, o, g, s = inv.get("carbon", 0), inv.get("oxygen", 0), inv.get("germanium", 0), inv.get("silicon", 0)
+            logger.info(f"  INV: C:{c} O:{o} G:{g} Si:{s}")
+    except AttributeError:
+        pass
+
     state.energy = inv.get("energy", 0)
     state.carbon = inv.get("carbon", 0)
     state.oxygen = inv.get("oxygen", 0)

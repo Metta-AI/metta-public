@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .nav_state_manager import NavigationStateManager
+
 if TYPE_CHECKING:
     from .state import ChargerInfo, HarvestState
 
@@ -37,19 +39,14 @@ class StateTracker:
             state: Current agent state (will be modified)
         """
         current_pos = (state.row, state.col)
-        state.nav.position_history.append(current_pos)
-
-        # Keep only last 10 positions
-        if len(state.nav.position_history) > 10:
-            state.nav.position_history.pop(0)
+        NavigationStateManager.add_to_position_history(state.nav, current_pos, max_length=10)
 
         # Count how many recent positions are same as current
         same_position_count = sum(1 for pos in state.nav.position_history if pos == current_pos)
 
         # If nav failing (same position for 5+ steps), update consecutive_failed_moves
         if same_position_count >= 5:
-            # Use max to avoid overwriting higher counts
-            state.nav.consecutive_failed_moves = max(state.nav.consecutive_failed_moves, same_position_count)
+            NavigationStateManager.record_same_position(state.nav, same_position_count)
 
     def discover_objects_in_observation(self, state: HarvestState):
         """Process observation to discover chargers and extractors.

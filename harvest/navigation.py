@@ -8,6 +8,8 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING, Optional
 
+from .nav_state_manager import NavigationStateManager
+
 if TYPE_CHECKING:
     from .state import HarvestState
 
@@ -142,7 +144,6 @@ class NavigationManager:
             move_succeeded: Whether last move succeeded
         """
         if move_succeeded:
-            state.nav.consecutive_failed_moves = 0
-            state.nav.last_successful_move_step = state.step_count
+            NavigationStateManager.record_successful_move(state.nav, state.step_count)
         else:
-            state.nav.consecutive_failed_moves += 1
+            NavigationStateManager.record_failed_move(state.nav)

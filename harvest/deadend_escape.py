@@ -13,6 +13,7 @@ from collections import deque
 from typing import TYPE_CHECKING, Optional
 
 from .map import MapCellType
+from .nav_state_manager import NavigationStateManager
 
 if TYPE_CHECKING:
     from mettagrid.simulator import Action
@@ -208,9 +209,7 @@ class DeadEndEscapeManager:
         distance_to_junction = abs(current_pos[0] - target_junction[0]) + abs(current_pos[1] - target_junction[1])
         if distance_to_junction == 0:
             self._logger.info(f"  ✅ ARRIVED: Reached junction {target_junction}")
-            state.nav.backtrack_target_junction = None
-            state.nav.backtrack_path = None
-            state.nav.in_dead_end_corridor = False
+            NavigationStateManager.clear_dead_end_state(state.nav)
             return None
         elif distance_to_junction <= 2:
             # Close enough - move directly toward junction
