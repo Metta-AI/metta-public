@@ -741,16 +741,26 @@ class PhaseExecutor:
         # It's our turn - navigate to assembler and craft
         current_pos = (state.row, state.col)
 
-        # Use discovered assembler position from state.discovery.stations (more reliable than observation)
-        assembler_pos = state.discovery.stations.get("assembler")
+        # CRITICAL FIX: ALWAYS check observation for assembler position first
+        # Position drift means discovered position may be wrong. Observation is ground truth.
+        assembler_pos = self.station_finder.find_assembler_in_observation(obs, self.tag_names, current_pos)
 
-        self._logger.debug(f"  ASSEMBLER DEBUG: state.discovery.stations['assembler'] = {assembler_pos}")
-
-        # Only use observation if we haven't discovered any assembler yet
-        if not assembler_pos:
-            assembler_pos = self.station_finder.find_assembler_in_observation(obs, self.tag_names, current_pos)
+        if assembler_pos:
+            self._logger.debug(f"  ASSEMBLER DEBUG: Using observation position: {assembler_pos}")
+            # Update discovered position if different (correct drift)
+            stored_pos = state.discovery.stations.get("assembler")
+            if stored_pos and stored_pos != assembler_pos:
+                distance = abs(stored_pos[0] - assembler_pos[0]) + abs(stored_pos[1] - assembler_pos[1])
+                if distance > 0:
+                    self._logger.info(
+                        f"  🔧 CORRECTED: Assembler position {stored_pos} → {assembler_pos} (drift: {distance} cells)"
+                    )
+                    state.discovery.stations["assembler"] = assembler_pos
+        else:
+            # Fallback to discovered position if not visible
+            assembler_pos = state.discovery.stations.get("assembler")
             if assembler_pos:
-                self._logger.debug(f"  ASSEMBLER DEBUG: Using observation position: {assembler_pos}")
+                self._logger.debug(f"  ASSEMBLER DEBUG: Using stored position: {assembler_pos} (not in observation)")
 
         if assembler_pos:
             # Check distance to assembler
@@ -914,12 +924,23 @@ class PhaseExecutor:
         # Find chest in observation or map
         current_pos = (state.row, state.col)
 
-        # Use discovered chest position from state.discovery.stations (more reliable than observation)
-        chest_pos = state.discovery.stations.get("chest")
+        # CRITICAL FIX: ALWAYS check observation for chest position first
+        # Position drift means discovered position may be wrong. Observation is ground truth.
+        chest_pos = self.station_finder.find_chest_in_observation(obs, self.tag_names, current_pos)
 
-        # Only use observation if we haven't discovered any chest yet
-        if not chest_pos:
-            chest_pos = self.station_finder.find_chest_in_observation(obs, self.tag_names, current_pos)
+        if chest_pos:
+            # Update discovered position if different (correct drift)
+            stored_pos = state.discovery.stations.get("chest")
+            if stored_pos and stored_pos != chest_pos:
+                distance = abs(stored_pos[0] - chest_pos[0]) + abs(stored_pos[1] - chest_pos[1])
+                if distance > 0:
+                    self._logger.info(
+                        f"  🔧 CORRECTED: Chest position {stored_pos} → {chest_pos} (drift: {distance} cells)"
+                    )
+                    state.discovery.stations["chest"] = chest_pos
+        else:
+            # Fallback to discovered position if not visible
+            chest_pos = state.discovery.stations.get("chest")
 
         if chest_pos:
             # Calculate distance to chest

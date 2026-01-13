@@ -193,13 +193,30 @@ class ObjectDiscovery:
         """
         pos = (row, col)
 
-        # Check if already discovered
+        # Check if already discovered (with proximity tolerance for position drift)
+        # If we discover an extractor within 3 cells of an existing one, it's likely the same
         for extractor in state.discovery.extractors[resource_type]:
-            if extractor.position == pos:
-                # Update extractor state from observation
+            dist = abs(extractor.position[0] - pos[0]) + abs(extractor.position[1] - pos[1])
+
+            if dist == 0:
+                # Exact match - just update state
                 if state.current_obs is not None:
                     self._update_extractor_state(extractor, state.current_obs, obs_location)
                     extractor.last_seen_step = state.step_count
+                return
+            elif dist <= 3:
+                # Nearby extractor - likely same one, position drifted
+                # KEEP original position stable (don't update!) to prevent oscillation
+                # Just update state (cooldown, remaining_uses, etc.)
+                if state.current_obs is not None:
+                    self._update_extractor_state(extractor, state.current_obs, obs_location)
+                    extractor.last_seen_step = state.step_count
+
+                if dist > 0:  # Only log if actually different
+                    self._logger.debug(
+                        f"  🔧 DEDUP: Matched {resource_type} extractor at {pos} "
+                        f"to existing at {extractor.position} (drift: {dist})"
+                    )
                 return
 
         # New extractor - discover it

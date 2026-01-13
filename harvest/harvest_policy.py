@@ -257,219 +257,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         state.current_obs = obs
         state.agent_occupancy.clear()
 
-        # CRITICAL FIX: Clamp position to valid bounds to prevent drift corruption
-        # If dead reckoning drifts negative, all discovered objects get wrong positions
-        # Clamping ensures position stays within [0, map_size) bounds
-        if state.row < 0 or state.row >= state.map_height:
-            old_row = state.row
-            state.row = max(0, min(state.map_height - 1, state.row))
-            self._logger.warning(f"  DRIFT CORRECTION: Clamped row {old_row} → {state.row}")
-        if state.col < 0 or state.col >= state.map_width:
-            old_col = state.col
-            state.col = max(0, min(state.map_width - 1, state.col))
-            self._logger.warning(f"  DRIFT CORRECTION: Clamped col {old_col} → {state.col}")
+        # Update position from last move action (triangulation + particle filter + dead reckoning)
+        triangulated = self._update_position_from_last_move(state, obs)
 
-        # Update agent position based on last action AFTER verification
-        move_deltas = DIRECTION_DELTAS
-
-        # Ensure managers are initialized
-        assert self.position_tracker is not None, "position_tracker not initialized"
-
-        # HYBRID POSITION TRACKING: Prefer Dead Reckoning, use Triangulation for drift correction
-
-        # Initialize triangulation interval counter
-        if not hasattr(state, "steps_since_last_triangulation"):
-            state.steps_since_last_triangulation = 0
-
-        # PARTICLE FILTER: Initialize on first step
-        if self.use_particle_filter and not self.particle_filter.initialized:
-            self.particle_filter.initialize(
-                initial_pos=Position(state.row, state.col),
-                map_height=state.map_height,
-                map_width=state.map_width,
-                uncertainty_radius=5,
-            )
-            self._logger.info("  PARTICLE FILTER: Initialized for robust position tracking")
-
-        # STEP 0: Try triangulation, but only every 10 steps OR when drift suspected
-        # Don't triangulate every step - it overrides normal movement!
-        should_triangulate = (
-            state.steps_since_last_triangulation >= 10  # Periodic drift correction
-            or state.nav.consecutive_failed_moves > 5  # Drift suspected
-        )
-
-        triangulated = False
-        if should_triangulate:
-            # Store position before triangulation to detect drift
-            old_pos = (state.row, state.col)
-            triangulated = self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
-            if triangulated:
-                state.steps_since_last_triangulation = 0
-
-                # Check for severe drift and clear wall map if needed
-                new_pos = (state.row, state.col)
-                drift_distance = abs(new_pos[0] - old_pos[0]) + abs(new_pos[1] - old_pos[1])
-                if drift_distance > 10 and self.map_manager:
-                    # Severe drift - clear wall map in a large radius around new position
-                    # The walls discovered relative to old position are wrong for new position
-                    self._logger.warning(
-                        f"  SEVERE DRIFT: Clearing wall map around ({state.row}, {state.col}) "
-                        f"due to {drift_distance} cell correction"
-                    )
-                    # Clear walls in 20x20 area centered on new position
-                    for dr in range(-10, 11):
-                        for dc in range(-10, 11):
-                            r, c = state.row + dr, state.col + dc
-                            if 0 <= r < state.map_height and 0 <= c < state.map_width:
-                                # Reset cell to unknown so it can be re-explored
-                                self.map_manager.grid[r][c] = MapCellType.UNKNOWN
-        else:
-            state.steps_since_last_triangulation += 1
-
-        # STEP 1: Update position based on last move
-        if state.last_action and state.last_action.name.startswith("move_") and not state.using_object_this_step:
-            direction = state.last_action.name[5:]  # Remove "move_" prefix
-            dr, dc = move_deltas.get(direction, (0, 0))
-
-            # PARTICLE FILTER: Prediction step (apply motion model)
-            if self.use_particle_filter and self.particle_filter.initialized:
-                self.particle_filter.predict(
-                    action_delta=(dr, dc),
-                    map_height=state.map_height,
-                    map_width=state.map_width,
-                    map_manager=self.map_manager,
-                )
-
-            if triangulated:
-                # Triangulation succeeded - position is already correct by triangulation
-                # Reset failure tracking since we have accurate position
-                state.nav.consecutive_failed_moves = 0
-                state.nav.last_successful_move_step = state.step_count
-
-                # PARTICLE FILTER: Update step (incorporate triangulation observation)
-                if self.use_particle_filter and self.particle_filter.initialized:
-                    # Extract landmark observations for particle filter update
-                    landmarks = self._extract_triangulation_landmarks(state)
-                    if landmarks:
-                        self.particle_filter.update(landmarks)
-                        self.particle_filter.resample()
-
-                        # Use particle filter position estimate
-                        pf_pos = self.particle_filter.get_position_estimate()
-                        uncertainty = self.particle_filter.get_uncertainty()
-
-                        # Only override position if filter is confident
-                        if uncertainty < 10.0:  # Confident estimate
-                            old_pos = (state.row, state.col)
-                            state.row, state.col = pf_pos.row, pf_pos.col
-
-                            if (pf_pos.row, pf_pos.col) != old_pos:
-                                self._logger.debug(
-                                    f"  PARTICLE FILTER: Smooth correction {old_pos} → ({pf_pos.row}, {pf_pos.col}) "
-                                    f"(uncertainty={uncertainty:.1f})"
-                                )
-
-                # Don't call verify_move - triangulation is ground truth and has already
-                # updated position. Calling verify_move would cause false failures because
-                # landmarks were stored BEFORE triangulation updated the position.
-            else:
-                # No triangulation - use particle filter estimate if available, else dead reckoning
-                if self.use_particle_filter and self.particle_filter.initialized:
-                    # Use particle filter position estimate even without landmark observations
-                    pf_pos = self.particle_filter.get_position_estimate()
-                    uncertainty = self.particle_filter.get_uncertainty()
-
-                    old_pos = (state.row, state.col)
-                    state.row, state.col = pf_pos.row, pf_pos.col
-
-                    # Clamp to bounds
-                    state.row = max(0, min(state.map_height - 1, state.row))
-                    state.col = max(0, min(state.map_width - 1, state.col))
-
-                    if (state.row, state.col) != old_pos:
-                        self._logger.debug(
-                            f"  PARTICLE FILTER: Position {old_pos} → ({state.row}, {state.col}) "
-                            f"(uncertainty={uncertainty:.1f})"
-                        )
-
-                    state.nav.consecutive_failed_moves = 0
-                    state.nav.last_successful_move_step = state.step_count
-                else:
-                    # Pure dead reckoning fallback (particle filter disabled)
-                    old_row, old_col = state.row, state.col
-                    new_row = state.row + dr
-                    new_col = state.col + dc
-
-                    # Check if move would go out of bounds
-                    hit_boundary = (
-                        new_row < 0 or new_row >= state.map_height or new_col < 0 or new_col >= state.map_width
-                    )
-
-                    if hit_boundary:
-                        # Boundary collision indicates POSITION DRIFT
-                        self._logger.warning(
-                            f"  DRIFT: Boundary collision at ({old_row}, {old_col}) → ({new_row}, {new_col}). "
-                            f"Forcing triangulation next step"
-                        )
-                        # Force triangulation immediately to correct drift
-                        state.steps_since_last_triangulation = 999
-                        # Don't update position - keep old position
-                    else:
-                        # Normal move within bounds - trust it succeeded
-                        state.row = new_row
-                        state.col = new_col
-
-                        # Double-check: clamp position again after update
-                        state.row = max(0, min(state.map_height - 1, state.row))
-                        state.col = max(0, min(state.map_width - 1, state.col))
-
-                        state.nav.consecutive_failed_moves = 0
-                        state.nav.last_successful_move_step = state.step_count
-                        self._logger.debug(f"  POSITION: Dead reckoning to ({state.row}, {state.col})")
-
-        # BREADCRUMB NAVIGATION: Drop breadcrumbs when moving away from base
-        # This helps agent find way back when triangulation fails ("no landmarks visible")
-        current_pos = (state.row, state.col)
-        assembler_pos = state.discovery.stations.get("assembler")
-        chest_pos = state.discovery.stations.get("chest")
-
-        # Clear breadcrumbs when agent is back at base (near assembler or chest)
-        if assembler_pos:
-            dist_to_assembler = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
-            if dist_to_assembler <= 3 and len(state.nav.breadcrumbs) > 5:
-                # Back at base - clear old breadcrumbs for fresh trail next time
-                state.nav.breadcrumbs = []
-        elif chest_pos:
-            dist_to_chest = abs(current_pos[0] - chest_pos[0]) + abs(current_pos[1] - chest_pos[1])
-            if dist_to_chest <= 3 and len(state.nav.breadcrumbs) > 5:
-                state.nav.breadcrumbs = []
-
-        if assembler_pos and triangulated:
-            # Only drop breadcrumbs when we have good position (triangulation succeeded)
-            # Drop breadcrumb every 5 cells or if we don't have many yet
-            should_drop = False
-
-            if len(state.nav.breadcrumbs) == 0:
-                should_drop = True  # First breadcrumb
-            elif len(state.nav.breadcrumbs) < 10:
-                # Drop frequently early on to establish path
-                last_crumb = state.nav.breadcrumbs[-1]
-                distance = abs(current_pos[0] - last_crumb[0]) + abs(current_pos[1] - last_crumb[1])
-                if distance >= 3:
-                    should_drop = True
-            else:
-                # Drop less frequently once we have a good trail
-                last_crumb = state.nav.breadcrumbs[-1]
-                distance = abs(current_pos[0] - last_crumb[0]) + abs(current_pos[1] - last_crumb[1])
-                if distance >= 5:
-                    should_drop = True
-
-            if should_drop:
-                state.nav.breadcrumbs.append(current_pos)
-                state.nav.last_breadcrumb_step = state.step_count
-                # Keep breadcrumbs list manageable (max 30 recent breadcrumbs)
-                if len(state.nav.breadcrumbs) > 30:
-                    state.nav.breadcrumbs = state.nav.breadcrumbs[-30:]
+        # Manage breadcrumb trail for navigation fallback
+        self._manage_breadcrumbs(state, triangulated)
 
         # Clear using_object_this_step flag for next step
         state.using_object_this_step = False
@@ -625,120 +417,13 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
             state.intended_target = None  # Clear for next step
 
+        assert self.position_tracker is not None
         self.position_tracker.update_position_history(state)
 
-        # Periodically clear dead-end positions (they can become valid when new areas explored)
-        if state.step_count % 100 == 0 and len(state.nav.dead_end_positions) > 0:
-            cleared_count = len(state.nav.dead_end_positions)
-            state.nav.dead_end_positions.clear()
-            self._logger.info(f"  ♻️  CLEARED {cleared_count} dead-end positions at step {state.step_count}")
-
-        # Detect and handle navigation failures (oscillation, small area, stationary)
-        # Skip detection if already in recovery mode OR if intentionally stationary
-        if not state.nav.nav_failure_recovery_active and not state.using_object_this_step:
-            nav_failing = (
-                self.oscillation_detector.detect_nav_failure_loop(state)
-                or self.oscillation_detector.detect_nav_failure_small_area(state)
-                or self.oscillation_detector.detect_nav_failure_stationary(state)
-            )
-            if nav_failing:
-                if not state.nav.nav_failure_recovery_active:
-                    # First time detecting navigation failure - start the recovery timer
-                    self._logger.warning(f"  ⚠️ NAV FAILURE/OSCILLATION DETECTED at step {state.step_count}")
-                    state.nav.nav_failure_recovery_active = True
-                    state.nav.nav_failure_recovery_start_step = state.step_count
-                # Clear cached paths and resource claims to force fresh navigation
-                state.nav.cached_path = None
-                state.nav.cached_path_target = None
-                # Blacklist claimed extractors before clearing to avoid reclaiming unreachable ones
-                all_known_extractors = (
-                    len(self.map_manager.carbon_extractors)
-                    + len(self.map_manager.oxygen_extractors)
-                    + len(self.map_manager.germanium_extractors)
-                    + len(self.map_manager.silicon_extractors)
-                )
-                # Only blacklist if we have at least 2 extractors
-                if all_known_extractors >= 2:
-                    for pos in list(state.resource_claims.keys()):
-                        # SHORT BLACKLIST: 20 steps to try alternatives before retrying
-                        state.discovery.blacklisted_extractors[pos] = state.step_count
-                        self._logger.warning(f"  🚫 BLACKLISTED: Extractor at {pos} (blacklisted for 20 steps)")
-                else:
-                    self._logger.warning(
-                        f"  ⚠️ NOT BLACKLISTING: Only {all_known_extractors} extractor(s) known, need to explore more"
-                    )
-                # Release all resource claims to allow trying different extractors
-                state.resource_claims.clear()
-                if self._should_log_this_step(state):
-                    self._logger.debug("  NAV FAILURE: Cleared cached paths and resource claims")
-
-        # Position-based navigation failure detection - be less aggressive
-        same_position_count = sum(1 for pos in state.nav.position_history if pos == current_pos)
-        if same_position_count >= 8:  # Increased from 5 to 8
-            if state.using_object_this_step:
-                # Intentionally stationary - reset counters
-                state.nav.consecutive_failed_moves = 0
-                state.nav.total_steps_without_motion = 0
-            else:
-                # Navigation failing - increment failure counter
-                state.nav.consecutive_failed_moves = max(state.nav.consecutive_failed_moves, same_position_count)
-                state.nav.total_steps_without_motion += 1
-                if self._should_log_this_step(state):
-                    self._logger.debug(f"  NAV FAILURE: same position for {same_position_count} steps")
-        else:
-            # Moving or oscillating - only fully reset if making good progress
-            if same_position_count <= 2:  # Actually moving well
-                state.nav.consecutive_failed_moves = 0
-                state.nav.total_steps_without_motion = 0
-                state.nav.last_motion_step = state.step_count
-
-                # Only exit navigation failure recovery if we've been in recovery for a while AND making progress
-                # Don't exit immediately after 1-2 moves - ensure navigation has actually recovered
-                if state.nav.nav_failure_recovery_active:
-                    recovery_duration = state.step_count - state.nav.nav_failure_recovery_start_step
-                    if recovery_duration > 20:  # Stayed in recovery for 20+ steps and moving
-                        state.nav.nav_failure_recovery_active = False
-                        state.nav.forced_exploration_direction = None
-                    # Otherwise stay in recovery mode to continue recovering
-                else:
-                    state.nav.forced_exploration_direction = None
-
-        # Activate recovery after 50 steps without motion, random walk after 150
-        if state.nav.total_steps_without_motion > 50:
-            if not state.nav.nav_failure_recovery_active:
-                self._logger.warning(
-                    f"  ⚠️ NAV FAILURE: {state.nav.total_steps_without_motion} steps without motion, activating recovery"
-                )
-                state.nav.nav_failure_recovery_active = True
-                state.nav.nav_failure_recovery_start_step = state.step_count  # Set recovery start time
-                state.nav.cached_path = None
-                state.nav.cached_path_target = None
-
-            # After 150 steps, try random walk as desperate recovery
-            if state.nav.total_steps_without_motion > 150:
-                directions: list[Literal["north", "south", "east", "west"]] = [
-                    "north",
-                    "south",
-                    "east",
-                    "west",
-                ]
-                random_dir = random.choice(directions)
-                dr, dc = self._move_deltas.get(random_dir, (0, 0))
-                test_r, test_c = state.row + dr, state.col + dc
-
-                # Check if random direction is valid (not into wall, in bounds)
-                if (
-                    0 <= test_r < state.map_height
-                    and 0 <= test_c < state.map_width
-                    and state.occupancy[test_r][test_c] != CellType.OBSTACLE.value
-                ):
-                    self._logger.warning(
-                        f"  🎲 DESPERATE: Random walk {random_dir} after "
-                        f"{state.nav.total_steps_without_motion} steps without motion"
-                    )
-                    action = self._actions.move.Move(random_dir)
-                    state.last_action = action
-                    return action, state
+        # Detect and handle navigation failures - may return early with desperate recovery action
+        desperate_action = self._detect_and_handle_nav_failures(state, current_pos)
+        if desperate_action:
+            return desperate_action
 
         # Only discover when triangulation succeeded to prevent pollution with drifted positions
         if triangulated or state.nav.consecutive_failed_moves < 5:
@@ -890,6 +575,358 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         # The correct fix would be to adjust state.row/col, not move objects.
                         # For now, disable and rely on landmark verification.
                         break
+
+    def _detect_and_handle_nav_failures(
+        self, state: HarvestState, current_pos: tuple[int, int]
+    ) -> Optional[tuple[Action, HarvestState]]:
+        """Detect navigation failures and handle recovery.
+
+        Detects:
+        - Oscillation loops
+        - Stuck in small area
+        - Stationary for too long
+
+        If desperate recovery (random walk) is needed, returns an action.
+        Otherwise returns None and the caller continues normal processing.
+
+        Args:
+            state: Agent state
+            current_pos: Current agent position
+
+        Returns:
+            Optional action/state tuple if desperate recovery triggered, else None
+        """
+        assert self.oscillation_detector is not None
+        assert self.map_manager is not None
+
+        # Periodically clear dead-end positions (they can become valid when new areas explored)
+        if state.step_count % 100 == 0 and len(state.nav.dead_end_positions) > 0:
+            cleared_count = len(state.nav.dead_end_positions)
+            state.nav.dead_end_positions.clear()
+            self._logger.info(f"  ♻️  CLEARED {cleared_count} dead-end positions at step {state.step_count}")
+
+        # Detect and handle navigation failures (oscillation, small area, stationary)
+        # Skip detection if already in recovery mode OR if intentionally stationary
+        if not state.nav.nav_failure_recovery_active and not state.using_object_this_step:
+            nav_failing = (
+                self.oscillation_detector.detect_nav_failure_loop(state)
+                or self.oscillation_detector.detect_nav_failure_small_area(state)
+                or self.oscillation_detector.detect_nav_failure_stationary(state)
+            )
+            if nav_failing:
+                if not state.nav.nav_failure_recovery_active:
+                    # First time detecting navigation failure - start the recovery timer
+                    self._logger.warning(f"  ⚠️ NAV FAILURE/OSCILLATION DETECTED at step {state.step_count}")
+                    state.nav.nav_failure_recovery_active = True
+                    state.nav.nav_failure_recovery_start_step = state.step_count
+                # Clear cached paths and resource claims to force fresh navigation
+                state.nav.cached_path = None
+                state.nav.cached_path_target = None
+                # Blacklist claimed extractors before clearing to avoid reclaiming unreachable ones
+                all_known_extractors = (
+                    len(self.map_manager.carbon_extractors)
+                    + len(self.map_manager.oxygen_extractors)
+                    + len(self.map_manager.germanium_extractors)
+                    + len(self.map_manager.silicon_extractors)
+                )
+                # Only blacklist if we have at least 2 extractors
+                if all_known_extractors >= 2:
+                    for pos in list(state.resource_claims.keys()):
+                        # SHORT BLACKLIST: 20 steps to try alternatives before retrying
+                        state.discovery.blacklisted_extractors[pos] = state.step_count
+                        self._logger.warning(f"  🚫 BLACKLISTED: Extractor at {pos} (blacklisted for 20 steps)")
+                else:
+                    self._logger.warning(
+                        f"  ⚠️ NOT BLACKLISTING: Only {all_known_extractors} extractor(s) known, need to explore more"
+                    )
+                # Release all resource claims to allow trying different extractors
+                state.resource_claims.clear()
+                if self._should_log_this_step(state):
+                    self._logger.debug("  NAV FAILURE: Cleared cached paths and resource claims")
+
+        # Position-based navigation failure detection - be less aggressive
+        same_position_count = sum(1 for pos in state.nav.position_history if pos == current_pos)
+        if same_position_count >= 8:  # Increased from 5 to 8
+            if state.using_object_this_step:
+                # Intentionally stationary - reset counters
+                state.nav.consecutive_failed_moves = 0
+                state.nav.total_steps_without_motion = 0
+            else:
+                # Navigation failing - increment failure counter
+                state.nav.consecutive_failed_moves = max(state.nav.consecutive_failed_moves, same_position_count)
+                state.nav.total_steps_without_motion += 1
+                if self._should_log_this_step(state):
+                    self._logger.debug(f"  NAV FAILURE: same position for {same_position_count} steps")
+        else:
+            # Moving or oscillating - only fully reset if making good progress
+            if same_position_count <= 2:  # Actually moving well
+                state.nav.consecutive_failed_moves = 0
+                state.nav.total_steps_without_motion = 0
+                state.nav.last_motion_step = state.step_count
+
+                # Only exit navigation failure recovery if we've been in recovery for a while AND making progress
+                # Don't exit immediately after 1-2 moves - ensure navigation has actually recovered
+                if state.nav.nav_failure_recovery_active:
+                    recovery_duration = state.step_count - state.nav.nav_failure_recovery_start_step
+                    if recovery_duration > 20:  # Stayed in recovery for 20+ steps and moving
+                        state.nav.nav_failure_recovery_active = False
+                        state.nav.forced_exploration_direction = None
+                    # Otherwise stay in recovery mode to continue recovering
+                else:
+                    state.nav.forced_exploration_direction = None
+
+        # Activate recovery after 50 steps without motion, random walk after 150
+        if state.nav.total_steps_without_motion > 50:
+            if not state.nav.nav_failure_recovery_active:
+                self._logger.warning(
+                    f"  ⚠️ NAV FAILURE: {state.nav.total_steps_without_motion} steps without motion, activating recovery"
+                )
+                state.nav.nav_failure_recovery_active = True
+                state.nav.nav_failure_recovery_start_step = state.step_count  # Set recovery start time
+                state.nav.cached_path = None
+                state.nav.cached_path_target = None
+
+            # After 150 steps, try random walk as desperate recovery
+            if state.nav.total_steps_without_motion > 150:
+                directions: list[Literal["north", "south", "east", "west"]] = [
+                    "north",
+                    "south",
+                    "east",
+                    "west",
+                ]
+                random_dir = random.choice(directions)
+                dr, dc = self._move_deltas.get(random_dir, (0, 0))
+                test_r, test_c = state.row + dr, state.col + dc
+
+                # Check if random direction is valid (not into wall, in bounds)
+                if (
+                    0 <= test_r < state.map_height
+                    and 0 <= test_c < state.map_width
+                    and state.occupancy[test_r][test_c] != CellType.OBSTACLE.value
+                ):
+                    self._logger.warning(
+                        f"  🎲 DESPERATE: Random walk {random_dir} after "
+                        f"{state.nav.total_steps_without_motion} steps without motion"
+                    )
+                    action = self._actions.move.Move(random_dir)
+                    state.last_action = action
+                    return action, state
+
+        return None
+
+    def _update_position_from_last_move(self, state: HarvestState, obs: AgentObservation) -> bool:
+        """Update agent position based on last move action.
+
+        Uses hybrid position tracking:
+        1. Triangulation from landmarks (ground truth when available)
+        2. Particle filter (probabilistic estimation)
+        3. Dead reckoning (fallback when others unavailable)
+
+        Args:
+            state: Agent state to update
+            obs: Current observation
+
+        Returns:
+            True if triangulation succeeded this step
+        """
+        assert self.position_tracker is not None
+
+        # Clamp position to valid bounds to prevent drift corruption
+        if state.row < 0 or state.row >= state.map_height:
+            old_row = state.row
+            state.row = max(0, min(state.map_height - 1, state.row))
+            self._logger.warning(f"  DRIFT CORRECTION: Clamped row {old_row} → {state.row}")
+        if state.col < 0 or state.col >= state.map_width:
+            old_col = state.col
+            state.col = max(0, min(state.map_width - 1, state.col))
+            self._logger.warning(f"  DRIFT CORRECTION: Clamped col {old_col} → {state.col}")
+
+        move_deltas = DIRECTION_DELTAS
+
+        # Initialize triangulation interval counter
+        if not hasattr(state, "steps_since_last_triangulation"):
+            state.steps_since_last_triangulation = 0
+
+        # PARTICLE FILTER: Initialize on first step
+        if self.use_particle_filter and not self.particle_filter.initialized:
+            self.particle_filter.initialize(
+                initial_pos=Position(state.row, state.col),
+                map_height=state.map_height,
+                map_width=state.map_width,
+                uncertainty_radius=5,
+            )
+            self._logger.info("  PARTICLE FILTER: Initialized for robust position tracking")
+
+        # Try triangulation every 10 steps OR when drift suspected
+        should_triangulate = (
+            state.steps_since_last_triangulation >= 10  # Periodic drift correction
+            or state.nav.consecutive_failed_moves > 5  # Drift suspected
+        )
+
+        triangulated = False
+        if should_triangulate:
+            old_pos = (state.row, state.col)
+            triangulated = self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
+            if triangulated:
+                state.steps_since_last_triangulation = 0
+
+                # Check for severe drift and clear wall map if needed
+                new_pos = (state.row, state.col)
+                drift_distance = abs(new_pos[0] - old_pos[0]) + abs(new_pos[1] - old_pos[1])
+                if drift_distance > 10 and self.map_manager:
+                    self._logger.warning(
+                        f"  SEVERE DRIFT: Clearing wall map around ({state.row}, {state.col}) "
+                        f"due to {drift_distance} cell correction"
+                    )
+                    # Clear walls in 20x20 area centered on new position
+                    for dr in range(-10, 11):
+                        for dc in range(-10, 11):
+                            r, c = state.row + dr, state.col + dc
+                            if 0 <= r < state.map_height and 0 <= c < state.map_width:
+                                self.map_manager.grid[r][c] = MapCellType.UNKNOWN
+        else:
+            state.steps_since_last_triangulation += 1
+
+        # Update position based on last move
+        if state.last_action and state.last_action.name.startswith("move_") and not state.using_object_this_step:
+            direction = state.last_action.name[5:]  # Remove "move_" prefix
+            dr, dc = move_deltas.get(direction, (0, 0))
+
+            # PARTICLE FILTER: Prediction step (apply motion model)
+            if self.use_particle_filter and self.particle_filter.initialized:
+                self.particle_filter.predict(
+                    action_delta=(dr, dc),
+                    map_height=state.map_height,
+                    map_width=state.map_width,
+                    map_manager=self.map_manager,
+                )
+
+            if triangulated:
+                # Triangulation succeeded - position already correct
+                state.nav.consecutive_failed_moves = 0
+                state.nav.last_successful_move_step = state.step_count
+
+                # PARTICLE FILTER: Update step (incorporate triangulation observation)
+                if self.use_particle_filter and self.particle_filter.initialized:
+                    landmarks = self._extract_triangulation_landmarks(state)
+                    if landmarks:
+                        self.particle_filter.update(landmarks)
+                        self.particle_filter.resample()
+
+                        pf_pos = self.particle_filter.get_position_estimate()
+                        uncertainty = self.particle_filter.get_uncertainty()
+
+                        if uncertainty < 10.0:  # Confident estimate
+                            old_pos = (state.row, state.col)
+                            state.row, state.col = pf_pos.row, pf_pos.col
+
+                            if (pf_pos.row, pf_pos.col) != old_pos:
+                                self._logger.debug(
+                                    f"  PARTICLE FILTER: Smooth correction {old_pos} → ({pf_pos.row}, {pf_pos.col}) "
+                                    f"(uncertainty={uncertainty:.1f})"
+                                )
+            else:
+                # No triangulation - use particle filter or dead reckoning
+                if self.use_particle_filter and self.particle_filter.initialized:
+                    pf_pos = self.particle_filter.get_position_estimate()
+                    uncertainty = self.particle_filter.get_uncertainty()
+
+                    old_pos = (state.row, state.col)
+                    state.row, state.col = pf_pos.row, pf_pos.col
+
+                    # Clamp to bounds
+                    state.row = max(0, min(state.map_height - 1, state.row))
+                    state.col = max(0, min(state.map_width - 1, state.col))
+
+                    if (state.row, state.col) != old_pos:
+                        self._logger.debug(
+                            f"  PARTICLE FILTER: Position {old_pos} → ({state.row}, {state.col}) "
+                            f"(uncertainty={uncertainty:.1f})"
+                        )
+
+                    state.nav.consecutive_failed_moves = 0
+                    state.nav.last_successful_move_step = state.step_count
+                else:
+                    # Pure dead reckoning fallback
+                    old_row, old_col = state.row, state.col
+                    new_row = state.row + dr
+                    new_col = state.col + dc
+
+                    hit_boundary = (
+                        new_row < 0 or new_row >= state.map_height or new_col < 0 or new_col >= state.map_width
+                    )
+
+                    if hit_boundary:
+                        self._logger.warning(
+                            f"  DRIFT: Boundary collision at ({old_row}, {old_col}) → ({new_row}, {new_col}). "
+                            f"Forcing triangulation next step"
+                        )
+                        state.steps_since_last_triangulation = 999
+                    else:
+                        state.row = new_row
+                        state.col = new_col
+
+                        state.row = max(0, min(state.map_height - 1, state.row))
+                        state.col = max(0, min(state.map_width - 1, state.col))
+
+                        state.nav.consecutive_failed_moves = 0
+                        state.nav.last_successful_move_step = state.step_count
+                        self._logger.debug(f"  POSITION: Dead reckoning to ({state.row}, {state.col})")
+
+        return triangulated
+
+    def _manage_breadcrumbs(self, state: HarvestState, triangulated: bool) -> None:
+        """Manage breadcrumb navigation trail.
+
+        Breadcrumbs help the agent find its way back to base when triangulation
+        fails. They are dropped when moving away from the assembler and cleared
+        when returning to base.
+
+        Args:
+            state: Agent state
+            triangulated: Whether triangulation succeeded this step
+        """
+        current_pos = (state.row, state.col)
+        assembler_pos = state.discovery.stations.get("assembler")
+        chest_pos = state.discovery.stations.get("chest")
+
+        # Clear breadcrumbs when agent is back at base (near assembler or chest)
+        if assembler_pos:
+            dist_to_assembler = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
+            if dist_to_assembler <= 3 and len(state.nav.breadcrumbs) > 5:
+                # Back at base - clear old breadcrumbs for fresh trail next time
+                state.nav.breadcrumbs = []
+        elif chest_pos:
+            dist_to_chest = abs(current_pos[0] - chest_pos[0]) + abs(current_pos[1] - chest_pos[1])
+            if dist_to_chest <= 3 and len(state.nav.breadcrumbs) > 5:
+                state.nav.breadcrumbs = []
+
+        if assembler_pos and triangulated:
+            # Only drop breadcrumbs when we have good position (triangulation succeeded)
+            # Drop breadcrumb every 5 cells or if we don't have many yet
+            should_drop = False
+
+            if len(state.nav.breadcrumbs) == 0:
+                should_drop = True  # First breadcrumb
+            elif len(state.nav.breadcrumbs) < 10:
+                # Drop frequently early on to establish path
+                last_crumb = state.nav.breadcrumbs[-1]
+                distance = abs(current_pos[0] - last_crumb[0]) + abs(current_pos[1] - last_crumb[1])
+                if distance >= 3:
+                    should_drop = True
+            else:
+                # Drop less frequently once we have a good trail
+                last_crumb = state.nav.breadcrumbs[-1]
+                distance = abs(current_pos[0] - last_crumb[0]) + abs(current_pos[1] - last_crumb[1])
+                if distance >= 5:
+                    should_drop = True
+
+            if should_drop:
+                state.nav.breadcrumbs.append(current_pos)
+                state.nav.last_breadcrumb_step = state.step_count
+                # Keep breadcrumbs list manageable (max 30 recent breadcrumbs)
+                if len(state.nav.breadcrumbs) > 30:
+                    state.nav.breadcrumbs = state.nav.breadcrumbs[-30:]
 
     def _get_vibe_for_phase(self, state: HarvestState) -> str:
         """Get the vibe to broadcast for the current phase.
