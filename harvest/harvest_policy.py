@@ -854,8 +854,29 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 else:
                     state.nav.forced_exploration_direction = None
 
+        # EXTREME STUCK RECOVERY: If stuck for 100+ steps WITHOUT making inventory progress
+        # Don't trigger if agent is waiting at extractor during cooldown (inventory will change soon)
+        if state.nav.total_steps_without_motion > 100 and state.phase == HarvestPhase.GATHER:
+            # Check if inventory changed recently (successful extraction)
+            total_inventory = state.carbon + state.oxygen + state.germanium + state.silicon
+            if not hasattr(state, '_last_total_inventory'):
+                state._last_total_inventory = total_inventory
+
+            inventory_changed = (total_inventory != state._last_inventory)
+            state._last_total_inventory = total_inventory
+
+            if not inventory_changed:
+                # Truly stuck - no progress for 100 steps
+                if state.nav.total_steps_without_motion % 100 == 1:
+                    self._logger.warning(
+                        f"  🚨 STUCK: {state.nav.total_steps_without_motion} steps without progress! "
+                        f"Releasing current claim"
+                    )
+                state.resource_claims.clear()
+                NavigationStateManager.clear_cached_path(state.nav)
+
         # Activate recovery after LEVEL_1 steps without motion, random walk after LEVEL_3
-        if state.nav.total_steps_without_motion > RecoveryThresholds.LEVEL_1_STEPS:
+        elif state.nav.total_steps_without_motion > RecoveryThresholds.LEVEL_1_STEPS:
             if not state.nav.nav_failure_recovery_active:
                 self._logger.warning(
                     f"  ⚠️ NAV FAILURE: {state.nav.total_steps_without_motion} steps without motion, activating recovery"

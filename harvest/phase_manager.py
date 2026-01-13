@@ -211,9 +211,17 @@ class PhaseManager:
 
             # OPPORTUNISTIC CRAFTING: If stuck in recharge for a long time with full resources,
             # prioritize completing the mission over optimal energy management
+            has_resources = self._has_crafting_resources(state)
+            if steps_in_recharge > 200:
+                self._logger.warning(
+                    f"  ⚠️  STUCK IN RECHARGE: {steps_in_recharge} steps, "
+                    f"has_resources={has_resources}, energy={state.energy}, "
+                    f"assembler={state.discovery.stations.assembler}, "
+                    f"assembler_blocked_until={state.assembler_blocked_until_step}, current_step={state.step_count}"
+                )
             if (
                 steps_in_recharge > 200
-                and self._has_crafting_resources(state)
+                and has_resources
                 and state.energy > 10
                 and state.discovery.stations.assembler is not None
                 and state.assembler_blocked_until_step <= state.step_count

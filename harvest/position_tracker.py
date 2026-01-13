@@ -68,15 +68,15 @@ class PositionTracker:
         if not obs.tokens:
             return False
 
-        # CRITICAL: If agent has been stuck for too long, landmarks are likely wrong
-        # Clear everything to force re-discovery, even if triangulation is "succeeding"
+        # CRITICAL: If agent has been stuck for too long, reset navigation state
+        # but DON'T clear discovered objects - agents should never forget extractors/stations
         if state.nav.total_steps_without_motion > 100:
             self._logger.warning(
                 f"  STUCK RECOVERY: {state.nav.total_steps_without_motion} steps without motion! "
-                f"Clearing all landmarks and map - position tracking is broken!"
+                f"Clearing navigation state but keeping discovered objects"
             )
-            # Clear EVERYTHING - use DiscoveryStateManager for atomic reset
-            DiscoveryStateManager.reset_on_drift(state.discovery)
+            # DON'T clear discoveries - agents must remember where resources are!
+            # Only reset navigation/triangulation counters
             state.triangulation_failure_count = 0
             NavigationStateManager.reset_failure_counters(state.nav)
 
@@ -113,12 +113,11 @@ class PositionTracker:
                 if state.triangulation_failure_count > 20:
                     self._logger.error(
                         f"  TRIANGULATION FAILURE: Same position {triangulated_pos} for 20+ triangulations!"
-                        f" Clearing all landmarks - they were discovered with wrong positions!"
+                        f" Resetting triangulation but keeping discovered objects"
                     )
-                    # Clear EVERYTHING - all landmarks are suspect
-                    DiscoveryStateManager.reset_on_drift(state.discovery)
+                    # DON'T clear discoveries - keep extractor/station memory
                     state.triangulation_failure_count = 0
-                    return False  # Force dead reckoning after clearing landmarks
+                    return False  # Force dead reckoning
             else:
                 state.triangulation_failure_count = 0  # Reset counter on successful movement
 
@@ -130,11 +129,9 @@ class PositionTracker:
                         f"  TRIANGULATION: Corrected position {old_pos} → {triangulated_pos} (drift: {distance} cells)"
                     )
 
-                # Clear discovered objects if severe drift (>10 cells) to avoid poison
+                # DON'T clear discoveries even on severe drift - agents must remember resources
                 if distance > 10:
-                    self._logger.warning(f"  TRIANGULATION: Severe drift ({distance} cells), clearing object database")
-                    # Clear extractors (keep only known stations as they're usually near spawn)
-                    DiscoveryStateManager.clear_all_extractors(state.discovery)
+                    self._logger.warning(f"  TRIANGULATION: Severe drift ({distance} cells) but keeping discovered objects")
 
             # Store landmarks for next step's verification
             self._store_landmarks(state, obs, tag_names)
@@ -153,10 +150,9 @@ class PositionTracker:
         if state.triangulation_failure_count > 10:
             self._logger.warning(
                 f"  TRIANGULATION FAILURE: {state.triangulation_failure_count} consecutive failures!"
-                f" Clearing all landmarks and map - they were discovered with wrong positions!"
+                f" Clearing map but keeping discovered objects"
             )
-            # Clear EVERYTHING - all landmarks are suspect
-            DiscoveryStateManager.reset_on_drift(state.discovery)
+            # DON'T clear discoveries - agents must remember extractors/stations forever
             state.triangulation_failure_count = 0
 
             # Also clear the map - it has wrong wall positions from drift
