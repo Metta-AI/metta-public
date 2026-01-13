@@ -7,6 +7,7 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING, Optional
 
+from .constants import DIRECTION_DELTAS, DIRECTIONS, OPPOSITE_DIRECTIONS
 from .map import MapCellType
 
 if TYPE_CHECKING:
@@ -53,16 +54,14 @@ class ExplorationManager:
         Returns:
             Direction to move ("north", "south", "east", "west")
         """
-        dir_offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
-
         # Step 1: Find passable directions (not blocked by walls)
         # Dead-ends are OK to traverse - they just mean we explored that area before
         passable_directions = []
-        for direction in ["north", "south", "east", "west"]:
+        for direction in DIRECTIONS:
             if not self._is_direction_clear(state, direction):
                 continue  # Blocked by wall or obstacle
 
-            dr, dc = dir_offsets[direction]
+            dr, dc = DIRECTION_DELTAS[direction]
             target_r, target_c = state.row + dr, state.col + dc
 
             # All traversable directions are valid, including previously explored dead-ends
@@ -78,11 +77,6 @@ class ExplorationManager:
         # Step 3: Score each direction
         direction_scores = []
 
-        # Define opposite directions for reversal detection
-        opposite_dirs = {
-            "north": "south", "south": "north",
-            "east": "west", "west": "east"
-        }
 
         for direction, target_r, target_c in passable_directions:
             score: float = 0.0
@@ -119,7 +113,7 @@ class ExplorationManager:
             # If we just moved north, discourage (but don't block) immediately moving south
             # Reduced penalty to allow recovery from navigation failures
             last_direction = getattr(state, 'last_exploration_direction', None)
-            if last_direction and direction == opposite_dirs.get(last_direction):
+            if last_direction and direction == OPPOSITE_DIRECTIONS.get(last_direction):
                 score -= 10  # Light penalty to discourage but allow reversal when needed
 
             # Add randomness to help escape local minima
@@ -260,8 +254,7 @@ class ExplorationManager:
         if state.current_obs is None:
             return True  # Optimistic default
 
-        dir_offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
-        dr, dc = dir_offsets[direction]
+        dr, dc = DIRECTION_DELTAS[direction]
         target_obs_pos = (self._obs_hr + dr, self._obs_wr + dc)
 
         # Check all tokens at target position

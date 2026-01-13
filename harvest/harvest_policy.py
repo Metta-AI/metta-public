@@ -23,6 +23,7 @@ from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 from mettagrid.simulator import Action
 from mettagrid.simulator.interface import AgentObservation
 
+from .constants import DIRECTION_DELTAS, ParticleFilterParams
 from .deadend_escape import DeadEndEscapeManager
 from .energy import EnergyManager
 
@@ -74,12 +75,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Action lookup
         self._actions = policy_env_info.actions
-        self._move_deltas = {
-            "north": (-1, 0),
-            "south": (1, 0),
-            "east": (0, 1),
-            "west": (0, -1),
-        }
+        self._move_deltas = DIRECTION_DELTAS
 
         # Feature parsing config
         self._spatial_feature_names = {"tag", "cooldown_remaining", "clipped", "remaining_uses"}
@@ -143,16 +139,14 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self.station_finder = StationFinder(self._obs_hr, self._obs_wr, self._logger)
 
         # Initialize particle filter for robust position tracking
-        # DISABLED: Particle filter requires actual distance measurements from sensors,
-        # but our observation model only provides relative positions in observation window.
-        # Would need to refactor to extract actual distances from visible landmarks.
+        # Uses landmark observations from known stations/extractors to correct drift
         self.particle_filter = ParticleFilterLocalizer(
-            num_particles=100,
-            motion_noise_std=0.3,
-            sensor_noise_std=2.0,
+            num_particles=ParticleFilterParams.NUM_PARTICLES,
+            motion_noise_std=ParticleFilterParams.MOTION_NOISE_STD,
+            sensor_noise_std=ParticleFilterParams.SENSOR_NOISE_STD,
             logger=self._logger
         )
-        self.use_particle_filter = False  # Particle filter disabled (see above)
+        self.use_particle_filter = True  # Enable particle filter for position tracking
 
         # Convert ActionsConfig to dict for PathfindingManager
         # Always use direct Move() construction for proper typing
@@ -276,7 +270,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             )
 
         # Update agent position based on last action AFTER verification
-        move_deltas = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
+        move_deltas = DIRECTION_DELTAS
 
         # Ensure managers are initialized
         assert self.position_tracker is not None, "position_tracker not initialized"

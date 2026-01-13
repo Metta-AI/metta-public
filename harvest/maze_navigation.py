@@ -11,6 +11,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import TYPE_CHECKING, Optional, cast
 
+from .constants import DIRECTION_DELTAS
 from .map import MapCellType
 
 if TYPE_CHECKING:
@@ -408,8 +409,7 @@ class MazeNavigator:
                 obs_hr = 3
                 obs_wr = 3
 
-        dir_offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
-        dr, dc = dir_offsets[direction]
+        dr, dc = DIRECTION_DELTAS[direction]
         target_obs_pos = (obs_hr + dr, obs_wr + dc)
 
         # Check all tokens at target position
