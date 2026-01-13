@@ -1,43 +1,69 @@
 # Spec: Cogames CLI Commands Integration (Alo stack)
 
-## Context
-The Cogames CLI command work depends on a graphite stack with these branches (linear order):
-- `origin/rt-alo-package`
-- `origin/rt-alo-plumbing`
-- `origin/rt-cogames-eval-alo`
-- `origin/rt-cogames-cli`
-- `origin/rt-cogames-pickup`
-- `origin/rt-app-backend-alo-scoring`
+## Goals
+- Deliver four CLI commands (`eval/evaluate`, `diagnose`, `pickup`, `scrimmage`) with consistent policy spec handling.
+- Ensure evaluation and scoring flows use the Alo rollouts/assignments path.
+- Clarify current progress: what the Alo stack covers and what is still missing.
 
-## Changes introduced by the Alo stack
-- `rt-alo-package` adds the `packages/alo` module with assignments, rollouts, scoring, and tests.
-- `rt-alo-plumbing` routes evaluation rollouts through `alo` and shifts single-episode runner usage.
-- `rt-cogames-eval-alo` refactors `cogames.evaluate` and related CLI paths to use `alo` rollouts and assignment validation.
-- `rt-cogames-cli` refines policy CLI parsing and updates the leaderboard CLI.
-- `rt-cogames-pickup` adds `cogames pickup` and a new `cogames/pickup.py` flow, plus updates `scripts/run_evaluation.py`.
-- `rt-app-backend-alo-scoring` wires app_backend scoring to `alo`.
+## Non-goals
+- Changing training pipelines or reward definitions.
+- Redesigning the Alo scoring methodology.
 
-## Command status (from the stack)
-- `eval` / `evaluate`: wired through `alo.run_multi_episode_rollout` and assignment validation.
-- `diagnose`: still uses `scripts/run_evaluation.py`, which was refactored to use `alo`'s pure single episode runner.
-- `pickup`: new command wired in `cogames.main` and implemented in `cogames.pickup` using `alo` scoring.
-- `scrimmage`: not present in the stack (no command or module).
+## Command definitions
 
-## Test status
-- `packages/alo` has new unit tests for assignments, rollouts, replay, and scoring.
-- `cogames` only has minor updates to policy CLI parsing tests.
-- No integration tests were added for `eval`, `diagnose`, `pickup`, or `scrimmage`.
+### 1) `cogames eval` / `cogames evaluate`
+Purpose: evaluate one or more policies across a mission set.
+- Inputs: policies (policy specs), missions or mission sets, number of episodes, seed, action timeout, replay output.
+- Behavior: runs multi-episode rollouts with assignment proportions; outputs per-mission summaries and an overall table.
+- Implementation in stack: `packages/cogames/src/cogames/evaluate.py` refactored to use Alo rollouts and validation.
+
+### 2) `cogames diagnose`
+Purpose: run diagnostic evaluation suites for a policy checkpoint.
+- Inputs: policy spec, mission set selector (diagnostic/integrated/spanning/tournament), cogs count, seed.
+- Behavior: shell-style wrapper around `packages/cogames/scripts/run_evaluation.py` with a consistent CLI.
+- Implementation in stack: `run_evaluation.py` updated to use Alo’s pure single-episode runner.
+
+### 3) `cogames pickup`
+Purpose: evaluate a candidate policy against a pool of other agents ("whoever is around").
+- Inputs: candidate spec, pool specs, episodes, cogs count, seed, replay output.
+- Default pool: `thinky` + `ladybug` (always-available scripted agents).
+- Behavior: mixes the candidate with pool agents across scenarios, computes VOR (value-over-replacement), and prints scenario tables.
+- Implementation in stack: `packages/cogames/src/cogames/pickup.py` + command wiring in `packages/cogames/src/cogames/main.py`.
+
+### 4) `cogames scrimmage`
+Purpose: "play yourself" as a full team (single policy controls all agents; no other agents).
+- Inputs: policy spec, cogs count, episodes, seed, replay output.
+- Behavior: assigns the same policy to every agent slot and reports performance (no pool mixing).
+- Current status: not implemented in the Alo stack.
+
+## Alo stack changes (summary)
+The graphite stack is linear:
+- `origin/rt-alo-package` → `origin/rt-alo-plumbing` → `origin/rt-cogames-eval-alo` → `origin/rt-cogames-cli` → `origin/rt-cogames-pickup` → `origin/rt-app-backend-alo-scoring`.
+
+What it adds:
+- New `packages/alo` module with assignments/rollouts/scoring and tests.
+- Evaluation flow refactor to use Alo for multi-episode rollouts.
+- CLI policy parsing updates and a new `pickup` command.
+- `run_evaluation.py` updated to use Alo’s single-episode runner.
+
+## Progress assessment
+- `eval/evaluate`: implemented via Alo rollouts. ✅
+- `diagnose`: still script-driven but now uses Alo runner. ✅
+- `pickup`: implemented (candidate vs pool, VOR scoring). ✅
+- `scrimmage`: not implemented. ❌
+
+If the stack merges as-is, it does **not** fully satisfy the four-command requirement because scrimmage is missing.
 
 ## Work remaining
-- Define and implement `cogames scrimmage` (command wiring, core logic, and tests).
-- Add CLI integration tests for:
-  - `eval` / `evaluate` (basic rollout and summary output)
-  - `diagnose` (script entrypoint with a minimal policy)
-  - `pickup` (scenario scoring and replay output)
-- Ensure all CLI commands accept the same policy spec syntax and default device handling.
-- Update docs/examples once the commands are stable.
+- Implement `cogames scrimmage` command:
+  - wire CLI in `packages/cogames/src/cogames/main.py`.
+  - implement logic (can reuse Alo rollouts with all assignments pointing to the same policy).
+  - add a minimal output summary (score + replay paths).
+- Ensure `pickup` defaults to `thinky` + `ladybug` when no pool is provided.
+- Add CLI integration tests for all four commands.
 
 ## Acceptance criteria
-- The four commands are available in `cogames --help` and run end-to-end.
-- Each command has at least one automated test.
-- The Alo stack is merged without breaking existing eval workflows.
+- All four commands appear in `cogames --help` and run end-to-end.
+- `pickup` defaults to a pool of `thinky` + `ladybug`.
+- `scrimmage` runs with a single policy controlling all agents.
+- At least one automated test exists for each command.
