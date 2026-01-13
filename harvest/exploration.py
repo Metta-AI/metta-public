@@ -7,8 +7,10 @@ from __future__ import annotations
 import random
 from typing import Optional, TYPE_CHECKING
 
+from .map import MapCellType
+
 if TYPE_CHECKING:
-    from .map import MapManager, MapCellType
+    from .map import MapManager
     from .state import HarvestState
 
 

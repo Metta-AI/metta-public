@@ -12,8 +12,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .state import HarvestPhase, MissionProfile
+
 if TYPE_CHECKING:
-    from .state import HarvestState, HarvestPhase, MissionProfile
+    from .state import HarvestState
 
 
 class PhaseManager:
@@ -51,7 +53,6 @@ class PhaseManager:
         Returns:
             Mission profile with adaptive thresholds
         """
-        from .state import MissionProfile
 
         # Estimate map size from exploration
         if state.mission_profile is not None:
@@ -137,7 +138,6 @@ class PhaseManager:
 
         # Use defaults if no profile yet
         if mission_profile is None:
-            from .state import MissionProfile
             mission_profile = MissionProfile(map_size="medium")
 
         # Critical energy - MUST recharge immediately
@@ -175,7 +175,6 @@ class PhaseManager:
         """
         # Use defaults if no profile yet
         if mission_profile is None:
-            from .state import MissionProfile
             mission_profile = MissionProfile(map_size="medium")
 
         # Stay in recharge until sufficiently charged
@@ -201,7 +200,6 @@ class PhaseManager:
         Returns:
             Next phase to enter
         """
-        from .state import HarvestPhase
 
         # CRITICAL FIX: Different logic when ALREADY in recharge vs need to enter
         if state.phase == HarvestPhase.RECHARGE:
@@ -277,7 +275,6 @@ class PhaseManager:
             new_phase: Phase to transition to
             reason: Reason for transition (for logging)
         """
-        from .state import HarvestPhase
 
         if state.phase == new_phase:
             return  # Already in this phase
@@ -317,7 +314,6 @@ class PhaseManager:
         Returns:
             True if stuck in recharge
         """
-        from .state import HarvestPhase
 
         if state.phase != HarvestPhase.RECHARGE:
             return False
@@ -365,7 +361,6 @@ class PhaseManager:
         Returns:
             True if stuck in assemble
         """
-        from .state import HarvestPhase
 
         if state.phase != HarvestPhase.ASSEMBLE:
             return False

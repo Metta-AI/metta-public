@@ -11,9 +11,11 @@ from __future__ import annotations
 from typing import Optional, TYPE_CHECKING
 from enum import Enum
 
+from .map import MapCellType
+
 if TYPE_CHECKING:
     from .state import HarvestState
-    from .map import MapManager, MapCellType
+    from .map import MapManager
 
 
 class WallFollowMode(Enum):
@@ -61,7 +63,6 @@ class MazeNavigator:
         Returns:
             Direction to move ("north", "south", "east", "west"), or None if stuck
         """
-        from .map import MapCellType
 
         # Direction priority order for right-hand rule
         # If facing north: try right (east) > forward (north) > left (west) > back (south)
@@ -148,7 +149,6 @@ class MazeNavigator:
         Returns:
             Position of nearest unexplored cell using wavefront, or None
         """
-        from .map import MapCellType
 
         # Expand in concentric squares from anchor
         # Start at radius 1, expand until we find unknown cells or reach map edge
@@ -251,7 +251,6 @@ class MazeNavigator:
         Returns:
             Target position in largest unexplored region, or None
         """
-        from .map import MapCellType
 
         # Flood-fill to find all unexplored regions
         visited = set()
@@ -323,7 +322,6 @@ class MazeNavigator:
         Returns:
             List of cells in this unexplored region
         """
-        from .map import MapCellType
 
         region = []
         stack = [(start_r, start_c)]

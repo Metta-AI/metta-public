@@ -8,7 +8,10 @@ This module provides intelligent escape from dead-end corridors by:
 """
 from __future__ import annotations
 
+from collections import deque
 from typing import Optional, TYPE_CHECKING
+
+from .map import MapCellType
 
 if TYPE_CHECKING:
     from .state import HarvestState

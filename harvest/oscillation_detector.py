@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Optional, TYPE_CHECKING
 
+from .map import MapCellType
+
 if TYPE_CHECKING:
     from .state import HarvestState
 

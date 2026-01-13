@@ -7,6 +7,11 @@ from __future__ import annotations
 
 from typing import Optional, TYPE_CHECKING
 
+from .map import MapCellType
+from .pathfinding import shortest_path
+from .pathfinding_fast import compute_goal_cells_fast
+from .types import CellType
+
 if TYPE_CHECKING:
     from .state import HarvestState
     from mettagrid.simulator import Action
@@ -62,13 +67,10 @@ class PathfindingManager:
                 return path
 
         # Import pathfinding functions
-        from .pathfinding_fast import compute_goal_cells_fast
 
         # Compute path
         if state.path_cache is not None:
             # Use fast pathfinding with cache
-            from .pathfinding_fast import compute_goal_cells_fast
-            from .types import CellType
 
             goal_cells = compute_goal_cells_fast(
                 state.occupancy,
@@ -98,8 +100,6 @@ class PathfindingManager:
                 return path if path else None
         else:
             # Fall back to basic pathfinding
-            from .pathfinding import shortest_path
-            from .types import CellType
 
             # Compute goal cells based on reach_adjacent
             if reach_adjacent:
@@ -481,7 +481,6 @@ class PathfindingManager:
 
         # Find new direction
         # Try all directions, prefer ones that lead to unexplored areas
-        from .map import MapCellType
 
         # Define opposite directions for anti-oscillation
         opposite_dirs = {
@@ -600,7 +599,6 @@ class PathfindingManager:
             self._logger.info(f"  🚨 DESPERATE: Backtracking failed at {current_pos}, trying any reachable direction...")
 
             # DIAGNOSTIC: Check map grid state to understand the trapping
-            from .map import MapCellType
             self._logger.info(f"  🔍 MAP GRID DIAGNOSTIC at {current_pos}:")
             for direction, (dr, dc) in self._move_deltas.items():
                 test_r = current_pos[0] + dr
@@ -689,7 +687,6 @@ class PathfindingManager:
         Returns:
             True if position has extractor or station
         """
-        from .map import MapCellType
 
         # Check if out of bounds
         row, col = position

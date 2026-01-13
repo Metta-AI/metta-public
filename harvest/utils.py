@@ -6,12 +6,16 @@ Pure/stateless helper functions that can be reused across different agents.
 
 from __future__ import annotations
 
-from typing import Any, Union
+from typing import Any, Union, TYPE_CHECKING
 
+from mettagrid.config.vibes import VIBE_BY_NAME
 from mettagrid.simulator import Action
 from mettagrid.simulator.interface import AgentObservation
 
 from .types import ObjectState, ParsedObservation, SimpleAgentState
+
+if TYPE_CHECKING:
+    from .state import HarvestState
 
 
 def manhattan_distance(pos1: tuple[int, int], pos2: tuple[int, int]) -> int:
@@ -171,11 +175,6 @@ def create_object_state(
     )
 
 
-from typing import Union, TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from .state import HarvestState
-
 def read_inventory_from_obs(
     state: Union[SimpleAgentState, "HarvestState"],
     obs: AgentObservation,
@@ -289,8 +288,6 @@ def change_vibe_action(
     Return a safe vibe-change action.
     Guard against disabled or single-vibe configurations before issuing the action.
     """
-    from mettagrid.config.vibes import VIBE_BY_NAME
-
     change_vibe_cfg = getattr(actions, "change_vibe", None)
     if change_vibe_cfg is None:
         return actions.noop.Noop()

@@ -7,10 +7,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .state import ChargerInfo
+from .types import ExtractorInfo
+
 if TYPE_CHECKING:
     from .state import HarvestState
     from mettagrid.simulator.interface import AgentObservation
-    from .types import ExtractorInfo
 
 
 class ObjectDiscovery:
