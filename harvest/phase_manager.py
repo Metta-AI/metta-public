@@ -278,12 +278,13 @@ class PhaseManager:
         if has_resources:
             # Check if assembler is temporarily blacklisted due to timeout
             if state.assembler_blocked_until_step > state.step_count:
-                # Assembler is blacklisted - stay in GATHER to explore more
+                # CRITICAL FIX: If agent has ALL resources, give it another chance!
+                # Clear the blacklist - agent earned the right to try again
                 steps_remaining = state.assembler_blocked_until_step - state.step_count
                 self._logger.warning(
-                    f"  ⚠️ BLOCKED: Have all resources but assembler blacklisted for {steps_remaining} steps!"
+                    f"  🔓 UNBLOCKING ASSEMBLER: Had all resources, clearing {steps_remaining}-step blacklist to allow crafting!"
                 )
-                return HarvestPhase.GATHER
+                state.assembler_blocked_until_step = 0
 
             if state.discovery.stations.assembler is not None:
                 self._logger.info(
