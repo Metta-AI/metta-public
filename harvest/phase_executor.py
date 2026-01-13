@@ -17,6 +17,7 @@ import logging
 import random
 from typing import TYPE_CHECKING, Optional
 
+from .constants import PhaseTimeouts, RecoveryThresholds
 from .pathfinding_manager import PathfindingManager
 from .state import ExtractorRevisit, HarvestPhase, HarvestState
 from .station_finder import StationFinder
@@ -103,7 +104,7 @@ class PhaseExecutor:
 
         # POSITION DRIFT CORRECTION: If severe drift detected, force position reset
         # This helps recover from position tracking errors that cause cascading failures
-        if state.nav.consecutive_failed_moves >= 100:
+        if state.nav.consecutive_failed_moves >= RecoveryThresholds.LEVEL_2_STEPS:
             # Clear position drift by forcing triangulation-only position update
             # This discards the potentially wrong dead-reckoning position
             state.nav.consecutive_failed_moves = 0
@@ -115,8 +116,8 @@ class PhaseExecutor:
         if state.nav.nav_failure_recovery_active:
             nav_failure_duration = state.step_count - state.nav.nav_failure_recovery_start_step
 
-            # ESCALATION LEVEL 1 (0-50 steps): Try exploration directions
-            if nav_failure_duration <= 50:
+            # ESCALATION LEVEL 1: Try exploration directions
+            if nav_failure_duration <= RecoveryThresholds.LEVEL_1_STEPS:
                 state.nav.cached_path = None
                 state.nav.cached_path_target = None
 
@@ -132,8 +133,8 @@ class PhaseExecutor:
                         f"nav_failure_recovery_L1_exploring_{nav_failure_duration}s",
                     )
 
-            # ESCALATION LEVEL 2 (51-100 steps): Try random valid moves
-            elif nav_failure_duration <= 100:
+            # ESCALATION LEVEL 2: Try random valid moves
+            elif nav_failure_duration <= RecoveryThresholds.LEVEL_2_STEPS:
                 import random
 
                 directions = ["north", "south", "east", "west"]
@@ -157,8 +158,8 @@ class PhaseExecutor:
                                 f"nav_failure_recovery_random_{nav_failure_duration}",
                             )
 
-            # ESCALATION LEVEL 3 (101-150 steps): Try navigating back to assembler/charger
-            elif nav_failure_duration <= 150:
+            # ESCALATION LEVEL 3: Try navigating back to assembler/charger
+            elif nav_failure_duration <= RecoveryThresholds.LEVEL_3_STEPS:
                 assembler_pos = state.discovery.stations.get("assembler")
                 charger_pos = state.discovery.stations.get("charger")
                 target = assembler_pos if assembler_pos else charger_pos
@@ -177,7 +178,7 @@ class PhaseExecutor:
 
             # No premature termination - let episode timeout handle it naturally
             # Large maps like machina_1 need 100+ steps for legitimate navigation
-            if nav_failure_duration > 500:
+            if nav_failure_duration > RecoveryThresholds.LONG_RECOVERY_WARNING:
                 if not getattr(state, "termination_logged", False):
                     self._logger.warning(
                         f"  ⚠️  LONG RECOVERY: Stuck for {nav_failure_duration} steps, still trying to recover..."
@@ -768,7 +769,18 @@ class PhaseExecutor:
         else:
             # Fallback to discovered position if not visible
             assembler_pos = state.discovery.stations.get("assembler")
-            if assembler_pos:
+
+            # If primary station is None, use nearest from discovered_assemblers set
+            if not assembler_pos and state.discovery.discovered_assemblers:
+                # Find nearest assembler from discovered set
+                assembler_pos = min(
+                    state.discovery.discovered_assemblers,
+                    key=lambda pos: abs(pos[0] - current_pos[0]) + abs(pos[1] - current_pos[1])
+                )
+                self._logger.info(f"  ASSEMBLER: Using nearest from discovered set: {assembler_pos} (primary station was None)")
+                # Update primary station reference for next time
+                state.discovery.stations["assembler"] = assembler_pos
+            elif assembler_pos:
                 self._logger.debug(f"  ASSEMBLER DEBUG: Using stored position: {assembler_pos} (not in observation)")
 
         if assembler_pos:
@@ -854,9 +866,30 @@ class PhaseExecutor:
                         return alt_action, "navigate_to_assembler_avoiding_teammate"
                 return action_name, f"navigate_to_assembler_{assembler_pos}"
             else:
+                # CRITICAL: Pathfinding failed to this assembler
+                # Remove it from discovered set if path is repeatedly blocked
+                steps_in_assemble = state.step_count - state.assemble_phase_start_step
+
+                # After 10 steps of failed pathfinding, mark this assembler as unreachable
+                if steps_in_assemble >= 10:
+                    if assembler_pos in state.discovery.discovered_assemblers:
+                        state.discovery.discovered_assemblers.remove(assembler_pos)
+                        state.discovery.stations["assembler"] = None  # Clear so it picks next nearest
+                        self._logger.error(
+                            f"  🚫 UNREACHABLE: Removed assembler at {assembler_pos} "
+                            f"({len(state.discovery.discovered_assemblers)} remaining)"
+                        )
+
+                        # Force explore for new assemblers if none left
+                        if not state.discovery.discovered_assemblers:
+                            self._logger.error("  All assemblers unreachable! Blacklisting for 200 steps")
+                            state.assembler_blocked_until_step = state.step_count + 200
+
+                        # Exit ASSEMBLE phase to let phase manager re-evaluate
+                        return "noop", "assembler_unreachable_removed"
+
                 # EMERGENCY NAVIGATION: If pathfinding fails, try multiple recovery strategies
                 # This gives agent a chance to recover when normal pathfinding fails
-                steps_in_assemble = state.step_count - state.assemble_phase_start_step
 
                 # STRATEGY 1: Use breadcrumbs to retrace path back toward base (preferred)
                 if steps_in_assemble >= 30 and state.nav.breadcrumbs:
@@ -905,6 +938,26 @@ class PhaseExecutor:
                         )
                         return direction, "emergency_navigation_toward_assembler"
 
+                # CRITICAL: Path is blocked to this assembler - it's at a wrong position
+                # Remove it from discovered set and try another assembler next time
+                if assembler_pos in state.discovery.discovered_assemblers:
+                    state.discovery.discovered_assemblers.remove(assembler_pos)
+                    state.discovery.stations["assembler"] = None  # Clear primary so it picks next nearest
+                    self._logger.error(
+                        f"  🚫 UNREACHABLE: Removed assembler at {assembler_pos} from discovered set "
+                        f"(path blocked, {len(state.discovery.discovered_assemblers)} assemblers remaining)"
+                    )
+
+                    # If there are other assemblers, try exploration to find them
+                    if state.discovery.discovered_assemblers:
+                        self._logger.info(f"  Trying next assembler on next ASSEMBLE attempt")
+                        return "noop", f"assembler_unreachable_trying_next"
+                    else:
+                        self._logger.error("  No more assemblers! Force exploration...")
+                        # Force back to GATHER to explore for new assemblers
+                        state.assembler_blocked_until_step = state.step_count + 200
+                        return "noop", "all_assemblers_unreachable"
+
                 return "noop", "path_to_assembler_blocked"
         else:
             # Can't find assembler - explore
@@ -950,6 +1003,17 @@ class PhaseExecutor:
         else:
             # Fallback to discovered position if not visible
             chest_pos = state.discovery.stations.get("chest")
+
+            # If primary station is None, use nearest from discovered_chests set
+            if not chest_pos and state.discovery.discovered_chests:
+                # Find nearest chest from discovered set
+                chest_pos = min(
+                    state.discovery.discovered_chests,
+                    key=lambda pos: abs(pos[0] - current_pos[0]) + abs(pos[1] - current_pos[1])
+                )
+                self._logger.info(f"  CHEST: Using nearest from discovered set: {chest_pos} (primary station was None)")
+                # Update primary station reference for next time
+                state.discovery.stations["chest"] = chest_pos
 
         if chest_pos:
             # Calculate distance to chest
