@@ -37,22 +37,22 @@ class StateTracker:
             state: Current agent state (will be modified)
         """
         current_pos = (state.row, state.col)
-        state.position_history.append(current_pos)
+        state.nav.position_history.append(current_pos)
 
         # Keep only last 10 positions
-        if len(state.position_history) > 10:
-            state.position_history.pop(0)
+        if len(state.nav.position_history) > 10:
+            state.nav.position_history.pop(0)
 
         # Count how many recent positions are same as current
         same_position_count = sum(
-            1 for pos in state.position_history if pos == current_pos
+            1 for pos in state.nav.position_history if pos == current_pos
         )
 
         # If nav failing (same position for 5+ steps), update consecutive_failed_moves
         if same_position_count >= 5:
             # Use max to avoid overwriting higher counts
-            state.consecutive_failed_moves = max(
-                state.consecutive_failed_moves, same_position_count
+            state.nav.consecutive_failed_moves = max(
+                state.nav.consecutive_failed_moves, same_position_count
             )
 
     def discover_objects_in_observation(self, state: HarvestState):

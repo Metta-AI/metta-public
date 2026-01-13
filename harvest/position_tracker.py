@@ -166,28 +166,28 @@ class PositionTracker:
         """
         # PRIORITIZE energy verification - it's more reliable
         if self._verify_with_energy(state):
-            state.consecutive_failed_moves = 0
-            state.last_successful_move_step = state.step_count
+            state.nav.consecutive_failed_moves = 0
+            state.nav.last_successful_move_step = state.step_count
             return True
 
         # If energy verification fails, check landmarks
         # But be more lenient - only reject if we have clear contradictions
         if self._verify_with_landmarks(state, intended_direction, move_deltas):
-            state.consecutive_failed_moves = 0
-            state.last_successful_move_step = state.step_count
+            state.nav.consecutive_failed_moves = 0
+            state.nav.last_successful_move_step = state.step_count
             return True
 
         # Move failed - update drift tracking
-        state.consecutive_failed_moves += 1
+        state.nav.consecutive_failed_moves += 1
         self._logger.debug(
             f"  POSITION: Move {intended_direction} FAILED "
-            f"(consecutive failures: {state.consecutive_failed_moves})"
+            f"(consecutive failures: {state.nav.consecutive_failed_moves})"
         )
 
         # If we have many failed moves, we may be stuck or drifted
-        if state.consecutive_failed_moves >= 5:
+        if state.nav.consecutive_failed_moves >= 5:
             self._logger.warning(
-                f"  POSITION: {state.consecutive_failed_moves} consecutive failed moves! "
+                f"  POSITION: {state.nav.consecutive_failed_moves} consecutive failed moves! "
                 "Possible stuck or drift."
             )
 
@@ -403,11 +403,11 @@ class PositionTracker:
             state: Agent state
         """
         current_pos = (state.row, state.col)
-        state.position_history.append(current_pos)
+        state.nav.position_history.append(current_pos)
 
         # Keep only last 10 positions
-        if len(state.position_history) > 10:
-            state.position_history.pop(0)
+        if len(state.nav.position_history) > 10:
+            state.nav.position_history.pop(0)
 
     def check_if_moved(self, state: HarvestState) -> bool:
         """Check if agent has moved since last step.
@@ -418,11 +418,11 @@ class PositionTracker:
         Returns:
             True if position changed, False if still at same location
         """
-        if len(state.position_history) < 2:
+        if len(state.nav.position_history) < 2:
             return True  # Can't tell yet
 
-        prev_pos = state.position_history[-2]
-        curr_pos = state.position_history[-1]
+        prev_pos = state.nav.position_history[-2]
+        curr_pos = state.nav.position_history[-1]
 
         return prev_pos != curr_pos
 

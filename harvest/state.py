@@ -123,6 +123,65 @@ class MissionProfile:
 
 
 @dataclass
+class NavigationState:
+    """Navigation-related state for pathfinding and movement.
+
+    Groups all fields related to:
+    - Path caching and following
+    - Navigation failure detection and recovery
+    - Position history and breadcrumb navigation
+    - Dead-end escape and junction tracking
+    """
+
+    # Path caching for efficient navigation
+    cached_path: Optional[list[Position]] = None
+    cached_path_target: Optional[Position] = None
+    cached_path_reach_adjacent: bool = False
+
+    # Navigation failure recovery - cycle through directions when nav is failing
+    nav_escape_direction_idx: int = 0
+    nav_failure_recovery_active: bool = False
+    nav_failure_recovery_start_step: int = 0
+
+    # Drift detection - track consecutive failed moves
+    consecutive_failed_moves: int = 0
+    last_successful_move_step: int = 0
+    total_steps_without_motion: int = 0
+    last_motion_step: int = 0
+
+    # Observation-based nav failure detection
+    prev_obs_hash: int = 0
+    same_observation_count: int = 0
+
+    # Position history for loop detection
+    position_history: list[Position] = field(default_factory=list)
+    forced_exploration_direction: Optional[str] = None
+
+    # Breadcrumb navigation - track path from base for return navigation
+    breadcrumbs: list[Position] = field(default_factory=list)
+    last_breadcrumb_step: int = 0
+
+    # Smarter obstacle detection - track failed move attempts per cell
+    failed_move_attempts: dict[Position, int] = field(default_factory=dict)
+    temporarily_blocked_cells: dict[Position, int] = field(default_factory=dict)
+
+    # Delivery and claim navigation failures
+    delivery_path_failures: int = 0
+    current_claim_nav_failures: int = 0
+    last_claim_position: Optional[Position] = None
+
+    # Dead-end escape - junction-based backtracking
+    dead_end_positions: set[Position] = field(default_factory=set)
+    junction_positions: dict[Position, int] = field(default_factory=dict)
+    tried_directions_from_junction: dict[Position, set[str]] = field(
+        default_factory=dict
+    )
+    backtrack_target_junction: Optional[Position] = None
+    backtrack_path: Optional[list[Position]] = None
+    in_dead_end_corridor: bool = False
+
+
+@dataclass
 class HarvestState:
     """State for a harvest agent."""
 
@@ -131,6 +190,9 @@ class HarvestState:
     # Current phase
     phase: HarvestPhase = HarvestPhase.GATHER
     step_count: int = 0
+
+    # Navigation state (grouped in separate dataclass)
+    nav: NavigationState = field(default_factory=NavigationState)
 
     # Position (relative to starting position)
     row: int = 0
@@ -213,11 +275,6 @@ class HarvestState:
     using_object_this_step: bool = False
     intended_target: Optional[Position] = None  # For failed move detection
 
-    # Path caching
-    cached_path: Optional[list[Position]] = None
-    cached_path_target: Optional[Position] = None
-    cached_path_reach_adjacent: bool = False
-
     # Exploration state
     exploration_direction: Optional[str] = None
     exploration_step: int = 0
@@ -241,29 +298,12 @@ class HarvestState:
     prev_landmarks: list[LandmarkObservation] = field(default_factory=list)
     prev_energy: Optional[int] = None
 
-    # Drift detection - track consecutive failed moves
-    consecutive_failed_moves: int = 0
-    last_successful_move_step: int = 0
-
     # Single-use tracking - remember which extractors we've exhausted
     used_extractors: set[Position] = field(default_factory=set)
 
     # Blocked extractor tracking - remember which extractors had path failures
     # Map from extractor position to step when it was blocked
     blocked_extractors: dict[Position, int] = field(default_factory=dict)
-
-    # Navigation failure recovery - cycle through directions when nav is failing
-    nav_escape_direction_idx: int = 0
-    nav_failure_recovery_active: bool = False
-    nav_failure_recovery_start_step: int = (
-        0  # Step when nav failure recovery was activated
-    )
-    total_steps_without_motion: int = 0
-    last_motion_step: int = 0
-
-    # Observation-based nav failure detection
-    prev_obs_hash: int = 0
-    same_observation_count: int = 0
 
     # Exploration progress tracking
     last_exploration_progress_step: int = 0
@@ -285,27 +325,6 @@ class HarvestState:
     charger_info: dict[Position, ChargerInfo] = field(default_factory=dict)
     current_recharge_target: Optional[Position] = None
 
-    # DEAD-END AVOIDANCE: Remember empty positions
-    dead_end_positions: set[Position] = field(default_factory=set)
-
-    # COMPREHENSIVE DEAD-END ESCAPE: Junction-based backtracking
-    junction_positions: dict[Position, int] = field(
-        default_factory=dict
-    )  # position -> exit_count
-    # junction -> tried directions
-    tried_directions_from_junction: dict[Position, set[str]] = field(
-        default_factory=dict
-    )
-    backtrack_target_junction: Optional[Position] = (
-        None  # Current junction we're trying to reach
-    )
-    backtrack_path: Optional[list[Position]] = None  # Path to backtrack junction
-    in_dead_end_corridor: bool = False  # Flag indicating we're in a dead-end corridor
-
-    # POSITION-BASED NAV FAILURE DETECTION: Track recent positions
-    position_history: list[Position] = field(default_factory=list)
-    forced_exploration_direction: Optional[str] = None
-
     # RECHARGE PHASE TIMEOUT TRACKING
     recharge_phase_start_step: int = 0
     recharge_failed_attempts: int = 0
@@ -316,12 +335,6 @@ class HarvestState:
     assembler_blocked_until_step: int = (
         0  # Temporarily blacklist assembler after timeout
     )
-
-    # BREADCRUMB NAVIGATION: Track path from base for return navigation
-    breadcrumbs: list[Position] = field(
-        default_factory=list
-    )  # Positions on path from base
-    last_breadcrumb_step: int = 0  # Step when last breadcrumb was dropped
 
     # WAITING STATE: Track how long agent has been waiting for extractors
     waiting_for_extractors_since: Optional[int] = (
@@ -344,24 +357,6 @@ class HarvestState:
     blacklisted_extractors: dict[Position, int] = field(
         default_factory=dict
     )  # position -> step when blacklisted
-
-    # SMARTER OBSTACLE DETECTION: Track failed move attempts per cell
-    # Don't permanently mark walls after 1 failure - could be temporary (other agent, lag)
-    failed_move_attempts: dict[Position, int] = field(
-        default_factory=dict
-    )  # position -> attempt count
-    temporarily_blocked_cells: dict[Position, int] = field(
-        default_factory=dict
-    )  # position -> step when blocked
-
-    # CLAIM NAVIGATION FAILURES: Track consecutive path failures for current claim
-    # Prevents vibe thrashing when agent's navigation is failing
-    current_claim_nav_failures: int = 0
-    last_claim_position: Optional[Position] = None
-
-    # DELIVERY NAV FAILURE RECOVERY: Track consecutive delivery path failures
-    # Helps agent recover when navigation is failing while trying to deliver hearts to chest
-    delivery_path_failures: int = 0
 
     # TRIANGULATION TRACKING: Count steps since last successful triangulation
     steps_since_last_triangulation: int = 0

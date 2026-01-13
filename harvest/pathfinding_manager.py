@@ -68,7 +68,7 @@ class PathfindingManager:
 
         # Check cache first
         if use_cache and self._is_path_cached(state, goal, reach_adjacent):
-            path = state.cached_path
+            path = state.nav.cached_path
             if path and len(path) > 0:
                 self._logger.debug(
                     f"  PATH: Using cached path to {goal} (len={len(path)})"
@@ -149,17 +149,17 @@ class PathfindingManager:
         Returns:
             True if cached path is valid
         """
-        if state.cached_path is None:
+        if state.nav.cached_path is None:
             return False
 
-        if state.cached_path_target != goal:
+        if state.nav.cached_path_target != goal:
             return False
 
-        if state.cached_path_reach_adjacent != reach_adjacent:
+        if state.nav.cached_path_reach_adjacent != reach_adjacent:
             return False
 
         # Check if cached path is still valid
-        if len(state.cached_path) == 0:
+        if len(state.nav.cached_path) == 0:
             return False
 
         current_pos = (state.row, state.col)
@@ -170,11 +170,11 @@ class PathfindingManager:
         # 3. We're within 1 step of the path start (tightened from 2 for better accuracy)
         # Reduced tolerance from 2 to 1 to prevent using stale paths
         # when position drifts due to dead reckoning errors
-        if current_pos in state.cached_path:
+        if current_pos in state.nav.cached_path:
             return True
 
         # Check if immediately adjacent to path start
-        for path_pos in state.cached_path[:2]:  # Check first 2 steps of path only
+        for path_pos in state.nav.cached_path[:2]:  # Check first 2 steps of path only
             manhattan = abs(path_pos[0] - current_pos[0]) + abs(
                 path_pos[1] - current_pos[1]
             )
@@ -198,9 +198,9 @@ class PathfindingManager:
             path: Path to cache
             reach_adjacent: Whether path stops adjacent
         """
-        state.cached_path = path
-        state.cached_path_target = goal
-        state.cached_path_reach_adjacent = reach_adjacent
+        state.nav.cached_path = path
+        state.nav.cached_path_target = goal
+        state.nav.cached_path_reach_adjacent = reach_adjacent
 
     def get_next_move_from_path(
         self, state: HarvestState, path: list[tuple[int, int]]
@@ -373,9 +373,9 @@ class PathfindingManager:
         Args:
             state: Agent state
         """
-        state.cached_path = None
-        state.cached_path_target = None
-        state.cached_path_reach_adjacent = False
+        state.nav.cached_path = None
+        state.nav.cached_path_target = None
+        state.nav.cached_path_reach_adjacent = False
 
     def estimate_distance(self, pos1: tuple[int, int], pos2: tuple[int, int]) -> int:
         """Estimate distance between two positions (Manhattan distance).
@@ -409,26 +409,26 @@ class PathfindingManager:
             deadend_manager.update_junction_map(state, map_manager)
 
         # PHASE 2: Check if we need to backtrack to a junction
-        if state.backtrack_target_junction and state.backtrack_path:
+        if state.nav.backtrack_target_junction and state.nav.backtrack_path:
             # Check if we're oscillating (nav failure) - if so, abandon backtracking
-            if len(state.position_history) >= 5:
-                recent_positions = state.position_history[-5:]
+            if len(state.nav.position_history) >= 5:
+                recent_positions = state.nav.position_history[-5:]
                 if (
                     len(set(recent_positions)) <= 2
                 ):  # Oscillating between 2 or fewer positions
                     self._logger.warning(
                         "  🚫 BACKTRACK: Abandoned due to oscillation, clearing target"
                     )
-                    state.backtrack_target_junction = None
-                    state.backtrack_path = None
-                    state.in_dead_end_corridor = False
+                    state.nav.backtrack_target_junction = None
+                    state.nav.backtrack_path = None
+                    state.nav.in_dead_end_corridor = False
                 else:
                     self._logger.debug(
-                        f"  🔙 BACKTRACK MODE: Navigating to junction {state.backtrack_target_junction}"
+                        f"  🔙 BACKTRACK MODE: Navigating to junction {state.nav.backtrack_target_junction}"
                     )
                     action = (
                         deadend_manager.execute_backtrack(
-                            state, state.backtrack_target_junction, state.backtrack_path
+                            state, state.nav.backtrack_target_junction, state.nav.backtrack_path
                         )
                         if deadend_manager
                         else None
@@ -452,14 +452,14 @@ class PathfindingManager:
             state, map_manager
         ):
             self._logger.info(f"  🚨 DEAD-END CORRIDOR: Detected at {current_pos}")
-            state.in_dead_end_corridor = True
+            state.nav.in_dead_end_corridor = True
 
             # Find escape route to nearest junction
             escape_result = deadend_manager.find_escape_route(state, map_manager)
             if escape_result:
                 junction, path = escape_result
-                state.backtrack_target_junction = junction
-                state.backtrack_path = path if path else None
+                state.nav.backtrack_target_junction = junction
+                state.nav.backtrack_path = path if path else None
                 self._logger.info(f"  🔙 INITIATING BACKTRACK: To junction {junction}")
 
                 # If we have a path, start backtracking
@@ -564,7 +564,7 @@ class PathfindingManager:
                     break
 
         # DEAD END ESCAPE: If still no direction (completely trapped), backtrack
-        if not best_direction and len(state.position_history) > 1:
+        if not best_direction and len(state.nav.position_history) > 1:
             self._logger.info(
                 f"  🚪 DEAD END: All directions blocked at {current_pos}, backtracking..."
             )
@@ -573,7 +573,7 @@ class PathfindingManager:
             if not self._has_important_object(current_pos, map_manager):
                 # Mark current position as dead end
                 map_manager.mark_dead_end(current_pos[0], current_pos[1])
-                state.dead_end_positions.add(current_pos)
+                state.nav.dead_end_positions.add(current_pos)
             else:
                 self._logger.info(
                     f"  🎯 DEAD END: NOT marking {current_pos} (has important object)"
@@ -581,8 +581,8 @@ class PathfindingManager:
 
             # Find the direction to the most recent position in history
             # that is NOT the current position and IS traversable
-            for i in range(len(state.position_history) - 2, -1, -1):
-                prev_pos = state.position_history[i]
+            for i in range(len(state.nav.position_history) - 2, -1, -1):
+                prev_pos = state.nav.position_history[i]
                 if prev_pos == current_pos:
                     continue  # Skip current position
 
@@ -658,7 +658,7 @@ class PathfindingManager:
                         f"  🎲 RANDOM MOVE: Going {best_direction} to ({test_r},{test_c})"
                     )
                     # Clear dead-end markers near this position to allow re-exploration
-                    state.dead_end_positions.discard((test_r, test_c))
+                    state.nav.dead_end_positions.discard((test_r, test_c))
                     break
 
             if not best_direction:
@@ -667,21 +667,21 @@ class PathfindingManager:
                 )
                 # Additional diagnostic: check if we've been incorrectly marking cells as DEAD_END
                 self._logger.error(
-                    f"  Dead-end positions count: {len(state.dead_end_positions)}"
+                    f"  Dead-end positions count: {len(state.nav.dead_end_positions)}"
                 )
                 self._logger.error(
-                    f"  Recent position history: {state.position_history[-10:]}"
+                    f"  Recent position history: {state.nav.position_history[-10:]}"
                 )
 
                 # ESCAPE: When completely trapped, clear dead-end markers and try backtracking
-                if len(state.position_history) >= 3:
+                if len(state.nav.position_history) >= 3:
                     # Clear dead-end positions - we may have incorrectly marked cells
-                    state.dead_end_positions.clear()
+                    state.nav.dead_end_positions.clear()
                     self._logger.warning("  🧹 ESCAPE: Cleared all dead-end markers")
 
                     # Try to backtrack to a previous position
-                    for i in range(min(5, len(state.position_history) - 1)):
-                        prev_pos = state.position_history[
+                    for i in range(min(5, len(state.nav.position_history) - 1)):
+                        prev_pos = state.nav.position_history[
                             -(i + 2)
                         ]  # Skip current position
                         if prev_pos != current_pos:

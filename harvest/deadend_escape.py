@@ -58,14 +58,14 @@ class DeadEndEscapeManager:
 
         # Update junction map
         if exits >= 3:
-            if current_pos not in state.junction_positions:
-                state.junction_positions[current_pos] = exits
+            if current_pos not in state.nav.junction_positions:
+                state.nav.junction_positions[current_pos] = exits
                 self._logger.debug(
                     f"  JUNCTION: Discovered at {current_pos} with {exits} exits"
                 )
-        elif current_pos in state.junction_positions:
+        elif current_pos in state.nav.junction_positions:
             # Re-check in case walls were discovered
-            state.junction_positions[current_pos] = exits
+            state.nav.junction_positions[current_pos] = exits
             if exits < 3:
                 self._logger.debug(
                     f"  JUNCTION: {current_pos} no longer a junction (only {exits} exits)"
@@ -111,14 +111,14 @@ class DeadEndEscapeManager:
                 continue
 
             # Check if this direction is in our position history (came from there)
-            if len(state.position_history) >= 2:
-                prev_pos = state.position_history[-2]
+            if len(state.nav.position_history) >= 2:
+                prev_pos = state.nav.position_history[-2]
                 if (target_r, target_c) == prev_pos:
                     continue  # This is where we came from, skip
 
             # Check if target leads to more exploration opportunities
             target_exits = self._count_exits((target_r, target_c), map_manager)
-            if target_exits > 1 or (target_r, target_c) not in state.dead_end_positions:
+            if target_exits > 1 or (target_r, target_c) not in state.nav.dead_end_positions:
                 forward_blocked = False
                 break
 
@@ -146,15 +146,15 @@ class DeadEndEscapeManager:
 
         if not has_important_object:
             # Mark current position as dead end only if it doesn't contain valuable objects
-            state.dead_end_positions.add(current_pos)
+            state.nav.dead_end_positions.add(current_pos)
         else:
             self._logger.debug(
                 f"  🎯 DEADEND: NOT marking {current_pos} as dead-end (contains important object)"
             )
 
         # Search backwards through position history for junctions
-        for i in range(len(state.position_history) - 1, -1, -1):
-            hist_pos = state.position_history[i]
+        for i in range(len(state.nav.position_history) - 1, -1, -1):
+            hist_pos = state.nav.position_history[i]
 
             # Skip if this is current position
             if hist_pos == current_pos:
@@ -167,7 +167,7 @@ class DeadEndEscapeManager:
                 continue
 
             # Found a junction! Check if it has untried directions
-            tried_dirs = state.tried_directions_from_junction.get(hist_pos, set())
+            tried_dirs = state.nav.tried_directions_from_junction.get(hist_pos, set())
             available_dirs = self._get_available_directions(
                 hist_pos, map_manager, state
             )
@@ -226,9 +226,9 @@ class DeadEndEscapeManager:
         )
         if distance_to_junction == 0:
             self._logger.info(f"  ✅ ARRIVED: Reached junction {target_junction}")
-            state.backtrack_target_junction = None
-            state.backtrack_path = None
-            state.in_dead_end_corridor = False
+            state.nav.backtrack_target_junction = None
+            state.nav.backtrack_path = None
+            state.nav.in_dead_end_corridor = False
             return None
         elif distance_to_junction <= 2:
             # Close enough - move directly toward junction
@@ -292,8 +292,8 @@ class DeadEndEscapeManager:
             f"  ⚠️  BACKTRACK: Too far from junction ({distance_to_junction} cells), "
             "clearing backtrack state"
         )
-        state.backtrack_target_junction = None
-        state.backtrack_path = None
+        state.nav.backtrack_target_junction = None
+        state.nav.backtrack_path = None
         return None
 
     def choose_untried_direction_from_junction(
@@ -311,7 +311,7 @@ class DeadEndEscapeManager:
         current_pos = (state.row, state.col)
 
         # Get tried directions
-        tried_dirs = state.tried_directions_from_junction.get(current_pos, set())
+        tried_dirs = state.nav.tried_directions_from_junction.get(current_pos, set())
 
         # Get available directions (not blocked, not leading to dead ends)
         available_dirs = self._get_available_directions(current_pos, map_manager, state)
@@ -329,9 +329,9 @@ class DeadEndEscapeManager:
         direction = untried_dirs[0]
 
         # Mark as tried
-        if current_pos not in state.tried_directions_from_junction:
-            state.tried_directions_from_junction[current_pos] = set()
-        state.tried_directions_from_junction[current_pos].add(direction)
+        if current_pos not in state.nav.tried_directions_from_junction:
+            state.nav.tried_directions_from_junction[current_pos] = set()
+        state.nav.tried_directions_from_junction[current_pos].add(direction)
 
         self._logger.info(
             f"  🧭 JUNCTION: Trying {direction} from {current_pos} "
@@ -402,16 +402,16 @@ class DeadEndEscapeManager:
         """
         # Find goal in history
         try:
-            goal_idx = state.position_history.index(goal)
+            goal_idx = state.nav.position_history.index(goal)
         except ValueError:
             return None
 
         # Find start in history (should be near the end)
         try:
             start_idx = (
-                len(state.position_history)
+                len(state.nav.position_history)
                 - 1
-                - state.position_history[::-1].index(start)
+                - state.nav.position_history[::-1].index(start)
             )
         except ValueError:
             return None
@@ -419,7 +419,7 @@ class DeadEndEscapeManager:
         # Extract path from history
         if start_idx > goal_idx:
             # We need to go backwards in history
-            path = state.position_history[goal_idx : start_idx + 1]
+            path = state.nav.position_history[goal_idx : start_idx + 1]
             path.reverse()
             return path
 

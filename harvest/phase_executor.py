@@ -106,24 +106,24 @@ class PhaseExecutor:
 
         # POSITION DRIFT CORRECTION: If severe drift detected, force position reset
         # This helps recover from position tracking errors that cause cascading failures
-        if state.consecutive_failed_moves >= 100:
+        if state.nav.consecutive_failed_moves >= 100:
             # Clear position drift by forcing triangulation-only position update
             # This discards the potentially wrong dead-reckoning position
-            state.consecutive_failed_moves = 0
-            state.cached_path = None
-            state.cached_path_target = None
+            state.nav.consecutive_failed_moves = 0
+            state.nav.cached_path = None
+            state.nav.cached_path_target = None
             # Note: Position will be updated by triangulation in next observation processing
 
         # NAV FAILURE RECOVERY: Escalating recovery with termination fallback
-        if state.nav_failure_recovery_active:
+        if state.nav.nav_failure_recovery_active:
             nav_failure_duration = (
-                state.step_count - state.nav_failure_recovery_start_step
+                state.step_count - state.nav.nav_failure_recovery_start_step
             )
 
             # ESCALATION LEVEL 1 (0-50 steps): Try exploration directions
             if nav_failure_duration <= 50:
-                state.cached_path = None
-                state.cached_path_target = None
+                state.nav.cached_path = None
+                state.nav.cached_path_target = None
 
                 # Try exploration-based movement using map manager with dead-end escape
                 direction = self.pathfinding_manager.choose_exploration_direction(
@@ -366,8 +366,8 @@ class PhaseExecutor:
                                 "navigate_to_claimed_extractor_avoiding_teammate",
                             )
                     # Navigation succeeding - reset failure counter
-                    state.current_claim_nav_failures = 0
-                    state.last_claim_position = extractor_pos
+                    state.nav.current_claim_nav_failures = 0
+                    state.nav.last_claim_position = extractor_pos
                     return action_name, f"navigate_to_claimed_extractor_{extractor_pos}"
                 else:
                     # Path blocked - track failures for THIS specific claim
@@ -396,29 +396,29 @@ class PhaseExecutor:
                                 f"    Adjacent ({check_r},{check_c}): {cell_name}"
                             )
 
-                    if state.last_claim_position != extractor_pos:
+                    if state.nav.last_claim_position != extractor_pos:
                         # New claim - reset counter
-                        state.current_claim_nav_failures = 0
-                        state.last_claim_position = extractor_pos
+                        state.nav.current_claim_nav_failures = 0
+                        state.nav.last_claim_position = extractor_pos
 
-                    state.current_claim_nav_failures += 1
+                    state.nav.current_claim_nav_failures += 1
 
                     # Only release claim after 5 consecutive failures to avoid vibe thrashing
-                    if state.current_claim_nav_failures >= 5:
+                    if state.nav.current_claim_nav_failures >= 5:
                         # Multiple failures - release claim and mark blocked
-                        failure_count = state.current_claim_nav_failures
+                        failure_count = state.nav.current_claim_nav_failures
                         if extractor_pos in state.resource_claims:
                             del state.resource_claims[extractor_pos]
                         state.blocked_extractors[extractor_pos] = state.step_count
-                        state.current_claim_nav_failures = 0
-                        state.last_claim_position = None
+                        state.nav.current_claim_nav_failures = 0
+                        state.nav.last_claim_position = None
                         return "noop", f"released_claim_after_{failure_count}_failures"
                     else:
                         # Keep claim and retry pathfinding - don't release immediately
                         # The agent might just need to wait or position might correct via triangulation
                         return (
                             "noop",
-                            f"path_blocked_attempt_{state.current_claim_nav_failures}/5_retrying",
+                            f"path_blocked_attempt_{state.nav.current_claim_nav_failures}/5_retrying",
                         )
 
         # No current claim - use intelligent selector to find best extractor
@@ -451,8 +451,8 @@ class PhaseExecutor:
                     state, closest.position, closest.resource_type, estimated_steps
                 ):
                     # New claim - reset navigation failure counter
-                    state.current_claim_nav_failures = 0
-                    state.last_claim_position = closest.position
+                    state.nav.current_claim_nav_failures = 0
+                    state.nav.last_claim_position = closest.position
 
                     # Check if we're already ADJACENT to the extractor we just claimed
                     distance = abs(current_pos[0] - closest.position[0]) + abs(current_pos[1] - closest.position[1])
@@ -528,9 +528,9 @@ class PhaseExecutor:
             # PERFORMANCE: Reduced from 30 to 10 to avoid wasting time in wait loops
             # This prevents infinite waiting loops when extractors never free up
             # Also check if nav is failing (stationary) - if so, don't wait
-            is_nav_failing = state.nav_failure_recovery_active or (
-                state.last_motion_step > 0
-                and (state.step_count - state.last_motion_step) >= 10
+            is_nav_failing = state.nav.nav_failure_recovery_active or (
+                state.nav.last_motion_step > 0
+                and (state.step_count - state.nav.last_motion_step) >= 10
             )
 
             if waiting_steps >= 10 or is_nav_failing:
@@ -545,9 +545,9 @@ class PhaseExecutor:
             else:
                 # SAFETY CHECK: If we have breadcrumbs but are far from the last one, try to get back
                 # This helps when agent is lost and waiting
-                if state.breadcrumbs and len(state.breadcrumbs) > 0:
+                if state.nav.breadcrumbs and len(state.nav.breadcrumbs) > 0:
                     current_pos = (state.row, state.col)
-                    last_crumb = state.breadcrumbs[-1]
+                    last_crumb = state.nav.breadcrumbs[-1]
                     dist_from_last_crumb = abs(current_pos[0] - last_crumb[0]) + abs(
                         current_pos[1] - last_crumb[1]
                     )
@@ -581,26 +581,26 @@ class PhaseExecutor:
             state.waiting_for_extractors_since = None
 
         # When nav failing, use forced direction consistently to avoid oscillation
-        if state.nav_failure_recovery_active and state.forced_exploration_direction:
+        if state.nav.nav_failure_recovery_active and state.nav.forced_exploration_direction:
             # Stick with forced direction for at least 10 steps
-            steps_in_recovery = state.step_count - state.last_motion_step
+            steps_in_recovery = state.step_count - state.nav.last_motion_step
             if steps_in_recovery < 10:
                 return (
-                    state.forced_exploration_direction,
+                    state.nav.forced_exploration_direction,
                     "nav_failure_recovery_forced_direction",
                 )
             else:
                 # After 10 steps, try a new direction
                 directions = ["north", "south", "east", "west"]
                 try:
-                    current_idx = directions.index(state.forced_exploration_direction)
-                    state.forced_exploration_direction = directions[
+                    current_idx = directions.index(state.nav.forced_exploration_direction)
+                    state.nav.forced_exploration_direction = directions[
                         (current_idx + 1) % 4
                     ]
                 except ValueError:
-                    state.forced_exploration_direction = directions[0]
+                    state.nav.forced_exploration_direction = directions[0]
                 return (
-                    state.forced_exploration_direction,
+                    state.nav.forced_exploration_direction,
                     "nav_failure_recovery_new_direction",
                 )
 
@@ -870,11 +870,11 @@ class PhaseExecutor:
                 steps_in_assemble = state.step_count - state.assemble_phase_start_step
 
                 # STRATEGY 1: Use breadcrumbs to retrace path back toward base (preferred)
-                if steps_in_assemble >= 30 and state.breadcrumbs:
+                if steps_in_assemble >= 30 and state.nav.breadcrumbs:
                     # Find closest breadcrumb and navigate toward it
                     closest_crumb = None
                     min_dist = float("inf")
-                    for crumb in state.breadcrumbs:
+                    for crumb in state.nav.breadcrumbs:
                         dist = abs(crumb[0] - current_pos[0]) + abs(
                             crumb[1] - current_pos[1]
                         )
@@ -1000,7 +1000,7 @@ class PhaseExecutor:
 
                 # Reset delivery failure counter on success
                 if hasattr(state, "delivery_path_failures"):
-                    state.delivery_path_failures = 0
+                    state.nav.delivery_path_failures = 0
 
                 # Update hearts counter BEFORE deposit (inventory will be cleared after noop)
                 if hearts_in_inventory > 0:
@@ -1034,12 +1034,12 @@ class PhaseExecutor:
                     # DELIVERY STUCK RECOVERY: Track failures and clear obstacles
                     # Initialize counter if not present
                     if not hasattr(state, "delivery_path_failures"):
-                        state.delivery_path_failures = 0
+                        state.nav.delivery_path_failures = 0
 
-                    state.delivery_path_failures += 1
+                    state.nav.delivery_path_failures += 1
 
                     # After 5 failures, clear dead-ends near chest to enable re-exploration
-                    if state.delivery_path_failures == 5:
+                    if state.nav.delivery_path_failures == 5:
                         self._logger.warning(
                             f"  🚨 DELIVERY STUCK: Clearing dead-ends near chest {chest_pos}"
                         )
@@ -1047,12 +1047,12 @@ class PhaseExecutor:
                         for dr in range(-10, 11):
                             for dc in range(-10, 11):
                                 pos = (chest_pos[0] + dr, chest_pos[1] + dc)
-                                state.dead_end_positions.discard(pos)
+                                state.nav.dead_end_positions.discard(pos)
 
                     # After 10 failures, try random exploration to break free
-                    if state.delivery_path_failures >= 10:
+                    if state.nav.delivery_path_failures >= 10:
                         self._logger.error(
-                            f"  💀 DELIVERY BLOCKED: {state.delivery_path_failures} failures, "
+                            f"  💀 DELIVERY BLOCKED: {state.nav.delivery_path_failures} failures, "
                             "trying random exploration"
                         )
                         directions = ["north", "south", "east", "west"]
@@ -1061,7 +1061,7 @@ class PhaseExecutor:
 
                     return (
                         "noop",
-                        f"path_to_chest_blocked_attempt_{state.delivery_path_failures}",
+                        f"path_to_chest_blocked_attempt_{state.nav.delivery_path_failures}",
                     )
         else:
             # Can't find chest - explore

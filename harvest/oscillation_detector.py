@@ -54,14 +54,14 @@ class OscillationDetector:
             True if oscillating between positions
         """
         # Increased thresholds for large maps where slow navigation is legitimate
-        if len(state.position_history) < 40:  # Need more history for accurate detection
+        if len(state.nav.position_history) < 40:  # Need more history for accurate detection
             return False
 
         # Check multiple window sizes to catch different oscillation patterns
         # DOUBLED all windows and HALVED unique position requirements for large maps
 
         # True oscillation: 2 positions in 24 steps (strict - clearly stuck)
-        recent_24 = state.position_history[-24:]
+        recent_24 = state.nav.position_history[-24:]
         unique_24 = set(recent_24)
         if len(unique_24) <= 2:
             self._logger.info(
@@ -71,7 +71,7 @@ class OscillationDetector:
             return True
 
         # Moderate oscillation: 3 positions in 30 steps
-        recent_30 = state.position_history[-30:]
+        recent_30 = state.nav.position_history[-30:]
         unique_30 = set(recent_30)
         if len(unique_30) <= 3:
             self._logger.info(
@@ -81,7 +81,7 @@ class OscillationDetector:
             return True
 
         # Light oscillation: 5 positions in 40 steps (relaxed to allow corridor navigation)
-        recent_40 = state.position_history[-40:]
+        recent_40 = state.nav.position_history[-40:]
         unique_40 = set(recent_40)
         if len(unique_40) <= 5:
             self._logger.info(
@@ -109,10 +109,10 @@ class OscillationDetector:
         Returns:
             True if confined to small area
         """
-        if len(state.position_history) < check_window:
+        if len(state.nav.position_history) < check_window:
             return False
 
-        recent_positions = state.position_history[-check_window:]
+        recent_positions = state.nav.position_history[-check_window:]
 
         # Calculate bounding box of recent positions
         if not recent_positions:
@@ -193,11 +193,11 @@ class OscillationDetector:
         Returns:
             True if stationary
         """
-        if len(state.position_history) < steps_threshold:
+        if len(state.nav.position_history) < steps_threshold:
             return False
 
         # Check if all recent positions are the same
-        recent_positions = state.position_history[-steps_threshold:]
+        recent_positions = state.nav.position_history[-steps_threshold:]
         unique_positions = set(recent_positions)
 
         if len(unique_positions) == 1:
@@ -226,18 +226,18 @@ class OscillationDetector:
         # Compute hash of current observation (simple: token count and first few tokens)
         obs_hash = self._compute_observation_hash(state.current_obs)
 
-        if obs_hash == state.prev_obs_hash:
-            state.same_observation_count += 1
+        if obs_hash == state.nav.prev_obs_hash:
+            state.nav.same_observation_count += 1
 
-            if state.same_observation_count >= 5:
+            if state.nav.same_observation_count >= 5:
                 self._logger.info(
-                    f"  NAV FAILURE: Same observation for {state.same_observation_count} steps!"
+                    f"  NAV FAILURE: Same observation for {state.nav.same_observation_count} steps!"
                 )
                 return True
         else:
-            state.same_observation_count = 0
+            state.nav.same_observation_count = 0
 
-        state.prev_obs_hash = obs_hash
+        state.nav.prev_obs_hash = obs_hash
         return False
 
     def _compute_observation_hash(self, obs) -> int:
@@ -269,18 +269,18 @@ class OscillationDetector:
         directions = ["north", "east", "south", "west"]
 
         # If we have a forced direction and navigation is failing, try next direction
-        if state.forced_exploration_direction:
+        if state.nav.forced_exploration_direction:
             try:
-                current_idx = directions.index(state.forced_exploration_direction)
+                current_idx = directions.index(state.nav.forced_exploration_direction)
                 next_idx = (current_idx + 1) % 4
                 escape_direction = directions[next_idx]
             except ValueError:
-                escape_direction = directions[state.nav_escape_direction_idx % 4]
+                escape_direction = directions[state.nav.nav_escape_direction_idx % 4]
         else:
             # Use nav escape direction index to cycle through directions
-            escape_direction = directions[state.nav_escape_direction_idx % 4]
+            escape_direction = directions[state.nav.nav_escape_direction_idx % 4]
 
-        state.nav_escape_direction_idx = (state.nav_escape_direction_idx + 1) % 4
+        state.nav.nav_escape_direction_idx = (state.nav.nav_escape_direction_idx + 1) % 4
 
         self._logger.info(
             f"  ESCAPE: Chose direction {escape_direction} to escape navigation failure"
@@ -295,10 +295,10 @@ class OscillationDetector:
         Args:
             state: Agent state
         """
-        state.consecutive_failed_moves = 0
-        state.same_observation_count = 0
-        state.nav_failure_recovery_active = False
-        state.forced_exploration_direction = None
+        state.nav.consecutive_failed_moves = 0
+        state.nav.same_observation_count = 0
+        state.nav.nav_failure_recovery_active = False
+        state.nav.forced_exploration_direction = None
 
     def mark_dead_end(
         self, state: HarvestState, position: tuple[int, int], map_manager
@@ -313,7 +313,7 @@ class OscillationDetector:
             position: Position to mark as dead end
             map_manager: Map manager to update
         """
-        if position not in state.dead_end_positions:
+        if position not in state.nav.dead_end_positions:
             # Check if position has important objects
             if self._has_important_object(position, map_manager):
                 self._logger.info(
@@ -321,7 +321,7 @@ class OscillationDetector:
                 )
                 return
 
-            state.dead_end_positions.add(position)
+            state.nav.dead_end_positions.add(position)
             map_manager.mark_dead_end(position[0], position[1])
             self._logger.info(f"  DEAD-END: Marked {position} as dead end")
 
@@ -337,7 +337,7 @@ class OscillationDetector:
         Returns:
             True if agent moved in recent steps
         """
-        steps_since_motion = state.step_count - state.last_motion_step
+        steps_since_motion = state.step_count - state.nav.last_motion_step
         return steps_since_motion < steps_threshold
 
     def update_motion_tracking(self, state: HarvestState, moved: bool):
@@ -348,15 +348,15 @@ class OscillationDetector:
             moved: Whether agent moved this step
         """
         if moved:
-            state.last_motion_step = state.step_count
-            state.total_steps_without_motion = 0
+            state.nav.last_motion_step = state.step_count
+            state.nav.total_steps_without_motion = 0
         else:
-            state.total_steps_without_motion += 1
+            state.nav.total_steps_without_motion += 1
 
         # Early termination check - if navigation failing for too long, give up
-        if state.total_steps_without_motion > 100:
+        if state.nav.total_steps_without_motion > 100:
             self._logger.warning(
-                f"  NAV FAILURE: No motion for {state.total_steps_without_motion} steps! "
+                f"  NAV FAILURE: No motion for {state.nav.total_steps_without_motion} steps! "
                 "Navigation may be permanently failing."
             )
 

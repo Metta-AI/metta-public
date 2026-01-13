@@ -202,11 +202,15 @@ def compute_goal_cells_fast(
                 goals.append((nr, nc))
 
     # If no adjacent traversable tiles are known yet, allow exploring toward unknown ones
+    # But DON'T allow STATION cells as goals - agents use stations from adjacent, not by standing on them
     if not goals:
         for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
             nr, nc = target[0] + dr, target[1] + dc
             if 0 <= nr < map_height and 0 <= nc < map_width:
-                if occupancy[nr][nc] != cell_type.OBSTACLE.value:
+                if (
+                    occupancy[nr][nc] != cell_type.OBSTACLE.value
+                    and occupancy[nr][nc] != cell_type.STATION.value
+                ):
                     goals.append((nr, nc))
 
     return goals

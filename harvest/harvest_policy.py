@@ -330,7 +330,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Don't triangulate every step - it overrides normal movement!
         should_triangulate = (
             state.steps_since_last_triangulation >= 10  # Periodic drift correction
-            or state.consecutive_failed_moves > 5  # Drift suspected
+            or state.nav.consecutive_failed_moves > 5  # Drift suspected
         )
 
         triangulated = False
@@ -386,8 +386,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             if triangulated:
                 # Triangulation succeeded - position is already correct by triangulation
                 # Reset failure tracking since we have accurate position
-                state.consecutive_failed_moves = 0
-                state.last_successful_move_step = state.step_count
+                state.nav.consecutive_failed_moves = 0
+                state.nav.last_successful_move_step = state.step_count
 
                 # PARTICLE FILTER: Update step (incorporate triangulation observation)
                 if self.use_particle_filter and self.particle_filter.initialized:
@@ -435,8 +435,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                             f"(uncertainty={uncertainty:.1f})"
                         )
 
-                    state.consecutive_failed_moves = 0
-                    state.last_successful_move_step = state.step_count
+                    state.nav.consecutive_failed_moves = 0
+                    state.nav.last_successful_move_step = state.step_count
                 else:
                     # Pure dead reckoning fallback (particle filter disabled)
                     old_row, old_col = state.row, state.col
@@ -469,8 +469,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         state.row = max(0, min(state.map_height - 1, state.row))
                         state.col = max(0, min(state.map_width - 1, state.col))
 
-                        state.consecutive_failed_moves = 0
-                        state.last_successful_move_step = state.step_count
+                        state.nav.consecutive_failed_moves = 0
+                        state.nav.last_successful_move_step = state.step_count
                         self._logger.debug(
                             f"  POSITION: Dead reckoning to ({state.row}, {state.col})"
                         )
@@ -486,26 +486,26 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             dist_to_assembler = abs(current_pos[0] - assembler_pos[0]) + abs(
                 current_pos[1] - assembler_pos[1]
             )
-            if dist_to_assembler <= 3 and len(state.breadcrumbs) > 5:
+            if dist_to_assembler <= 3 and len(state.nav.breadcrumbs) > 5:
                 # Back at base - clear old breadcrumbs for fresh trail next time
-                state.breadcrumbs = []
+                state.nav.breadcrumbs = []
         elif chest_pos:
             dist_to_chest = abs(current_pos[0] - chest_pos[0]) + abs(
                 current_pos[1] - chest_pos[1]
             )
-            if dist_to_chest <= 3 and len(state.breadcrumbs) > 5:
-                state.breadcrumbs = []
+            if dist_to_chest <= 3 and len(state.nav.breadcrumbs) > 5:
+                state.nav.breadcrumbs = []
 
         if assembler_pos and triangulated:
             # Only drop breadcrumbs when we have good position (triangulation succeeded)
             # Drop breadcrumb every 5 cells or if we don't have many yet
             should_drop = False
 
-            if len(state.breadcrumbs) == 0:
+            if len(state.nav.breadcrumbs) == 0:
                 should_drop = True  # First breadcrumb
-            elif len(state.breadcrumbs) < 10:
+            elif len(state.nav.breadcrumbs) < 10:
                 # Drop frequently early on to establish path
-                last_crumb = state.breadcrumbs[-1]
+                last_crumb = state.nav.breadcrumbs[-1]
                 distance = abs(current_pos[0] - last_crumb[0]) + abs(
                     current_pos[1] - last_crumb[1]
                 )
@@ -513,7 +513,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     should_drop = True
             else:
                 # Drop less frequently once we have a good trail
-                last_crumb = state.breadcrumbs[-1]
+                last_crumb = state.nav.breadcrumbs[-1]
                 distance = abs(current_pos[0] - last_crumb[0]) + abs(
                     current_pos[1] - last_crumb[1]
                 )
@@ -521,11 +521,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     should_drop = True
 
             if should_drop:
-                state.breadcrumbs.append(current_pos)
-                state.last_breadcrumb_step = state.step_count
+                state.nav.breadcrumbs.append(current_pos)
+                state.nav.last_breadcrumb_step = state.step_count
                 # Keep breadcrumbs list manageable (max 30 recent breadcrumbs)
-                if len(state.breadcrumbs) > 30:
-                    state.breadcrumbs = state.breadcrumbs[-30:]
+                if len(state.nav.breadcrumbs) > 30:
+                    state.nav.breadcrumbs = state.nav.breadcrumbs[-30:]
 
         # Clear using_object_this_step flag for next step
         state.using_object_this_step = False
@@ -651,80 +651,80 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     and 0 <= tc < state.map_height
                 ):
                     # Track failed attempts - only mark as permanent wall after 3+ failures
-                    if (tr, tc) not in state.failed_move_attempts:
-                        state.failed_move_attempts[(tr, tc)] = 0
-                    state.failed_move_attempts[(tr, tc)] += 1
+                    if (tr, tc) not in state.nav.failed_move_attempts:
+                        state.nav.failed_move_attempts[(tr, tc)] = 0
+                    state.nav.failed_move_attempts[(tr, tc)] += 1
 
                     # DISABLED: This faulty logic marks cells as walls after failed moves,
                     # even when failures are due to position tracking contradictions.
                     # This creates false walls that gradually box in the agent.
                     # The agent should trust observations, not failed move attempts.
                     #
-                    # if state.failed_move_attempts[(tr, tc)] >= 3:
+                    # if state.nav.failed_move_attempts[(tr, tc)] >= 3:
                     #     # After 3 failures, this is likely a permanent wall
                     #     self.map_manager.mark_wall(tr, tc)
                     #     self._logger.warning(
                     #         f"  🚧 PERMANENT WALL: Tried {state.intended_target} "
-                    #         f"{state.failed_move_attempts[(tr, tc)]} times, marking as obstacle"
+                    #         f"{state.nav.failed_move_attempts[(tr, tc)]} times, marking as obstacle"
                     #     )
                     #     from .types import CellType
                     #     state.occupancy[tr][tc] = CellType.OBSTACLE.value
                     # else:
                     #     # Temporarily blocked - might be another agent or lag
-                    #     state.temporarily_blocked_cells[(tr, tc)] = state.step_count
+                    #     state.nav.temporarily_blocked_cells[(tr, tc)] = state.step_count
                     #     self._logger.debug(
                     #         f"  ⏸️  Temporarily blocked at {state.intended_target} "
-                    #         f"(attempt {state.failed_move_attempts[(tr, tc)]}/3}"
+                    #         f"(attempt {state.nav.failed_move_attempts[(tr, tc)]}/3}"
                     #     )
 
                     # Just log the failure, don't mark as wall
                     self._logger.debug(
                         f"  ⏸️  Failed to reach {state.intended_target} "
-                        f"(attempt {state.failed_move_attempts[(tr, tc)]})"
+                        f"(attempt {state.nav.failed_move_attempts[(tr, tc)]})"
                     )
 
                 # Clear cached path since we hit an obstacle (even if temporary)
-                state.cached_path = None
-                state.cached_path_target = None
+                state.nav.cached_path = None
+                state.nav.cached_path_target = None
             else:
                 # Move succeeded! Clear failed attempt counter for this cell
                 tr, tc = state.intended_target
-                if (tr, tc) in state.failed_move_attempts:
-                    del state.failed_move_attempts[(tr, tc)]
-                if (tr, tc) in state.temporarily_blocked_cells:
-                    del state.temporarily_blocked_cells[(tr, tc)]
+                if (tr, tc) in state.nav.failed_move_attempts:
+                    del state.nav.failed_move_attempts[(tr, tc)]
+                if (tr, tc) in state.nav.temporarily_blocked_cells:
+                    del state.nav.temporarily_blocked_cells[(tr, tc)]
 
             state.intended_target = None  # Clear for next step
 
         self.position_tracker.update_position_history(state)
 
         # Periodically clear dead-end positions (they can become valid when new areas explored)
-        if state.step_count % 100 == 0 and len(state.dead_end_positions) > 0:
-            cleared_count = len(state.dead_end_positions)
-            state.dead_end_positions.clear()
+        if state.step_count % 100 == 0 and len(state.nav.dead_end_positions) > 0:
+            cleared_count = len(state.nav.dead_end_positions)
+            state.nav.dead_end_positions.clear()
             self._logger.info(
                 f"  ♻️  CLEARED {cleared_count} dead-end positions at step {state.step_count}"
             )
 
         # Detect and handle navigation failures (oscillation, small area, stationary)
         # Skip detection if already in recovery mode OR if intentionally stationary
-        if not state.nav_failure_recovery_active and not state.using_object_this_step:
+        if not state.nav.nav_failure_recovery_active and not state.using_object_this_step:
             nav_failing = (
                 self.oscillation_detector.detect_nav_failure_loop(state)
                 or self.oscillation_detector.detect_nav_failure_small_area(state)
                 or self.oscillation_detector.detect_nav_failure_stationary(state)
             )
             if nav_failing:
-                if not state.nav_failure_recovery_active:
+                if not state.nav.nav_failure_recovery_active:
                     # First time detecting navigation failure - start the recovery timer
                     self._logger.warning(
                         f"  ⚠️ NAV FAILURE/OSCILLATION DETECTED at step {state.step_count}"
                     )
-                    state.nav_failure_recovery_active = True
-                    state.nav_failure_recovery_start_step = state.step_count
+                    state.nav.nav_failure_recovery_active = True
+                    state.nav.nav_failure_recovery_start_step = state.step_count
                 # Clear cached paths and resource claims to force fresh navigation
-                state.cached_path = None
-                state.cached_path_target = None
+                state.nav.cached_path = None
+                state.nav.cached_path_target = None
                 # Blacklist claimed extractors before clearing to avoid reclaiming unreachable ones
                 all_known_extractors = (
                     len(self.map_manager.carbon_extractors)
@@ -754,19 +754,19 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Position-based navigation failure detection - be less aggressive
         same_position_count = sum(
-            1 for pos in state.position_history if pos == current_pos
+            1 for pos in state.nav.position_history if pos == current_pos
         )
         if same_position_count >= 8:  # Increased from 5 to 8
             if state.using_object_this_step:
                 # Intentionally stationary - reset counters
-                state.consecutive_failed_moves = 0
-                state.total_steps_without_motion = 0
+                state.nav.consecutive_failed_moves = 0
+                state.nav.total_steps_without_motion = 0
             else:
                 # Navigation failing - increment failure counter
-                state.consecutive_failed_moves = max(
-                    state.consecutive_failed_moves, same_position_count
+                state.nav.consecutive_failed_moves = max(
+                    state.nav.consecutive_failed_moves, same_position_count
                 )
-                state.total_steps_without_motion += 1
+                state.nav.total_steps_without_motion += 1
                 if self._should_log_this_step(state):
                     self._logger.debug(
                         f"  NAV FAILURE: same position for {same_position_count} steps"
@@ -774,41 +774,41 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         else:
             # Moving or oscillating - only fully reset if making good progress
             if same_position_count <= 2:  # Actually moving well
-                state.consecutive_failed_moves = 0
-                state.total_steps_without_motion = 0
-                state.last_motion_step = state.step_count
+                state.nav.consecutive_failed_moves = 0
+                state.nav.total_steps_without_motion = 0
+                state.nav.last_motion_step = state.step_count
 
                 # Only exit navigation failure recovery if we've been in recovery for a while AND making progress
                 # Don't exit immediately after 1-2 moves - ensure navigation has actually recovered
-                if state.nav_failure_recovery_active:
+                if state.nav.nav_failure_recovery_active:
                     recovery_duration = (
-                        state.step_count - state.nav_failure_recovery_start_step
+                        state.step_count - state.nav.nav_failure_recovery_start_step
                     )
                     if (
                         recovery_duration > 20
                     ):  # Stayed in recovery for 20+ steps and moving
-                        state.nav_failure_recovery_active = False
-                        state.forced_exploration_direction = None
+                        state.nav.nav_failure_recovery_active = False
+                        state.nav.forced_exploration_direction = None
                     # Otherwise stay in recovery mode to continue recovering
                 else:
-                    state.forced_exploration_direction = None
+                    state.nav.forced_exploration_direction = None
 
         # Activate recovery after 50 steps without motion, random walk after 150
-        if state.total_steps_without_motion > 50:
-            if not state.nav_failure_recovery_active:
+        if state.nav.total_steps_without_motion > 50:
+            if not state.nav.nav_failure_recovery_active:
                 self._logger.warning(
-                    f"  ⚠️ NAV FAILURE: {state.total_steps_without_motion} steps "
+                    f"  ⚠️ NAV FAILURE: {state.nav.total_steps_without_motion} steps "
                     "without motion, activating recovery"
                 )
-                state.nav_failure_recovery_active = True
-                state.nav_failure_recovery_start_step = (
+                state.nav.nav_failure_recovery_active = True
+                state.nav.nav_failure_recovery_start_step = (
                     state.step_count
                 )  # Set recovery start time
-                state.cached_path = None
-                state.cached_path_target = None
+                state.nav.cached_path = None
+                state.nav.cached_path_target = None
 
             # After 150 steps, try random walk as desperate recovery
-            if state.total_steps_without_motion > 150:
+            if state.nav.total_steps_without_motion > 150:
                 directions: list[Literal["north", "south", "east", "west"]] = [
                     "north",
                     "south",
@@ -827,14 +827,14 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 ):
                     self._logger.warning(
                         f"  🎲 DESPERATE: Random walk {random_dir} after "
-                        f"{state.total_steps_without_motion} steps without motion"
+                        f"{state.nav.total_steps_without_motion} steps without motion"
                     )
                     action = self._actions.move.Move(random_dir)
                     state.last_action = action
                     return action, state
 
         # Only discover when triangulation succeeded to prevent pollution with drifted positions
-        if triangulated or state.consecutive_failed_moves < 5:
+        if triangulated or state.nav.consecutive_failed_moves < 5:
             self.object_discovery.discover_objects_from_observation(
                 state, obs, self._tag_names
             )
@@ -859,8 +859,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     f"{state.assembler_blocked_until_step}."
                 )
                 # Clear cached path to force re-pathfinding when we try assembler again
-                state.cached_path = None
-                state.cached_path_target = None
+                state.nav.cached_path = None
+                state.nav.cached_path_target = None
                 self.phase_manager.transition_phase(
                     state, HarvestPhase.GATHER, "assemble_timeout"
                 )
@@ -883,8 +883,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 )
                 # Clear charger target and cached path
                 state.current_recharge_target = None
-                state.cached_path = None
-                state.cached_path_target = None
+                state.nav.cached_path = None
+                state.nav.cached_path_target = None
                 # Reset recharge tracking for next time
                 state.recharge_phase_start_step = state.step_count
                 self.phase_manager.transition_phase(
@@ -1009,7 +1009,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         based on which extractors we've discovered and claimed.
         """
         # When navigation recovery is active, use neutral vibe for movement flexibility
-        if state.nav_failure_recovery_active:
+        if state.nav.nav_failure_recovery_active:
             return "default"
 
         if state.phase == HarvestPhase.GATHER:

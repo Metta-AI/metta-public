@@ -34,8 +34,8 @@ print("-" * 60)
 state = HarvestState(agent_id=0)
 
 fixes = [
-    ("3-failure obstacle detection", hasattr(state, "failed_move_attempts")),
-    ("Temporary blocking tracking", hasattr(state, "temporarily_blocked_cells")),
+    ("3-failure obstacle detection", hasattr(state.nav, "failed_move_attempts")),
+    ("Temporary blocking tracking", hasattr(state.nav, "temporarily_blocked_cells")),
     ("Frontier commitment", hasattr(state, "committed_frontier_target")),
     ("Direction commitment", hasattr(state, "committed_exploration_direction")),
     ("Blacklist system", hasattr(state, "blacklisted_extractors")),
@@ -56,15 +56,15 @@ print("\nTest 3: Behavioral logic simulation")
 print("-" * 60)
 
 # Test obstacle detection logic
-state.failed_move_attempts[(10, 10)] = 1
+state.nav.failed_move_attempts[(10, 10)] = 1
 print(
-    f"✓ First failure at (10,10): attempt count = {state.failed_move_attempts[(10, 10)]}"
+    f"✓ First failure at (10,10): attempt count = {state.nav.failed_move_attempts[(10, 10)]}"
 )
 print("  → Should NOT mark as permanent wall (< 3 attempts)")
 
-state.failed_move_attempts[(10, 10)] = 3
+state.nav.failed_move_attempts[(10, 10)] = 3
 print(
-    f"✓ Third failure at (10,10): attempt count = {state.failed_move_attempts[(10, 10)]}"
+    f"✓ Third failure at (10,10): attempt count = {state.nav.failed_move_attempts[(10, 10)]}"
 )
 print("  → Should mark as permanent wall (>= 3 attempts)")
 

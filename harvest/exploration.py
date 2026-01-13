@@ -172,8 +172,8 @@ class ExplorationManager:
         positions_to_mark = [current_pos]
 
         # Mark last 5 positions in history as dead-end (the corridor leading here)
-        for pos in state.position_history[-5:]:
-            if pos not in state.dead_end_positions:
+        for pos in state.nav.position_history[-5:]:
+            if pos not in state.nav.dead_end_positions:
                 positions_to_mark.append(pos)
 
         # Add positions to dead-end set, but skip junctions (3+ clear neighbors)
@@ -194,7 +194,7 @@ class ExplorationManager:
 
             # Only mark as dead-end if it's not a junction (< 3 neighbors)
             if passable_neighbors < 3:
-                state.dead_end_positions.add(pos)
+                state.nav.dead_end_positions.add(pos)
                 marked_count += 1
 
         return marked_count

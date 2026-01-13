@@ -281,8 +281,8 @@ class PhaseManager:
             state.gather_phase_start_step = state.step_count
 
         # Clear cached path on phase transition
-        state.cached_path = None
-        state.cached_path_target = None
+        state.nav.cached_path = None
+        state.nav.cached_path_target = None
 
         reason_str = f" ({reason})" if reason else ""
         self._logger.info(f"  PHASE: {old_phase.value} → {new_phase.value}{reason_str}")

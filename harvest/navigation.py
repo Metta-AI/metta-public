@@ -56,7 +56,7 @@ class NavigationManager:
         Returns:
             True if navigation failing, False otherwise
         """
-        return state.consecutive_failed_moves >= threshold
+        return state.nav.consecutive_failed_moves >= threshold
 
     def handle_nav_failure_recovery(
         self, state: HarvestState, nearest_charger: Optional[tuple[int, int]] = None
@@ -73,7 +73,7 @@ class NavigationManager:
             Direction to try
         """
         self._logger.warning(
-            f"  NAVIGATION: FAILING ({state.consecutive_failed_moves} failed moves) - attempting recovery"
+            f"  NAVIGATION: FAILING ({state.nav.consecutive_failed_moves} failed moves) - attempting recovery"
         )
 
         all_dirs = ["north", "south", "east", "west"]
@@ -148,7 +148,7 @@ class NavigationManager:
             move_succeeded: Whether last move succeeded
         """
         if move_succeeded:
-            state.consecutive_failed_moves = 0
-            state.last_successful_move_step = state.step_count
+            state.nav.consecutive_failed_moves = 0
+            state.nav.last_successful_move_step = state.step_count
         else:
-            state.consecutive_failed_moves += 1
+            state.nav.consecutive_failed_moves += 1
