@@ -23,9 +23,18 @@ class PolicyEnvInterface(BaseModel):
     action_names: list[str]
     num_agents: int
     observation_shape: tuple[int, ...]
-    obs_width: int
-    obs_height: int
+    egocentric_shape: tuple[int, int]  # (height, width) of egocentric observation window
     assembler_protocols: list  # Assembler protocols for recipe initialization
+
+    @property
+    def obs_height(self) -> int:
+        """Height of the egocentric observation window."""
+        return self.egocentric_shape[0]
+
+    @property
+    def obs_width(self) -> int:
+        """Width of the egocentric observation window."""
+        return self.egocentric_shape[1]
 
     @property
     def observation_space(self) -> gym.spaces.Box:
@@ -68,15 +77,16 @@ class PolicyEnvInterface(BaseModel):
             action_names=[a.name for a in actions_list],
             num_agents=mg_cfg.game.num_agents,
             observation_shape=(mg_cfg.game.obs.num_tokens, mg_cfg.game.obs.token_dim),
-            obs_width=mg_cfg.game.obs.width,
-            obs_height=mg_cfg.game.obs.height,
+            egocentric_shape=(mg_cfg.game.obs.height, mg_cfg.game.obs.width),
             assembler_protocols=assembler_protocols,
         )
 
     def to_json(self) -> str:
         """Convert PolicyEnvInterface to JSON."""
         # TODO: Andre: replace this with `.model_dump(mode="json")`, now that it supports all fields
-        payload = self.model_dump(mode="json", include={"num_agents", "obs_width", "obs_height", "tags"})
+        payload = self.model_dump(mode="json", include={"num_agents", "tags"})
+        payload["obs_width"] = self.obs_width
+        payload["obs_height"] = self.obs_height
         payload["actions"] = self.action_names
         payload["obs_features"] = [feature.model_dump(mode="json") for feature in self.obs_features]
         payload["assembler_protocols"] = [

@@ -17,8 +17,7 @@ def create_mock_policy_env_info() -> PolicyEnvInterface:
         action_names=action_names,
         num_agents=1,
         observation_shape=(7, 7, 3),
-        obs_width=7,
-        obs_height=7,
+        egocentric_shape=(7, 7),
         assembler_protocols=[],
     )
 
