@@ -31,33 +31,21 @@ proc serializeArea*(area: Area): AreaLayoutConfig =
 
 type PanelDrawProc = proc(panel: Panel, frameId: string, contentPos: Vec2, contentSize: Vec2)
 
-proc deserializeArea*(config: AreaLayoutConfig, panelDrawMap: Table[string, PanelDrawProc], depth: int = 0): Area =
+proc deserializeArea*(config: AreaLayoutConfig, panelDrawMap: Table[string, PanelDrawProc]): Area =
   ## Rebuild an Area tree from a config format.
-  var indent = ""
-  for i in 0 ..< depth:
-    indent &= "  "
-  
   result = Area()
   result.selectedPanelNum = config.selectedPanelNum
-
-  echo indent, "deserializeArea: depth=", depth, " panelNames=", config.panelNames.len, " areas=", config.areas.len
 
   # Rebuild panels from names
   for name in config.panelNames:
     if panelDrawMap.hasKey(name):
       let panel = Panel(name: name, parentArea: result, draw: panelDrawMap[name])
       result.panels.add(panel)
-      echo indent, "  Created panel: ", name
-    else:
-      echo indent, "  WARNING: Panel '", name, "' not found in PanelDrawMap"
 
   # Recursively rebuild child areas
-  for i, subConfig in config.areas:
-    echo indent, "  Deserializing child area ", i
-    let subArea = deserializeArea(subConfig, panelDrawMap, depth + 1)
+  for subConfig in config.areas:
+    let subArea = deserializeArea(subConfig, panelDrawMap)
     result.areas.add(subArea)
-
-  echo indent, "  Result: areas=", result.areas.len, " panels=", result.panels.len
 
   # Validate structure: area should have either panels OR child areas, not both
   if result.panels.len > 0 and result.areas.len > 0:
@@ -72,54 +60,38 @@ proc deserializeArea*(config: AreaLayoutConfig, panelDrawMap: Table[string, Pane
     result.split = clamp(config.split, 0.1, 0.9)
   # Areas with only panels don't need layout/split - leave layout as default
 
-proc validateAreaStructure*(area: Area, isRoot: bool = true, depth: int = 0): bool =
+proc validateAreaStructure*(area: Area, isRoot: bool = true): bool =
   ## Validate that an Area tree has correct structure.
   ## Returns true if valid, false otherwise.
-  var indent = ""
-  for i in 0 ..< depth:
-    indent &= "  "
-  
   if area.isNil:
-    echo indent, "Validation failed: area is nil at depth ", depth
     return false
-
-  echo indent, "validateAreaStructure: depth=", depth, " isRoot=", isRoot, " areas.len=", area.areas.len, " panels.len=", area.panels.len
 
   # Root area must have child areas, not panels directly
   if isRoot:
     if area.areas.len == 0:
-      echo indent, "  FAIL: Root area has no child areas"
       return false
     if area.panels.len > 0:
-      echo indent, "  FAIL: Root area has panels (should only have child areas)"
       return false
 
   # Check for invalid combinations first
   if area.panels.len > 0 and area.areas.len > 0:
-    echo indent, "  FAIL: Area has both panels (", area.panels.len, ") and child areas (", area.areas.len, ")"
     return false
 
   # Areas with child areas must have exactly 2 children
   if area.areas.len > 0:
     if area.areas.len != 2:
-      echo indent, "  FAIL: Area has ", area.areas.len, " child areas (must be exactly 2)"
       return false
     # Validate child areas recursively
-    for i, subArea in area.areas:
-      echo indent, "  Validating child area ", i
-      if not validateAreaStructure(subArea, false, depth + 1):
-        echo indent, "  FAIL: Child area ", i, " failed validation"
+    for subArea in area.areas:
+      if not validateAreaStructure(subArea, false):
         return false
-    echo indent, "  OK: Area with ", area.areas.len, " child areas validated"
     return true
   
   # Areas with panels should not have child areas (already checked above)
   if area.panels.len > 0:
-    echo indent, "  OK: Leaf area with ", area.panels.len, " panels"
     return true
   
   # Empty areas are invalid
-  echo indent, "  FAIL: Area is empty (no areas and no panels) at depth ", depth
   return false
 
 proc saveConfig*(config: MettascopeConfig) =

@@ -109,7 +109,7 @@ proc genericPanelDraw(panel: Panel, frameId: string, contentPos: Vec2, contentSi
     for i in 0 ..< 20:
       text(&"Scrollable line {i} for " & panel.name)
 
-proc drawWorldMapPanel(panel: Panel, frameId: string, contentPos: Vec2, contentSize: Vec2) =
+proc drawWorldMap(panel: Panel, frameId: string, contentPos: Vec2, contentSize: Vec2) =
   ## Draw the world map.
   sk.draw9Patch("panel.body.empty.9patch", 3, contentPos, contentSize)
 
@@ -127,7 +127,7 @@ proc drawWorldMapPanel(panel: Panel, frameId: string, contentPos: Vec2, contentS
 
   glDisable(GL_SCISSOR_TEST)
 
-proc drawMinimapPanel(panel: Panel, frameId: string, contentPos: Vec2, contentSize: Vec2) =
+proc drawMinimap(panel: Panel, frameId: string, contentPos: Vec2, contentSize: Vec2) =
   ## Draw the minimap.
   sk.draw9Patch("panel.body.empty.9patch", 3, contentPos, contentSize)
 
@@ -151,8 +151,8 @@ type PanelDrawProc = proc(panel: Panel, frameId: string, contentPos: Vec2, conte
 const PanelDrawMap = {
   "Object": drawObjectInfo,
   "Environment": drawEnvironmentInfo,
-  "Map": drawWorldMapPanel,
-  "Minimap": drawMinimapPanel,
+  "Map": drawWorldMap,
+  "Minimap": drawMinimap,
   "Vibes": drawVibes
 }.toTable
 
@@ -171,8 +171,8 @@ proc createDefaultPanelLayout() =
   rootArea.areas[0].areas[0].addPanel("Object", drawObjectInfo)
   rootArea.areas[0].areas[0].addPanel("Environment", drawEnvironmentInfo)
 
-  rootArea.areas[1].areas[0].addPanel("Map", drawWorldMapPanel)
-  rootArea.areas[0].areas[1].addPanel("Minimap", drawMinimapPanel)
+  rootArea.areas[1].areas[0].addPanel("Map", drawWorldMap)
+  rootArea.areas[0].areas[1].addPanel("Minimap", drawMinimap)
 
   rootArea.areas[1].areas[1].addPanel("Vibes", drawVibes)
 
@@ -180,35 +180,19 @@ proc initPanels() =
   ## Initialize panels, loading layout from config if available.
   let config = loadConfig()
 
-  echo "PanelDrawMap contains ", PanelDrawMap.len, " panels:"
-  for name in PanelDrawMap.keys:
-    echo "  - ", name
-
-  # Check if panelLayout has valid data (has areas or panels)
+  var layoutLoaded = false
   if config.panelLayout.areas.len > 0 or config.panelLayout.panelNames.len > 0:
-    echo "Loading panel layout from config..."
     try:
-      # Create a properly typed table for deserialization
       var panelDrawMapTable: Table[string, PanelDrawProc] = initTable[string, PanelDrawProc]()
       for name, drawProc in PanelDrawMap:
         panelDrawMapTable[name] = drawProc
-      rootArea = deserializeArea(config.panelLayout, panelDrawMapTable, 0)
-      echo "Deserialization complete, validating structure..."
-      # Validate the deserialized structure
-      if not validateAreaStructure(rootArea, true):
-        echo "Deserialized panel layout has invalid structure, using default"
-        echo "  rootArea.areas.len: ", rootArea.areas.len
-        echo "  rootArea.panels.len: ", rootArea.panels.len
-        createDefaultPanelLayout()
-      else:
-        echo "Panel layout loaded successfully from config"
-        echo "  rootArea.areas.len: ", rootArea.areas.len
-    except Exception as e:
-      echo "Error loading panel layout from config, using default: ", e.msg
-      echo getStackTrace()
-      createDefaultPanelLayout()
-  else:
-    echo "No saved panel layout, using default"
+      rootArea = deserializeArea(config.panelLayout, panelDrawMapTable)
+      if validateAreaStructure(rootArea, true):
+        layoutLoaded = true
+    except:
+      echo "Error loading panel layout from config, using default: ", getCurrentExceptionMsg()
+
+  if not layoutLoaded:
     createDefaultPanelLayout()
 
 
