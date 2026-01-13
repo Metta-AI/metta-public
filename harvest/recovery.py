@@ -149,6 +149,15 @@ class NavigationRecoveryManager:
         state.nav.cached_path = None
         state.nav.cached_path_target = None
 
+        # CRITICAL: When position tracking is lost (belief_conf very low),
+        # ALL world-coordinate-based recovery fails. Use observation-based movement instead.
+        if state.belief.position.confidence < 0.3:
+            self._logger.warning(
+                f"  🚨 RECOVERY: Position tracking lost (conf={state.belief.position.confidence:.2f}), "
+                "using observation-based movement"
+            )
+            return self._try_observation_based_recovery(state, duration)
+
         if level == RecoveryLevel.EXPLORATION:
             return self._try_level_1_exploration(state, duration)
         elif level == RecoveryLevel.RANDOM:
@@ -157,6 +166,35 @@ class NavigationRecoveryManager:
             return self._try_level_3_return_to_base(state, duration)
 
         return None
+
+    def _try_observation_based_recovery(self, state: HarvestState, duration: int) -> Optional[tuple[str, str]]:
+        """Level 0 recovery: Observation-based movement when position tracking is lost.
+
+        When belief_conf is very low, world coordinates are meaningless. Instead of using
+        the corrupted map, just try moving in ANY direction and let the environment reject
+        invalid moves. The agent can always ATTEMPT to move.
+
+        Args:
+            state: Agent state
+            duration: Steps in recovery
+
+        Returns:
+            Tuple of (action_name, reason) - ALWAYS returns a direction, never None
+        """
+        directions = ["north", "south", "east", "west"]
+        random.shuffle(directions)
+
+        # Just try moving in a random direction
+        # Don't check state.occupancy - it's based on wrong position
+        # Don't check the map - it's corrupted
+        # Just TRY to move and let the environment handle it
+        direction = directions[0]
+
+        self._logger.info(
+            f"  🎲 OBSERVATION RECOVERY: Trying {direction} (position lost, duration={duration})"
+        )
+
+        return (direction, f"obs_recovery_position_lost_{duration}")
 
     def _try_level_1_exploration(self, state: HarvestState, duration: int) -> Optional[tuple[str, str]]:
         """Level 1 recovery: Try exploration-based movement.

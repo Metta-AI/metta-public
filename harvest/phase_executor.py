@@ -94,6 +94,176 @@ class PhaseExecutor:
             deadend_manager=deadend_manager,
         )
 
+    def _observation_driven_navigation(
+        self, state: HarvestState, obs: "AgentObservation"
+    ) -> Optional[tuple[str, str]]:
+        """Navigate using ONLY observation when position tracking is lost.
+
+        When belief_conf is very low, world coordinates are meaningless.
+        Instead, look at what's VISIBLE in the observation and move toward useful objects.
+
+        Strategy:
+        1. Check what's visible in observation (extractors, chargers, assembler, chest)
+        2. Move toward useful objects based on current phase/needs
+        3. If nothing useful visible, explore (move in clear direction)
+
+        Args:
+            state: Current state
+            obs: Current observation (ground truth, centered on agent's TRUE position)
+
+        Returns:
+            Tuple of (action_name, reason) or None if no action determined
+        """
+        if not obs.tokens:
+            return None
+
+        # Observation is 11x11 centered on agent
+        obs_center = 5
+
+        # Find useful objects in observation
+        visible_extractors = {}  # resource_type -> (obs_row, obs_col)
+        visible_charger = None
+        visible_assembler = None
+        visible_chest = None
+
+        for tok in obs.tokens:
+            if tok.feature.name != "tag":
+                continue
+
+            tag_name = self.tag_names.get(tok.value, "").lower()
+            obs_r, obs_c = tok.location
+
+            # Check for extractors
+            if "carbon_extractor" in tag_name:
+                visible_extractors["carbon"] = (obs_r, obs_c)
+            elif "oxygen_extractor" in tag_name:
+                visible_extractors["oxygen"] = (obs_r, obs_c)
+            elif "germanium_extractor" in tag_name:
+                visible_extractors["germanium"] = (obs_r, obs_c)
+            elif "silicon_extractor" in tag_name:
+                visible_extractors["silicon"] = (obs_r, obs_c)
+            elif "charger" in tag_name:
+                visible_charger = (obs_r, obs_c)
+            elif "assembler" in tag_name:
+                visible_assembler = (obs_r, obs_c)
+            elif "chest" in tag_name:
+                visible_chest = (obs_r, obs_c)
+
+        # Decide what to move toward based on phase and needs
+        target = None
+        target_name = None
+
+        if state.phase == HarvestPhase.GATHER:
+            # Look for extractors for needed resources
+            recipe = state.discovery.heart_recipe or {"carbon": 1, "oxygen": 1, "germanium": 1, "silicon": 1}
+            for resource in ["carbon", "oxygen", "germanium", "silicon"]:
+                if resource in visible_extractors:
+                    current = getattr(state, resource, 0)
+                    needed = recipe.get(resource, 1)
+                    if current < needed:
+                        target = visible_extractors[resource]
+                        target_name = f"{resource}_extractor"
+                        break
+
+        elif state.phase == HarvestPhase.ASSEMBLE:
+            if visible_assembler:
+                target = visible_assembler
+                target_name = "assembler"
+
+        elif state.phase == HarvestPhase.DELIVER:
+            if visible_chest:
+                target = visible_chest
+                target_name = "chest"
+
+        elif state.phase == HarvestPhase.RECHARGE:
+            if visible_charger:
+                target = visible_charger
+                target_name = "charger"
+
+        # If we found a useful target, move toward it
+        if target:
+            target_r, target_c = target
+            dr = target_r - obs_center
+            dc = target_c - obs_center
+
+            # Try both directions in order of priority (vertical vs horizontal)
+            # But check if each direction is blocked using observation tokens
+            directions_to_try = []
+            if abs(dr) > abs(dc):
+                # Prioritize vertical, then horizontal
+                directions_to_try = [
+                    ("south" if dr > 0 else "north", dr, 0),
+                    ("east" if dc > 0 else "west", 0, dc),
+                ]
+            else:
+                # Prioritize horizontal, then vertical
+                directions_to_try = [
+                    ("east" if dc > 0 else "west", 0, dc),
+                    ("south" if dr > 0 else "north", dr, 0),
+                ]
+
+            # Try each direction and check if it's blocked
+            for direction, delta_r, delta_c in directions_to_try:
+                if delta_r == 0 and delta_c == 0:
+                    continue  # Skip if no movement in this direction
+
+                # Check if target direction has a wall token
+                check_r = obs_center + (1 if "south" in direction else (-1 if "north" in direction else 0))
+                check_c = obs_center + (1 if "east" in direction else (-1 if "west" in direction else 0))
+
+                # Look for wall tokens at this position
+                is_blocked = False
+                for tok in obs.tokens:
+                    if tok.feature.name == "tag" and tok.location == (check_r, check_c):
+                        tag_name = self.tag_names.get(tok.value, "").lower()
+                        if "wall" in tag_name:
+                            is_blocked = True
+                            break
+
+                if not is_blocked:
+                    self._logger.info(
+                        f"  👁️  OBS NAV: Moving {direction} toward visible {target_name} at obs{target}"
+                    )
+                    return direction, f"obs_nav_to_{target_name}"
+
+            # Both directions blocked - try random
+            self._logger.warning(
+                f"  👁️  OBS NAV: Target {target_name} visible at obs{target} but all paths blocked, "
+                "using random movement"
+            )
+
+        return None
+
+    def _immediate_observation_move(
+        self, state: HarvestState, obs: "AgentObservation", reason: str = "pathfinding_failed"
+    ) -> tuple[str, str]:
+        """IMMEDIATELY move using RAW observation when pathfinding fails.
+
+        The agent can ALWAYS ATTEMPT to move. When world coordinates are unreliable,
+        just try random directions and let the environment reject invalid moves.
+
+        Philosophy: Trying to move (even if it fails) is better than sitting still.
+
+        Args:
+            state: Current state
+            obs: Current observation (ground truth)
+            reason: Why we're using this (for logging)
+
+        Returns:
+            Tuple of (action_name, reason)
+        """
+        self._logger.warning(f"  ⚡ IMMEDIATE: Attempting random movement ({reason})")
+
+        # SIMPLIFIED: Just try random directions without checking maps
+        # Why? When position tracking is wrong, ALL map checks are wrong too!
+        # The environment will reject invalid moves, but at least we're TRYING
+        directions = ["north", "south", "east", "west"]
+        random.shuffle(directions)
+
+        chosen_direction = directions[0]
+        self._logger.info(f"  🎲 Trying {chosen_direction} (letting environment validate)")
+        return chosen_direction, f"obs_attempt_{reason}"
+
     def execute_phase(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
         """Execute the current phase and return the next action.
 
@@ -112,6 +282,17 @@ class PhaseExecutor:
         # Update teammate observations before executing phase
         self.team_coordinator.update_teammate_observations(state, obs)
 
+        # CRITICAL: When position tracking is COMPLETELY lost (conf=0.0), abandon all world-coordinate navigation
+        # Switch to observation-driven navigation that only uses what's VISIBLE
+        # Use strict threshold (0.01) to avoid interfering with normal navigation
+        if state.belief.position.confidence < 0.01:
+            obs_nav_action = self._observation_driven_navigation(state, obs)
+            if obs_nav_action:
+                return obs_nav_action
+            # If observation-driven nav finds nothing useful, try random movement
+            # Better than falling through to world-coordinate nav with wrong position
+            return self._immediate_observation_move(state, obs, "position_lost_no_visible_targets")
+
         # POSITION DRIFT CORRECTION: If severe drift detected, force position reset
         # This helps recover from position tracking errors that cause cascading failures
         if state.nav.consecutive_failed_moves >= RecoveryThresholds.LEVEL_2_STEPS:
@@ -126,13 +307,13 @@ class PhaseExecutor:
         if state.nav.nav_failure_recovery_active:
             # SMART RECOVERY: In GATHER phase, navigate to discovered extractors instead of random exploration
             if state.phase == HarvestPhase.GATHER:
-                smart_action = self._try_smart_gather_recovery(state)
+                smart_action = self._try_smart_gather_recovery(state, obs)
                 if smart_action:
                     return smart_action
 
             # SMART RECOVERY: In ASSEMBLE phase, navigate to assembler instead of random exploration
             elif state.phase == HarvestPhase.ASSEMBLE:
-                smart_action = self._try_smart_assemble_recovery(state)
+                smart_action = self._try_smart_assemble_recovery(state, obs)
                 if smart_action:
                     return smart_action
 
@@ -528,14 +709,18 @@ class PhaseExecutor:
 
                         state.nav.current_claim_nav_failures = 0
                         state.nav.last_claim_position = None
-                        return "noop", f"released_claim_after_{failure_count}_failures"
-                    else:
-                        # Keep claim and retry pathfinding - don't release immediately
-                        # The agent might just need to wait or position might correct via triangulation
-                        return (
-                            "noop",
-                            f"path_blocked_attempt_{state.nav.current_claim_nav_failures}/5_retrying",
+                        # Don't sit still - move using observation
+                        action, reason = self._immediate_observation_move(
+                            state, obs, f"released_claim_after_{failure_count}_failures"
                         )
+                        return action, reason
+                    else:
+                        # Pathfinding failed - don't sit still, move using observation
+                        # The agent can ALWAYS move - don't wait for counters
+                        action, reason = self._immediate_observation_move(
+                            state, obs, f"claimed_extractor_path_blocked_{state.nav.current_claim_nav_failures}"
+                        )
+                        return action, reason
 
         # No current claim - use intelligent selector to find best extractor
         if target_extractors:
@@ -581,7 +766,9 @@ class PhaseExecutor:
                             f"claimed_and_navigating_to_{closest.resource_type}",
                         )
                     else:
-                        return "noop", "claimed_but_path_blocked"
+                        # Pathfinding failed - don't sit still, move using observation
+                        action, reason = self._immediate_observation_move(state, obs, "claimed_but_path_blocked")
+                        return action, reason
                 else:
                     # Claim failed (someone else claimed it)
                     return "noop", "claim_failed_extractor_taken"
@@ -660,16 +847,24 @@ class PhaseExecutor:
                             return action.name, "lost_returning_to_last_breadcrumb"
 
                 # Multiple extractors per resource - one will free up soon
-                # Try recharging if energy is low, otherwise wait
+                # Try recharging if energy is low, otherwise explore
                 if state.energy < 150 and state.discovery.stations.charger:
                     # Navigate to charger to recharge while waiting
                     charger_pos = state.discovery.stations.charger
                     action = self.pathfinding_manager.navigate_to_position(state, charger_pos)
                     if action:
                         return action.name, "recharging_while_waiting_for_extractors"
+                    else:
+                        # Charger navigation failed - don't sit still
+                        action, reason = self._immediate_observation_move(state, obs, "charger_blocked_while_waiting")
+                        return action, reason
 
-                # Just wait - don't explore unnecessarily
-                return "noop", f"waiting_for_extractors_to_free_up_step_{waiting_steps}"
+                # Don't just wait - explore while waiting for extractors to free up
+                # The agent can always move, so sitting still is lazy coding
+                action, reason = self._immediate_observation_move(
+                    state, obs, f"exploring_while_waiting_step_{waiting_steps}"
+                )
+                return action, reason
         else:
             # If we're exploring, reset the waiting tracker
             state.waiting_for_extractors_since = None
@@ -802,11 +997,16 @@ class PhaseExecutor:
                     action = self.pathfinding_manager.navigate_to_position(state, assembler_pos, reach_adjacent=True)
                     if action:
                         return action.name, "waiting_in_queue_moving_closer"
+                    else:
+                        # Pathfinding failed - don't sit still
+                        action, reason = self._immediate_observation_move(state, obs, "queue_wait_path_blocked")
+                        return action, reason
 
-                return (
-                    "noop",
-                    f"waiting_in_queue_position_{self._get_queue_position(state)}",
+                # Close enough to assembler - explore while waiting
+                action, reason = self._immediate_observation_move(
+                    state, obs, f"queue_wait_exploring_position_{self._get_queue_position(state)}"
                 )
+                return action, reason
             else:
                 # Can't find assembler - explore
                 target = self.pathfinding_manager.find_exploration_target(
@@ -816,7 +1016,13 @@ class PhaseExecutor:
                     action = self.pathfinding_manager.navigate_to_position(state, target)
                     if action:
                         return action.name, "exploring_for_assembler"
-                return "noop", "waiting_in_queue_no_assembler"
+                    else:
+                        # Exploration pathfinding failed - use immediate observation move
+                        action, reason = self._immediate_observation_move(state, obs, "queue_wait_exploration_blocked")
+                        return action, reason
+                # No exploration target - move anyway
+                action, reason = self._immediate_observation_move(state, obs, "queue_wait_no_assembler")
+                return action, reason
 
         # It's our turn - navigate to assembler and craft
         current_pos = (state.row, state.col)
@@ -934,101 +1140,29 @@ class PhaseExecutor:
             else:
                 # CRITICAL: Pathfinding failed to assembler
                 # DON'T clear assembler - it's real! The map is corrupted, not the assembler position
-                steps_in_assemble = state.step_count - state.assemble_phase_start_step
+                # IMMEDIATELY move using observation - don't wait for counters
+                self._logger.warning(
+                    f"  🚫 PATH BLOCKED: Assembler at {assembler_pos} unreachable, clearing map and moving"
+                )
 
-                # Clear map around assembler to allow re-pathfinding
-                if steps_in_assemble >= 1:
-                    self._logger.warning(
-                        f"  🚫 PATH BLOCKED: Assembler at {assembler_pos} unreachable, clearing map around it"
-                    )
-                    # Clear map in radius around assembler (corrupted by position drift)
-                    clear_radius = 5
-                    cleared_count = 0
-                    for dr in range(-clear_radius, clear_radius + 1):
-                        for dc in range(-clear_radius, clear_radius + 1):
-                            check_r, check_c = assembler_pos[0] + dr, assembler_pos[1] + dc
-                            if 0 <= check_r < state.map_height and 0 <= check_c < state.map_width:
-                                if self.map_manager.grid[check_r][check_c] == CellType.OBSTACLE:
-                                    self.map_manager.grid[check_r][check_c] = CellType.UNKNOWN
-                                    cleared_count += 1
-                    self._logger.warning(
-                        f"  🗺️  Cleared {cleared_count} corrupted cells around assembler"
-                    )
-                    # DON'T clear assembler position - keep trying
-                    return "noop", "assembler_path_blocked_clearing_map"
+                # Clear map in radius around assembler (corrupted by position drift)
+                clear_radius = 5
+                cleared_count = 0
+                for dr in range(-clear_radius, clear_radius + 1):
+                    for dc in range(-clear_radius, clear_radius + 1):
+                        check_r, check_c = assembler_pos[0] + dr, assembler_pos[1] + dc
+                        if 0 <= check_r < state.map_height and 0 <= check_c < state.map_width:
+                            if self.map_manager.grid[check_r][check_c] == CellType.OBSTACLE:
+                                self.map_manager.grid[check_r][check_c] = CellType.UNKNOWN
+                                cleared_count += 1
 
-                # EMERGENCY NAVIGATION: If pathfinding fails, try multiple recovery strategies
-                # This gives agent a chance to recover when normal pathfinding fails
+                if cleared_count > 0:
+                    self._logger.info(f"  🗺️  Cleared {cleared_count} corrupted cells around assembler")
 
-                # STRATEGY 1: Use breadcrumbs to retrace path back toward base (preferred)
-                if steps_in_assemble >= 30 and state.nav.breadcrumbs:
-                    # Find closest breadcrumb and navigate toward it
-                    closest_crumb = None
-                    min_dist = float("inf")
-                    for crumb in state.nav.breadcrumbs:
-                        dist = abs(crumb[0] - current_pos[0]) + abs(crumb[1] - current_pos[1])
-                        if dist < min_dist and dist > 0:  # Don't target current position
-                            min_dist = dist
-                            closest_crumb = crumb
-
-                    if closest_crumb and min_dist <= 20:  # Only if breadcrumb is reasonably close
-                        # Try to navigate to this breadcrumb
-                        action = self.pathfinding_manager.navigate_to_position(state, closest_crumb)
-                        if action:
-                            self._logger.info(
-                                f"  BREADCRUMB NAV: Following breadcrumb to {closest_crumb} (dist={min_dist})"
-                            )
-                            return (
-                                action.name,
-                                f"breadcrumb_navigation_to_{closest_crumb}",
-                            )
-
-                # STRATEGY 2: Greedy movement toward assembler (fallback)
-                if steps_in_assemble >= 50:  # After 50 steps of nav failure, try greedy movement
-                    # Calculate direction toward assembler (simple heuristic)
-                    dr = assembler_pos[0] - current_pos[0]
-                    dc = assembler_pos[1] - current_pos[1]
-
-                    # Try to move toward assembler (prefer larger delta)
-                    if abs(dr) > abs(dc):
-                        # Move vertically
-                        direction = "south" if dr > 0 else "north"
-                    else:
-                        # Move horizontally
-                        direction = "east" if dc > 0 else "west"
-
-                    # Check if this move is valid (not into wall)
-                    test_r = current_pos[0] + self.move_deltas[direction][0]
-                    test_c = current_pos[1] + self.move_deltas[direction][1]
-
-                    if self.map_manager.is_traversable(test_r, test_c):
-                        self._logger.warning(
-                            f"  EMERGENCY NAV: Path blocked, trying desperate move {direction} toward assembler"
-                        )
-                        return direction, "emergency_navigation_toward_assembler"
-
-                # CRITICAL: Path is blocked to this assembler - it's at a wrong position
-                # Remove it from discovered set and try another assembler next time
-                if assembler_pos in state.discovery.discovered_assemblers:
-                    DiscoveryStateManager.remove_assembler_from_discovered(state.discovery, assembler_pos)
-                    # Clear primary so it picks next nearest
-                    DiscoveryStateManager.clear_station(state.discovery, "assembler")
-                    self._logger.error(
-                        f"  🚫 UNREACHABLE: Removed assembler at {assembler_pos} from discovered set "
-                        f"(path blocked, {len(state.discovery.discovered_assemblers)} assemblers remaining)"
-                    )
-
-                    # If there are other assemblers, try exploration to find them
-                    if state.discovery.discovered_assemblers:
-                        self._logger.info("  Trying next assembler on next ASSEMBLE attempt")
-                        return "noop", "assembler_unreachable_trying_next"
-                    else:
-                        self._logger.error("  No more assemblers! Force exploration...")
-                        # Force back to GATHER to explore for new assemblers
-                        state.assembler_blocked_until_step = state.step_count + 200
-                        return "noop", "all_assemblers_unreachable"
-
-                return "noop", "path_to_assembler_blocked"
+                # DON'T wait for strategies, DON'T check counters - IMMEDIATELY move using observation
+                # The agent can ALWAYS move - sitting still for 30-50 steps is lazy coding
+                action, reason = self._immediate_observation_move(state, obs, "assembler_path_blocked")
+                return action, reason
         else:
             # Can't find assembler - explore
             target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
@@ -1036,7 +1170,13 @@ class PhaseExecutor:
                 action = self.pathfinding_manager.navigate_to_position(state, target)
                 if action:
                     return action.name, "exploring_for_assembler"
-            return "noop", "assembler_not_found"
+                else:
+                    # Exploration pathfinding failed - use immediate observation move
+                    action, reason = self._immediate_observation_move(state, obs, "assembler_exploration_blocked")
+                    return action, reason
+            # No exploration target - move anyway to find assembler
+            action, reason = self._immediate_observation_move(state, obs, "assembler_not_found")
+            return action, reason
 
     def do_deliver(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
         """Execute DELIVER phase: deposit hearts in the chest.
@@ -1133,32 +1273,20 @@ class PhaseExecutor:
                             return alt_action, "navigate_to_chest_avoiding_teammate"
                     return action_name, f"navigate_to_chest_{chest_pos}"
                 else:
-                    # DELIVERY STUCK RECOVERY: Track failures and clear obstacles
-                    state.nav.delivery_path_failures += 1
+                    # DELIVERY PATHFINDING FAILED: Don't wait for counters - immediately move
+                    # Clear map around chest and agent, then use observation to move
+                    self._logger.warning(f"  🚨 DELIVERY PATH BLOCKED: Chest at {chest_pos} unreachable")
 
-                    # After 5 failures, clear dead-ends near chest to enable re-exploration
-                    if state.nav.delivery_path_failures == 5:
-                        self._logger.warning(f"  🚨 DELIVERY STUCK: Clearing dead-ends near chest {chest_pos}")
-                        # Clear dead-ends in 10-cell radius around chest
-                        for dr in range(-10, 11):
-                            for dc in range(-10, 11):
-                                pos = (chest_pos[0] + dr, chest_pos[1] + dc)
-                                state.nav.dead_end_positions.discard(pos)
+                    # Clear dead-ends in radius around chest to help future pathfinding
+                    for dr in range(-10, 11):
+                        for dc in range(-10, 11):
+                            pos = (chest_pos[0] + dr, chest_pos[1] + dc)
+                            state.nav.dead_end_positions.discard(pos)
 
-                    # After 10 failures, try random exploration to break free
-                    if state.nav.delivery_path_failures >= 10:
-                        self._logger.error(
-                            f"  💀 DELIVERY BLOCKED: {state.nav.delivery_path_failures} failures, "
-                            "trying random exploration"
-                        )
-                        directions = ["north", "south", "east", "west"]
-                        random.shuffle(directions)
-                        return directions[0], "delivery_nav_failure_random_walk"
-
-                    return (
-                        "noop",
-                        f"path_to_chest_blocked_attempt_{state.nav.delivery_path_failures}",
-                    )
+                    # IMMEDIATELY move using observation - don't sit still waiting for counters
+                    # The agent can ALWAYS move - sitting still is lazy coding
+                    action, reason = self._immediate_observation_move(state, obs, "chest_path_blocked")
+                    return action, reason
         else:
             # Can't find chest - explore
             target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
@@ -1166,7 +1294,13 @@ class PhaseExecutor:
                 action = self.pathfinding_manager.navigate_to_position(state, target)
                 if action:
                     return action.name, "exploring_for_chest"
-            return "noop", "chest_not_found"
+                else:
+                    # Exploration pathfinding failed - use immediate observation move
+                    action, reason = self._immediate_observation_move(state, obs, "chest_exploration_blocked")
+                    return action, reason
+            # No exploration target - move anyway to find chest
+            action, reason = self._immediate_observation_move(state, obs, "chest_not_found")
+            return action, reason
 
     def do_recharge(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
         """Execute RECHARGE phase: restore energy at chargers.
@@ -1230,9 +1364,11 @@ class PhaseExecutor:
                             return alt_action, "navigate_to_charger_avoiding_teammate"
                     return action_name, f"navigate_to_charger_{charger_pos}"
                 else:
-                    # Path blocked - try different charger
+                    # Path blocked - try different charger next time and move now
                     state.current_recharge_target = None
-                    return "noop", "path_to_charger_blocked_will_retry"
+                    # Don't sit still - move using observation
+                    action, reason = self._immediate_observation_move(state, obs, "charger_path_blocked")
+                    return action, reason
         else:
             # Can't find charger - explore
             target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
@@ -1240,11 +1376,17 @@ class PhaseExecutor:
                 action = self.pathfinding_manager.navigate_to_position(state, target)
                 if action:
                     return action.name, "exploring_for_charger"
-            return "noop", "charger_not_found"
+                else:
+                    # Exploration pathfinding failed - use immediate observation move
+                    action, reason = self._immediate_observation_move(state, obs, "charger_exploration_blocked")
+                    return action, reason
+            # No exploration target - move anyway to find charger
+            action, reason = self._immediate_observation_move(state, obs, "charger_not_found")
+            return action, reason
 
     # Smart Recovery Methods
 
-    def _try_smart_gather_recovery(self, state: HarvestState) -> Optional[tuple[str, str]]:
+    def _try_smart_gather_recovery(self, state: HarvestState, obs: "AgentObservation") -> Optional[tuple[str, str]]:
         """Smart recovery for GATHER phase: navigate to discovered extractors.
 
         When stuck in nav recovery during GATHER phase, use our knowledge of
@@ -1263,6 +1405,18 @@ class PhaseExecutor:
                 f"  🧠 SMART GATHER RECOVERY: Skipping - belief_conf={state.belief.position.confidence:.2f} too low"
             )
             return None  # Let agent explore and re-localize
+
+        # CRITICAL: If agent has been stuck in recovery for 20+ steps with high confidence,
+        # pathfinding-based recovery is FAILING (blocked path, wrong position, etc.)
+        # Fall back to observation-based movement immediately
+        if state.nav.nav_failure_recovery_active:
+            recovery_duration = state.step_count - state.nav.nav_failure_recovery_start_step
+            if recovery_duration >= 20:
+                self._logger.warning(
+                    f"  🧠 SMART RECOVERY: Stuck for {recovery_duration} steps despite high confidence, "
+                    "using observation-based movement"
+                )
+                return self._immediate_observation_move(state, obs, f"smart_recovery_stuck_{recovery_duration}s")
 
         current_pos = (state.row, state.col)
 
@@ -1334,19 +1488,12 @@ class PhaseExecutor:
                     self._logger.info(f"  🧠 SMART RECOVERY: Alternative path to {resource_type} at {pos}")
                     return action.name, f"smart_recovery_alt_to_{resource_type}_at_{pos}"
 
-        # GREEDY MOVEMENT: When pathfinding fails (e.g., blocked by stations), try direct movement
-        # This helps escape dead-end corridors where the only exit is through a station
-        target_pos, resource_type, _ = candidate_extractors[0]
-        greedy_direction = self._get_greedy_direction_toward(state, target_pos)
-        if greedy_direction:
-            self._logger.info(
-                f"  🧠 SMART RECOVERY (GREEDY): Moving {greedy_direction} toward {resource_type} at {target_pos}"
-            )
-            return greedy_direction, f"smart_recovery_greedy_toward_{resource_type}"
+        # ALL pathfinding failed - use immediate observation move instead of greedy direction
+        # Greedy direction might be blocked, causing infinite loops
+        self._logger.warning("  🧠 SMART RECOVERY: All pathfinding failed, using observation move")
+        return self._immediate_observation_move(state, obs, "smart_gather_recovery_all_paths_blocked")
 
-        return None  # Let generic recovery handle
-
-    def _try_smart_assemble_recovery(self, state: HarvestState) -> Optional[tuple[str, str]]:
+    def _try_smart_assemble_recovery(self, state: HarvestState, obs: "AgentObservation") -> Optional[tuple[str, str]]:
         """Smart recovery for ASSEMBLE phase: navigate to assembler.
 
         When stuck in nav recovery during ASSEMBLE phase, use our knowledge of
@@ -1354,6 +1501,7 @@ class PhaseExecutor:
 
         Args:
             state: Current harvest state
+            obs: Current observation
 
         Returns:
             Tuple of (action_name, reason) or None if no smart recovery possible
@@ -1365,6 +1513,18 @@ class PhaseExecutor:
                 f"  🧠 SMART ASSEMBLE RECOVERY: Skipping - belief_conf={state.belief.position.confidence:.2f} too low"
             )
             return None  # Let agent explore and re-localize
+
+        # CRITICAL: If agent has been stuck in recovery for 20+ steps with high confidence,
+        # pathfinding-based recovery is FAILING (blocked path, wrong position, etc.)
+        # Fall back to observation-based movement immediately
+        if state.nav.nav_failure_recovery_active:
+            recovery_duration = state.step_count - state.nav.nav_failure_recovery_start_step
+            if recovery_duration >= 20:
+                self._logger.warning(
+                    f"  🧠 SMART ASSEMBLE RECOVERY: Stuck for {recovery_duration} steps despite high confidence, "
+                    "using observation-based movement"
+                )
+                return self._immediate_observation_move(state, obs, f"smart_assemble_recovery_stuck_{recovery_duration}s")
 
         assembler_pos = state.discovery.stations.assembler
         if not assembler_pos:
@@ -1408,15 +1568,10 @@ class PhaseExecutor:
         if action:
             return action.name, f"smart_recovery_navigate_to_assembler_{assembler_pos}"
 
-        # Pathfinding failed - try greedy direction toward assembler
-        greedy_direction = self._get_greedy_direction_toward(state, assembler_pos)
-        if greedy_direction:
-            self._logger.info(
-                f"  🧠 SMART ASSEMBLE RECOVERY (GREEDY): Moving {greedy_direction} toward assembler"
-            )
-            return greedy_direction, f"smart_recovery_greedy_toward_assembler"
-
-        return None  # Let generic recovery handle
+        # Pathfinding failed - use immediate observation move instead of greedy direction
+        # Greedy direction might be blocked, causing infinite loops
+        self._logger.warning("  🧠 SMART ASSEMBLE RECOVERY: Pathfinding failed, using observation move")
+        return self._immediate_observation_move(state, obs, "smart_assemble_recovery_path_blocked")
 
     # Intelligent Resource Selection
 
