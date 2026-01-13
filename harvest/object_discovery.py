@@ -117,20 +117,17 @@ class ObjectDiscovery:
                 return
 
         # New charger - discover it
+        # Initialize charger quality tracking (single source of truth)
+        state.discovery.charger_info[pos] = ChargerInfo(position=pos)
+
         # Update primary station reference
         if state.discovery.stations["charger"] is None:
             state.discovery.stations["charger"] = pos
             self._logger.info(f"  DISCOVER: Found charger at {pos} (primary)")
 
-        # Track ALL chargers for intelligent energy management
-        state.discovery.discovered_chargers.append(pos)
-        state.discovery.found_initial_charger = True
         self._logger.info(
             f"  DISCOVER: Found charger at {pos} (total chargers: {len(state.discovery.discovered_chargers)})"
         )
-
-        # Initialize charger quality tracking
-        state.discovery.charger_info[pos] = ChargerInfo(position=pos)
 
     def _discover_assembler(self, state: HarvestState, row: int, col: int):
         """Discover an assembler station.
@@ -142,11 +139,7 @@ class ObjectDiscovery:
         """
         pos = (row, col)
 
-        # Always add to discovered_assemblers set (for phase transition logic)
-        if pos not in state.discovery.discovered_assemblers:
-            state.discovery.discovered_assemblers.add(pos)
-            self._logger.info(f"  DISCOVER: Found assembler at {pos}")
-
+        # Only keep ONE assembler position - always use most recent observation
         if state.discovery.stations["assembler"] != pos:
             # CRITICAL: Detect position drift via conflicting station positions
             # If we discover the SAME station at a different position, our position
@@ -195,11 +188,7 @@ class ObjectDiscovery:
         """
         pos = (row, col)
 
-        # Always add to discovered_chests set (for phase transition logic)
-        if pos not in state.discovery.discovered_chests:
-            state.discovery.discovered_chests.add(pos)
-            self._logger.info(f"  DISCOVER: Found chest at {pos}")
-
+        # Only keep ONE chest position - always use most recent observation
         if state.discovery.stations["chest"] != pos:
             # CRITICAL: Detect position drift via conflicting station positions
             if state.discovery.stations["chest"] is not None:

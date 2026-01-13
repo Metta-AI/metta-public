@@ -377,7 +377,7 @@ class PhaseExecutor:
 
                 # Check if we've tried too many times without getting resources
                 # The inventory check at the start of do_gather() will reset this counter on success
-                if attempts >= 5:
+                if attempts >= RecoveryThresholds.FAILED_MOVES_CONCERN:
                     # Extractor is exhausted! Mark it and release claim
                     state.discovery.used_extractors.add(extractor_pos)
                     if extractor_pos in state.resource_claims:
@@ -449,8 +449,8 @@ class PhaseExecutor:
 
                     state.nav.current_claim_nav_failures += 1
 
-                    # Only release claim after 5 consecutive failures to avoid vibe thrashing
-                    if state.nav.current_claim_nav_failures >= 5:
+                    # Only release claim after consecutive failures to avoid vibe thrashing
+                    if state.nav.current_claim_nav_failures >= RecoveryThresholds.FAILED_MOVES_CONCERN:
                         # Multiple failures - release claim and mark blocked
                         failure_count = state.nav.current_claim_nav_failures
                         if extractor_pos in state.resource_claims:
@@ -767,21 +767,10 @@ class PhaseExecutor:
                     )
                     state.discovery.stations["assembler"] = assembler_pos
         else:
-            # Fallback to discovered position if not visible
+            # Use stored position if not visible
             assembler_pos = state.discovery.stations.get("assembler")
-
-            # If primary station is None, use nearest from discovered_assemblers set
-            if not assembler_pos and state.discovery.discovered_assemblers:
-                # Find nearest assembler from discovered set
-                assembler_pos = min(
-                    state.discovery.discovered_assemblers,
-                    key=lambda pos: abs(pos[0] - current_pos[0]) + abs(pos[1] - current_pos[1])
-                )
-                self._logger.info(f"  ASSEMBLER: Using nearest from discovered set: {assembler_pos} (primary station was None)")
-                # Update primary station reference for next time
-                state.discovery.stations["assembler"] = assembler_pos
-            elif assembler_pos:
-                self._logger.debug(f"  ASSEMBLER DEBUG: Using stored position: {assembler_pos} (not in observation)")
+            if assembler_pos:
+                self._logger.debug(f"  ASSEMBLER: Using stored position: {assembler_pos} (not in observation)")
 
         if assembler_pos:
             # Check distance to assembler
@@ -809,9 +798,9 @@ class PhaseExecutor:
 
                         wait_duration = state.step_count - state.vibe_coordination_wait_start
 
-                        # TIMEOUT: If we've waited 20+ steps, give up and try crafting alone
+                        # TIMEOUT: If we've waited too long, give up and try crafting alone
                         # Teammates might not be ready, interested, or able to coordinate
-                        if wait_duration >= 20:
+                        if wait_duration >= RecoveryThresholds.RECOVERY_EXIT_DURATION:
                             self._logger.warning(
                                 f"  ⏰ VIBE COORDINATION TIMEOUT: Waited {wait_duration} steps, "
                                 f"proceeding without coordination"
@@ -867,26 +856,17 @@ class PhaseExecutor:
                 return action_name, f"navigate_to_assembler_{assembler_pos}"
             else:
                 # CRITICAL: Pathfinding failed to this assembler
-                # Remove it from discovered set if path is repeatedly blocked
+                # Clear it immediately - it's at wrong position from drift
                 steps_in_assemble = state.step_count - state.assemble_phase_start_step
 
-                # After 10 steps of failed pathfinding, mark this assembler as unreachable
-                if steps_in_assemble >= 10:
-                    if assembler_pos in state.discovery.discovered_assemblers:
-                        state.discovery.discovered_assemblers.remove(assembler_pos)
-                        state.discovery.stations["assembler"] = None  # Clear so it picks next nearest
-                        self._logger.error(
-                            f"  🚫 UNREACHABLE: Removed assembler at {assembler_pos} "
-                            f"({len(state.discovery.discovered_assemblers)} remaining)"
-                        )
-
-                        # Force explore for new assemblers if none left
-                        if not state.discovery.discovered_assemblers:
-                            self._logger.error("  All assemblers unreachable! Blacklisting for 200 steps")
-                            state.assembler_blocked_until_step = state.step_count + 200
-
-                        # Exit ASSEMBLE phase to let phase manager re-evaluate
-                        return "noop", "assembler_unreachable_removed"
+                # Clear immediately on first failure - don't waste time retrying wrong positions
+                if steps_in_assemble >= 1:
+                    self._logger.error(
+                        f"  🚫 UNREACHABLE: Assembler at {assembler_pos} unreachable, clearing and will explore for new one"
+                    )
+                    state.discovery.stations["assembler"] = None
+                    state.assembler_blocked_until_step = state.step_count + 50
+                    return "noop", "assembler_unreachable_cleared"
 
                 # EMERGENCY NAVIGATION: If pathfinding fails, try multiple recovery strategies
                 # This gives agent a chance to recover when normal pathfinding fails
@@ -1001,19 +981,8 @@ class PhaseExecutor:
                     )
                     state.discovery.stations["chest"] = chest_pos
         else:
-            # Fallback to discovered position if not visible
+            # Use stored position if not visible
             chest_pos = state.discovery.stations.get("chest")
-
-            # If primary station is None, use nearest from discovered_chests set
-            if not chest_pos and state.discovery.discovered_chests:
-                # Find nearest chest from discovered set
-                chest_pos = min(
-                    state.discovery.discovered_chests,
-                    key=lambda pos: abs(pos[0] - current_pos[0]) + abs(pos[1] - current_pos[1])
-                )
-                self._logger.info(f"  CHEST: Using nearest from discovered set: {chest_pos} (primary station was None)")
-                # Update primary station reference for next time
-                state.discovery.stations["chest"] = chest_pos
 
         if chest_pos:
             # Calculate distance to chest

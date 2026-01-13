@@ -234,11 +234,7 @@ class PhaseManager:
 
         # If we have hearts, deliver them
         if state.hearts > 0:
-            # Check both primary station reference AND discovered_chests set
-            has_chest = (
-                state.discovery.stations["chest"] is not None or len(state.discovery.discovered_chests) > 0
-            )
-            if has_chest:
+            if state.discovery.stations["chest"] is not None:
                 return HarvestPhase.DELIVER
             else:
                 # Don't have chest yet, keep gathering to find it
@@ -255,16 +251,9 @@ class PhaseManager:
                 )
                 return HarvestPhase.GATHER
 
-            # Check both primary station reference AND discovered_assemblers set
-            # This handles cases where drift detection prevented setting the primary station
-            has_assembler = (
-                state.discovery.stations["assembler"] is not None or len(state.discovery.discovered_assemblers) > 0
-            )
-            if has_assembler:
+            if state.discovery.stations["assembler"] is not None:
                 self._logger.info(
-                    f"  PHASE: Ready to craft! Has resources and assembler "
-                    f"(station={state.discovery.stations['assembler']}, "
-                    f"discovered={len(state.discovery.discovered_assemblers)})"
+                    f"  PHASE: Ready to craft! Has resources and assembler at {state.discovery.stations['assembler']}"
                 )
                 return HarvestPhase.ASSEMBLE
             else:

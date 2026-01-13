@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
+from .constants import PositionTrackingThresholds
+
 if TYPE_CHECKING:
     from mettagrid.simulator.interface import AgentObservation
 
@@ -80,8 +82,7 @@ class PositionTracker:
                 "silicon": [],
             }
             state.discovery.stations = {"assembler": None, "chest": None, "charger": None}
-            state.discovery.discovered_chargers.clear()
-            state.discovery.charger_info.clear()
+            state.discovery.charger_info.clear()  # Single source of truth for chargers
             state.triangulation_failure_count = 0
             state.nav.consecutive_failed_moves = 0
             state.nav.total_steps_without_motion = 0
@@ -113,21 +114,18 @@ class PositionTracker:
             # Track successful triangulations for early-game stability check
             state.triangulation_success_count += 1
 
-            # POSITION STABILIZATION: Clear discovered stations when position stabilizes
+            # POSITION STABILIZATION: Clear station positions when position stabilizes
             # Early-game discoveries were made at wrong positions due to drift
             # Force re-discovery now that position is reliable
-            if state.triangulation_success_count == 3:
-                discovered_assemblers_count = len(state.discovery.discovered_assemblers)
-                discovered_chests_count = len(state.discovery.discovered_chests)
+            if state.triangulation_success_count == PositionTrackingThresholds.TRIANGULATION_SUCCESS_REQUIRED:
+                has_assembler = state.discovery.stations["assembler"] is not None
+                has_chest = state.discovery.stations["chest"] is not None
 
-                if discovered_assemblers_count > 0 or discovered_chests_count > 0:
+                if has_assembler or has_chest:
                     self._logger.warning(
-                        f"  POSITION STABILIZED: Clearing {discovered_assemblers_count} assemblers and "
-                        f"{discovered_chests_count} chests discovered during position drift. "
-                        f"Will re-discover at correct positions."
+                        f"  POSITION STABILIZED: Clearing stations (assembler={has_assembler}, chest={has_chest}) "
+                        f"discovered during position drift. Will re-discover at correct positions."
                     )
-                    state.discovery.discovered_assemblers.clear()
-                    state.discovery.discovered_chests.clear()
                     state.discovery.stations["assembler"] = None
                     state.discovery.stations["chest"] = None
                     state.discovery.station_alternate_observations["assembler"].clear()
@@ -200,8 +198,7 @@ class PositionTracker:
                 "silicon": [],
             }
             state.discovery.stations = {"assembler": None, "chest": None, "charger": None}
-            state.discovery.discovered_chargers.clear()
-            state.discovery.charger_info.clear()
+            state.discovery.charger_info.clear()  # Single source of truth for chargers
             state.triangulation_failure_count = 0
 
             # Also clear the map - it has wrong wall positions from drift
