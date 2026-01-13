@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Optional
 if TYPE_CHECKING:
     from mettagrid.simulator.interface import AgentObservation
 
+    from .map import MapManager
     from .state import HarvestState
 
 from .state import LandmarkObservation
@@ -40,7 +41,11 @@ class PositionTracker:
         self._logger = logger
 
     def update_position_from_observation(
-        self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]
+        self,
+        state: HarvestState,
+        obs: AgentObservation,
+        tag_names: dict[int, str],
+        map_manager: Optional[MapManager] = None,
     ) -> bool:
         """Update agent position from observation data.
 
@@ -51,6 +56,7 @@ class PositionTracker:
             state: Agent state to update
             obs: Current observation
             tag_names: Mapping of tag IDs to names
+            map_manager: Optional map manager for clearing corrupted map data
 
         Returns:
             True if triangulation succeeded, False if no landmarks found
@@ -117,6 +123,44 @@ class PositionTracker:
             return True
 
         # No triangulation available - will use dead reckoning
+        # Track consecutive triangulation failures
+        state.triangulation_failure_count += 1
+
+        # If triangulation keeps failing, the landmarks are at wrong positions
+        if state.triangulation_failure_count > 50:
+            self._logger.warning(
+                f"  TRIANGULATION FAILURE: {state.triangulation_failure_count} consecutive failures!"
+                f" Clearing all landmarks and map - they were discovered with wrong positions!"
+            )
+            # Clear EVERYTHING - all landmarks are suspect
+            state.discovery.extractors = {
+                "carbon": [],
+                "oxygen": [],
+                "germanium": [],
+                "silicon": [],
+            }
+            state.discovery.stations = {"assembler": None, "chest": None, "charger": None}
+            state.discovery.discovered_chargers.clear()
+            state.discovery.charger_info.clear()
+            state.triangulation_failure_count = 0
+
+            # Also clear the map - it has wrong wall positions from drift
+            if map_manager is not None:
+                from .map import MapCellType
+
+                self._logger.warning("  TRIANGULATION FAILURE: Clearing map data")
+                for r in range(len(map_manager.grid)):
+                    for c in range(len(map_manager.grid[r])):
+                        map_manager.grid[r][c] = MapCellType.UNKNOWN
+
+            # Clear navigation state that might be corrupted
+            state.nav.cached_path = None
+            state.nav.cached_path_target = None
+            state.nav.dead_end_positions.clear()
+            state.nav.junction_positions.clear()
+            state.nav.failed_move_attempts.clear()
+            state.nav.temporarily_blocked_cells.clear()
+
         # Store landmarks and energy anyway for verification
         self._store_landmarks(state, obs, tag_names)
         state.prev_energy = state.energy

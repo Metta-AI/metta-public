@@ -238,6 +238,14 @@ class DiscoveryState:
     # Maps resource_type -> quantity from previous step
     last_inventory_snapshot: dict[str, int] = field(default_factory=dict)
 
+    # Station position correction tracking
+    # When drift is detected, track how many times we see the "alternate" position
+    # If we see it repeatedly, update to the new position (original was likely wrong)
+    # Format: {station_type: {position: consecutive_observation_count}}
+    station_alternate_observations: dict[str, dict[Position, int]] = field(
+        default_factory=lambda: {"assembler": {}, "chest": {}, "charger": {}}
+    )
+
 
 @dataclass
 class NavigationState:
