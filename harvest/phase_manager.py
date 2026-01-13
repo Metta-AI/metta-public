@@ -98,14 +98,25 @@ class PhaseManager:
             else:
                 map_size = "large"
 
-        profile = MissionProfile(map_size=map_size)
+        # Calculate estimated total cells and station density
+        estimated_total_cells = state.map_height * state.map_width
+        num_stations = len(station_positions)
+        station_density = (num_stations / max(1, estimated_total_cells)) * 10000 if num_stations > 0 else 0.0
+
+        profile = MissionProfile(
+            map_size=map_size,
+            estimated_total_cells=estimated_total_cells,
+            station_density=station_density,
+            max_station_distance=max_station_distance,
+        )
 
         self._logger.info(
             f"  PROFILE: Created mission profile - "
             f"map_size={map_size}, "
+            f"total_cells={estimated_total_cells}, "
+            f"station_density={station_density:.2f}, "
             f"max_station_dist={max_station_distance}, "
-            f"recharge_low={profile.recharge_low}, "
-            f"recharge_high={profile.recharge_high}"
+            f"recharge=({profile.recharge_low}, {profile.recharge_high})"
         )
 
         return profile

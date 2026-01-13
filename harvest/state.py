@@ -80,46 +80,104 @@ class ChargerInfo:
 
 @dataclass
 class MissionProfile:
-    """Detected mission characteristics for adaptive thresholds."""
+    """Detected mission characteristics for adaptive thresholds.
+
+    This dataclass stores mission-specific configuration that adapts the agent's
+    behavior based on detected map characteristics. It's created early in the
+    episode and used throughout to scale timeouts, energy thresholds, and recovery
+    strategies appropriately for the mission type.
+    """
 
     map_size: str  # "small", "medium", "large"
     has_caves: bool = False  # Caves detected (complex navigation)
     has_distant_resources: bool = False  # Resources far from spawn
 
+    # Computed metrics (set during profile creation)
+    estimated_total_cells: int = 0  # Estimated map size in cells
+    station_density: float = 1.0  # Stations per 100 cells (1.0 = normal density)
+    max_station_distance: int = 0  # Max Manhattan distance between known stations
+
+    def get_adaptive_threshold(self, name: str) -> int:
+        """Get a threshold value scaled for this mission's characteristics.
+
+        Centralizes threshold lookup and provides consistent scaling based on
+        map size and other mission characteristics.
+
+        Args:
+            name: Threshold name (e.g., "recharge_low", "nav_failure_timeout")
+
+        Returns:
+            Scaled threshold value
+        """
+        from .constants import EnergyThresholds, PhaseTimeouts, RecoveryThresholds
+
+        # Energy thresholds
+        if name == "recharge_critical":
+            return EnergyThresholds.CRITICAL
+        elif name == "recharge_low":
+            if self.map_size == "large":
+                return EnergyThresholds.LARGE_LOW
+            elif self.map_size == "medium":
+                return EnergyThresholds.MEDIUM_LOW
+            return EnergyThresholds.SMALL_LOW
+        elif name == "recharge_high":
+            if self.map_size == "large":
+                return EnergyThresholds.LARGE_HIGH
+            elif self.map_size == "medium":
+                return EnergyThresholds.MEDIUM_HIGH
+            return EnergyThresholds.SMALL_HIGH
+
+        # Navigation failure thresholds
+        elif name == "nav_failure_threshold":
+            base = RecoveryThresholds.LEVEL_1_STEPS
+            if self.map_size == "large":
+                return base  # Full threshold for large maps
+            elif self.map_size == "medium":
+                return int(base * 0.8)  # 80% for medium
+            return int(base * 0.6)  # 60% for small
+
+        # Phase timeouts
+        elif name == "assemble_timeout":
+            base = PhaseTimeouts.ASSEMBLE_TIMEOUT
+            if self.map_size == "large":
+                return int(base * 1.5)  # 50% longer for large maps
+            return base
+        elif name == "recharge_timeout":
+            base = PhaseTimeouts.RECHARGE_TIMEOUT
+            if self.map_size == "large":
+                return int(base * 1.5)
+            return base
+
+        # Exploration thresholds
+        elif name == "exploration_search_radius":
+            if self.map_size == "large":
+                return 300
+            elif self.map_size == "medium":
+                return 200
+            return 100
+
+        # Default: return a reasonable default
+        return 50
+
     @property
     def recharge_critical(self) -> int:
         """Critical energy threshold - MUST recharge immediately."""
-        return 10  # Always critical at very low energy
+        return self.get_adaptive_threshold("recharge_critical")
 
     @property
     def recharge_low(self) -> int:
         """Low energy threshold - enter RECHARGE phase."""
-        # Conservative thresholds - only recharge when actually needed
-        if self.map_size == "large":
-            return 50
-        elif self.map_size == "medium":
-            return 40
-        else:
-            return 30  # Small maps don't need frequent recharging
+        return self.get_adaptive_threshold("recharge_low")
 
     @property
     def recharge_high(self) -> int:
         """High energy threshold - stay in RECHARGE until this level."""
-        # Don't charge to nearly full - waste of time
-        if self.map_size == "large":
-            return 80
-        elif self.map_size == "medium":
-            return 70
-        else:
-            return 60  # Small maps: quick recharge then back to work
+        return self.get_adaptive_threshold("recharge_high")
 
     @property
     def nav_failure_threshold(self) -> int:
         """Steps of navigation failure before triggering recovery."""
-        # Larger maps tolerate longer nav failure periods (pathfinding takes longer)
-        if self.map_size == "large":
-            return 50
-        return 30
+        return self.get_adaptive_threshold("nav_failure_threshold")
 
 
 @dataclass
