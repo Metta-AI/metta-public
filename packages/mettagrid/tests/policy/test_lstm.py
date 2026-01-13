@@ -1,8 +1,6 @@
 """Unit tests for LSTM policy implementation."""
 
-import numpy as np
 import torch
-from gymnasium.spaces import Box
 
 from mettagrid.config.id_map import ObservationFeatureSpec
 from mettagrid.policy.lstm import LSTMPolicy, LSTMPolicyNet
@@ -12,14 +10,13 @@ from mettagrid.simulator import AgentObservation, ObservationToken
 
 def create_mock_policy_env_info() -> PolicyEnvInterface:
     """Create a mock PolicyEnvInterface for testing."""
-    obs_space = Box(low=0, high=255, shape=(7, 7, 3), dtype=np.uint8)
     action_names = ["noop", "move_north", "move_south", "move_east", "move_west", "rotate_cw", "rotate_ccw", "attack"]
     return PolicyEnvInterface(
         obs_features=[],
         tags=[],
         action_names=action_names,
         num_agents=1,
-        observation_space=obs_space,
+        observation_shape=(7, 7, 3),
         obs_width=7,
         obs_height=7,
         assembler_protocols=[],
