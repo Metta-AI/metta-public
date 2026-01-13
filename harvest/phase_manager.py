@@ -241,23 +241,27 @@ class PhaseManager:
                 return HarvestPhase.GATHER
 
         # If we have enough resources, craft hearts
-        if self._has_crafting_resources(state):
+        has_resources = self._has_crafting_resources(state)
+        if has_resources:
             # Check if assembler is temporarily blacklisted due to timeout
             if state.assembler_blocked_until_step > state.step_count:
                 # Assembler is blacklisted - stay in GATHER to explore more
                 steps_remaining = state.assembler_blocked_until_step - state.step_count
-                self._logger.debug(
-                    f"  PHASE: Assembler blacklisted for {steps_remaining} more steps, staying in GATHER"
+                self._logger.warning(
+                    f"  ⚠️ BLOCKED: Have all resources but assembler blacklisted for {steps_remaining} steps!"
                 )
                 return HarvestPhase.GATHER
 
             if state.discovery.stations.assembler is not None:
                 self._logger.info(
-                    f"  PHASE: Ready to craft! Has resources and assembler at {state.discovery.stations.assembler}"
+                    f"  ✅ PHASE: Ready to craft! Has resources and assembler at {state.discovery.stations.assembler}"
                 )
                 return HarvestPhase.ASSEMBLE
             else:
                 # Don't have assembler yet, keep gathering to find it
+                self._logger.warning(
+                    f"  ⚠️ NO ASSEMBLER: Have all resources but assembler position unknown!"
+                )
                 return HarvestPhase.GATHER
 
         # Otherwise, gather resources

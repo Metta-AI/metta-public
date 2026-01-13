@@ -205,14 +205,19 @@ class PhaseExecutor:
         # Check if ALL resources are collected
         if not carbon_needed and not oxygen_needed and not germanium_needed and not silicon_needed:
             # Should have already transitioned to ASSEMBLE phase
+            self._logger.warning(
+                f"  🎉 ALL RESOURCES GATHERED! C:{state.carbon}/{recipe_carbon} O:{state.oxygen}/{recipe_oxygen} "
+                f"G:{state.germanium}/{recipe_germanium} Si:{state.silicon}/{recipe_silicon} - "
+                f"Should transition to ASSEMBLE!"
+            )
             return "noop", "gather_complete_but_phase_not_updated"
 
-        # STUCK DETECTION: If agent has 3/4 resources but missing one for 50+ steps, force exploration
+        # STUCK DETECTION: If agent has 3/4 resources but missing one for 30+ steps, force exploration
         resources_complete = sum([not carbon_needed, not oxygen_needed, not germanium_needed, not silicon_needed])
         if resources_complete >= 3:
             if state.partial_resources_since_step == 0:
                 state.partial_resources_since_step = state.step_count
-            elif state.step_count - state.partial_resources_since_step > 50:
+            elif state.step_count - state.partial_resources_since_step > 30:
                 steps_stuck = state.step_count - state.partial_resources_since_step
                 self._logger.warning(
                     f"  ⚠️ STUCK: Have 3/4 resources for {steps_stuck} steps! Forcing exploration for 100 steps."
@@ -281,9 +286,25 @@ class PhaseExecutor:
             unclaimed = self.team_coordinator.get_unclaimed_extractors(state, resource_type)
             for extractor in unclaimed:
                 if extractor.resource_type in (resource_type, f"{resource_type}_a"):
-                    # INTELLIGENT EXTRACTION: Skip exhausted extractors
+                    # INTELLIGENT EXTRACTION: Check if extractor can be revisited
                     if extractor.position in state.discovery.used_extractors:
-                        continue  # Skip known exhausted extractors
+                        # Check if this extractor is scheduled for revisit and ready
+                        if extractor.position in state.discovery.extractors_to_revisit:
+                            revisit_info = state.discovery.extractors_to_revisit[extractor.position]
+                            if state.step_count >= revisit_info.revisit_after_step:
+                                # Ready to revisit! Remove from used list
+                                state.discovery.used_extractors.discard(extractor.position)
+                                del state.discovery.extractors_to_revisit[extractor.position]
+                                self._logger.info(
+                                    f"  ♻️  REVISIT: Extractor at {extractor.position} ({resource_type}) "
+                                    f"ready after {state.step_count - revisit_info.revisit_after_step + 500} step cooldown"
+                                )
+                            else:
+                                # Not ready yet - skip for now
+                                continue
+                        else:
+                            # Marked as used but no revisit scheduled - skip permanently
+                            continue
 
                     # Skip if this extractor was recently blocked
                     if extractor.position in state.discovery.blocked_extractors:
@@ -346,12 +367,6 @@ class PhaseExecutor:
             # Calculate Manhattan distance to extractor
             distance = abs(current_pos[0] - extractor_pos[0]) + abs(current_pos[1] - extractor_pos[1])
 
-            # DEBUG: Log distance calculation to diagnose extraction bug
-            self._logger.debug(
-                f"  🔍 DISTANCE CHECK: current_pos={current_pos}, extractor_pos={extractor_pos}, "
-                f"distance={distance}, resource={my_claim.resource_type}"
-            )
-
             if distance == 0:
                 # We're ON the extractor - NOOP to continue extraction cycle
                 # INTELLIGENT EXTRACTION: Track attempts to detect exhausted extractors
@@ -361,13 +376,26 @@ class PhaseExecutor:
                 # Use 20 attempts instead of 5 to allow for cooldown periods
                 # The inventory check at the start of do_gather() will reset this counter on success
                 if attempts >= 20:
-                    # Extractor is exhausted or cooldown is very long! Mark it and release claim
+                    # Extractor has long cooldown or is temporarily exhausted
+                    # Schedule for revisit after 500 steps instead of marking permanently used
+                    resource_type = my_claim.resource_type.replace("_a", "") if my_claim else "unknown"
+                    revisit_step = state.step_count + 500
+                    DiscoveryStateManager.add_extractor_to_revisit(
+                        state.discovery,
+                        extractor_pos,
+                        ExtractorRevisit(
+                            position=extractor_pos,
+                            resource_type=resource_type,
+                            revisit_after_step=revisit_step,
+                        ),
+                    )
                     DiscoveryStateManager.mark_extractor_used(state.discovery, extractor_pos)
                     if extractor_pos in state.resource_claims:
                         del state.resource_claims[extractor_pos]
                     DiscoveryStateManager.clear_extraction_attempts(state.discovery, extractor_pos)
                     self._logger.warning(
-                        f"  🚫 EXHAUSTED: Extractor at {extractor_pos} exhausted after {attempts} attempts"
+                        f"  ⏰ COOLDOWN: Extractor at {extractor_pos} ({resource_type}) has long cooldown, "
+                        f"scheduled for revisit in 500 steps (step {revisit_step})"
                     )
                     return "noop", f"released_exhausted_extractor_{extractor_pos}"
 
@@ -437,9 +465,27 @@ class PhaseExecutor:
                         failure_count = state.nav.current_claim_nav_failures
                         if extractor_pos in state.resource_claims:
                             del state.resource_claims[extractor_pos]
-                        DiscoveryStateManager.mark_extractor_blocked(
-                            state.discovery, extractor_pos, state.step_count
-                        )
+
+                        # Track how many times this extractor has been blocked
+                        block_count = state.discovery.extractor_block_count.get(extractor_pos, 0) + 1
+                        state.discovery.extractor_block_count[extractor_pos] = block_count
+
+                        if block_count >= 3:
+                            # Extractor has been blocked 3+ times - permanently mark as inaccessible
+                            DiscoveryStateManager.mark_extractor_used(state.discovery, extractor_pos)
+                            self._logger.warning(
+                                f"  🚫 PERMANENTLY BLOCKED: Extractor at {extractor_pos} blocked {block_count} times, "
+                                f"marking as permanently inaccessible"
+                            )
+                        else:
+                            # Temporarily block (will unblock after 100 steps)
+                            DiscoveryStateManager.mark_extractor_blocked(
+                                state.discovery, extractor_pos, state.step_count
+                            )
+                            self._logger.warning(
+                                f"  ⏸️  TEMP BLOCKED: Extractor at {extractor_pos} blocked (attempt {block_count}/3)"
+                            )
+
                         state.nav.current_claim_nav_failures = 0
                         state.nav.last_claim_position = None
                         return "noop", f"released_claim_after_{failure_count}_failures"

@@ -27,6 +27,11 @@ from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 from mettagrid.simulator import Action
 from mettagrid.simulator.interface import AgentObservation
 
+from .adaptation import MissionAdapter, AdaptiveThresholds
+from .belief import BeliefState, BeliefUpdater
+from .coordination import VibeProtocol
+from .planning import HTNPlanner
+from .recovery_unified import RecoveryController
 from .constants import (
     DIRECTION_DELTAS,
     DeadEndThresholds,
@@ -145,6 +150,28 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self.pathfinding_manager: PathfindingManager
         self.phase_executor: PhaseExecutor
 
+        # Belief system - probabilistic state for uncertain quantities
+        # Tracks position and object locations with confidence levels
+        self.belief_updater = BeliefUpdater(self._obs_hr, self._obs_wr, self._logger)
+
+        # Unified recovery controller (Phase 2 refactoring)
+        # Runs alongside existing recovery systems for gradual migration
+        self.recovery_controller = RecoveryController(self._logger)
+
+        # Mission adapter (Phase 3 refactoring)
+        # Extracts configuration from environment at initialization
+        self.mission_adapter = MissionAdapter(policy_env_info, self._logger)
+        self.adaptive_thresholds: AdaptiveThresholds | None = None  # Set when map size known
+
+        # HTN Planner (Phase 4 refactoring)
+        # Provides structured task decomposition alongside phase-based logic
+        self.htn_planner = HTNPlanner(self._logger)
+        self.use_htn_planning = False  # Disabled by default, enable for testing
+
+        # Vibe Protocol (Phase 5 refactoring)
+        # Structured vibe-based coordination for multi-agent missions
+        self.vibe_protocol = VibeProtocol(agent_id, self._logger)
+
     def initial_agent_state(self) -> HarvestState:
         """Initialize state for the agent."""
         self._tag_names = self._policy_env_info.tag_id_to_name
@@ -183,25 +210,12 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Initialize comprehensive dead-end escape manager
         self.deadend_manager = DeadEndEscapeManager(self._logger, action_dict, self._move_deltas)
 
-        # Initialize heart recipe from assembler protocols
+        # Get heart recipe from mission adapter (Phase 3: extracted at init time)
         heart_recipe = None
-        if self._verbose:
-            self._logger.debug(f"Found {len(self._policy_env_info.assembler_protocols)} assembler protocols")
-        for protocol in self._policy_env_info.assembler_protocols:
-            if protocol.output_resources.get("heart", 0) > 0:
-                recipe = dict(protocol.input_resources)
-                recipe.pop("energy", None)  # Energy is not a gatherable resource
-
-                # Validate recipe: must require at least one extractable resource
-                has_valid_resources = any(
-                    recipe.get(resource, 0) > 0 for resource in ["carbon", "oxygen", "germanium", "silicon"]
-                )
-
-                if has_valid_resources:
-                    heart_recipe = recipe
-                    if self._verbose:
-                        self._logger.info(f"Selected heart recipe: {heart_recipe}")
-                    break
+        if self.mission_adapter.recipe.requirements:
+            heart_recipe = dict(self.mission_adapter.recipe.requirements)
+            if self._verbose:
+                self._logger.info(f"Selected heart recipe from adapter: {heart_recipe}")
 
         # Use larger map size to handle big maps
         map_size = 500
@@ -218,6 +232,12 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         )
         # Set heart_recipe on discovery state (moved from HarvestState to DiscoveryState)
         DiscoveryStateManager.set_heart_recipe(state.discovery, heart_recipe)
+
+        # Initialize belief state for probabilistic position tracking
+        # The belief system tracks UNCERTAIN state (position, object locations)
+        # It does NOT track facts like inventory or energy (those are directly observable)
+        state.belief = BeliefState()
+        state.belief.position.reset(center, center, variance=25.0, confidence=0.3)
 
         # Initialize MapManager now that we have map dimensions
         self.map_manager = MapManager(
@@ -295,6 +315,19 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Update position from last move action (triangulation + particle filter + dead reckoning)
         triangulated = self._update_position_from_last_move(state, obs)
 
+        # Update belief state from position tracking results
+        # The belief system provides confidence-based gating for map updates
+        if state.belief is not None:
+            # Sync triangulation results to belief
+            if triangulated:
+                state.belief.position.update_from_triangulation(
+                    state.row, state.col, observation_variance=1.0, step_count=state.step_count
+                )
+            else:
+                # No triangulation - confidence decays
+                state.belief.position.confidence *= 0.98
+            state.belief.update_step(state.step_count)
+
         # Manage breadcrumb trail for navigation fallback
         self._manage_breadcrumbs(state, triangulated)
 
@@ -306,13 +339,16 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Update map from current observation - ONLY when position is reliable
         # This prevents map corruption from observations taken at wrong positions
-        # Conditions for map update:
-        # 1. Position stabilized (3+ successful triangulations), OR
-        # 2. Early game with triangulation this step AND navigation working (<5 failures)
+        # Uses BOTH legacy heuristics AND belief-based confidence for robustness:
+        # - Legacy: triangulation count + nav failure tracking
+        # - Belief: Gaussian confidence with principled thresholds
         position_stable = state.triangulation_success_count >= PositionTrackingThresholds.TRIANGULATION_SUCCESS_REQUIRED
         early_game_ok = triangulated and state.nav.consecutive_failed_moves < RecoveryThresholds.FAILED_MOVES_CONCERN
+        belief_allows = state.belief is not None and state.belief.can_update_map()
 
-        if position_stable or early_game_ok:
+        # Allow map update if EITHER legacy heuristics OR belief system approves
+        # This ensures we don't regress on existing behavior while adding belief-based safety
+        if position_stable or early_game_ok or belief_allows:
             self.map_manager.update_from_observation(state)
 
             # PERFORMANCE OPTIMIZATION: Incremental sync - only update cells that changed
@@ -359,19 +395,31 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         if state.mission_profile is None and state.step_count >= 3:
             state.mission_profile = self.phase_manager.create_mission_profile(state, self.map_manager)
             if state.mission_profile:
+                # Create adaptive thresholds based on detected map size (Phase 3)
+                self.adaptive_thresholds = AdaptiveThresholds(
+                    adapter=self.mission_adapter,
+                    map_size=state.mission_profile.map_size,
+                )
                 self._logger.info(
                     f"  ★ DETECTED MISSION: map_size={state.mission_profile.map_size}, "
                     f"extent={state.observed_map_extent}, "
                     f"recharge_thresholds=({state.mission_profile.recharge_low},"
-                    f"{state.mission_profile.recharge_high})"
+                    f"{state.mission_profile.recharge_high}), "
+                    f"team={self.mission_adapter.team.num_agents} agents"
                 )
 
         # Log current state (rate limited)
         if self._should_log_this_step(state):
+            belief_info = ""
+            if state.belief is not None:
+                belief_info = f" belief_conf={state.belief.position.confidence:.2f}"
+            recovery_info = f" recovery={self.recovery_controller.state.name}"
+            if self.recovery_controller.evidence.confidence > 0.2:
+                recovery_info += f"({self.recovery_controller.evidence.confidence:.2f})"
             self._logger.debug(
                 f"Step {state.step_count}: pos=({state.row},{state.col}) energy={state.energy} "
                 f"phase={state.phase.value} inv=(C:{state.carbon} O:{state.oxygen} "
-                f"G:{state.germanium} Si:{state.silicon} H:{state.hearts})"
+                f"G:{state.germanium} Si:{state.silicon} H:{state.hearts}){belief_info}{recovery_info}"
             )
 
         # DISABLED: Triangulation causes catastrophic drift
@@ -385,6 +433,13 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         assert self.position_tracker is not None
         self.position_tracker.update_position_history(state)
+
+        # Update unified recovery controller (runs alongside existing systems)
+        # This accumulates evidence and maintains recovery state machine
+        moved = self.position_tracker.check_if_moved(state)
+        obs_hash = hash(tuple(tok.value for tok in obs.tokens[:10])) if obs.tokens else 0
+        in_dead_end = self.deadend_manager.is_in_dead_end_corridor(state, self.map_manager)
+        self.recovery_controller.update(state, state.belief, moved, obs_hash, in_dead_end)
 
         # Detect and handle navigation failures - may return early with desperate recovery action
         desperate_action = self._detect_and_handle_nav_failures(state, current_pos)
@@ -496,13 +551,19 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 state.recharge_blocked_until_step = state.step_count + PhaseTimeouts.BLACKLIST_DURATION
                 self._logger.warning(
                     f"  PHASE TIMEOUT: Navigation failing in RECHARGE for {steps_in_recharge} steps! "
-                    f"Forcing transition to GATHER to explore for chargers. "
-                    f"RECHARGE blacklisted until step {state.recharge_blocked_until_step}."
+                    f"Blacklisting RECHARGE until step {state.recharge_blocked_until_step}."
                 )
                 state.current_recharge_target = None
                 NavigationStateManager.clear_cached_path(state.nav)
                 state.recharge_phase_start_step = state.step_count
-                self.phase_manager.transition_phase(state, HarvestPhase.GATHER, "recharge_timeout")
+
+                # Check what phase we should actually go to (might have all resources for ASSEMBLE!)
+                next_phase = self.phase_manager.determine_next_phase(state, state.mission_profile)
+                if next_phase != HarvestPhase.RECHARGE:  # Don't stay in recharge since we just timed out
+                    self.phase_manager.transition_phase(state, next_phase, "recharge_timeout")
+                else:
+                    # If determine_next_phase wants to stay in recharge, override to GATHER since we timed out
+                    self.phase_manager.transition_phase(state, HarvestPhase.GATHER, "recharge_timeout")
         else:
             # Not in RECHARGE - reset the tracking
             state.recharge_phase_start_step = state.step_count

@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from mettagrid.simulator import Action
     from mettagrid.simulator.interface import AgentObservation
 
+    from .belief import BeliefState
+
 from .team_coordinator import (
     CraftQueueEntry,
     ResourceClaim,
@@ -296,6 +298,10 @@ class DiscoveryState:
     # Blocked extractor tracking - extractors with path failures
     blocked_extractors: dict[Position, int] = field(default_factory=dict)
 
+    # Track how many times each extractor has been blocked for navigation failures
+    # After 3+ blocks, permanently mark as inaccessible
+    extractor_block_count: dict[Position, int] = field(default_factory=dict)
+
     # Temporarily blacklisted extractors (short blacklist to try alternatives)
     blacklisted_extractors: dict[Position, int] = field(default_factory=dict)
 
@@ -412,6 +418,12 @@ class HarvestState:
 
     # Discovery state (world knowledge - grouped in separate dataclass)
     discovery: DiscoveryState = field(default_factory=DiscoveryState)
+
+    # Belief state (probabilistic world model)
+    # NOTE: This is Optional because it's initialized lazily in harvest_policy.py
+    # once the BeliefUpdater is available. The belief system tracks UNCERTAIN state
+    # (position, object locations) - NOT facts like inventory or energy.
+    belief: Optional["BeliefState"] = None
 
     # Position (relative to starting position)
     row: int = 0
