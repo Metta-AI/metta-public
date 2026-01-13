@@ -88,19 +88,8 @@ class StateTracker:
                     if world_pos not in state.discovery.charger_info:
                         state.discovery.charger_info[world_pos] = ChargerInfo(position=world_pos)
 
-            # Discover extractors
-            for resource_type in ["carbon", "oxygen", "germanium", "silicon"]:
-                if f"{resource_type}_extractor" in tag_name:
-                    extractor_key = f"{resource_type}_extractors"
-                    if extractor_key not in state.discovery.discovered_extractors:
-                        state.discovery.discovered_extractors[extractor_key] = set()
-
-                    if world_pos not in state.discovery.discovered_extractors[extractor_key]:
-                        state.discovery.discovered_extractors[extractor_key].add(world_pos)
-                        self._logger.info(f"  ★ DISCOVERED {resource_type} extractor at {world_pos}")
-
-                        # Track that we found this resource type
-                        state.discovery.found_resource_types.add(resource_type)
+            # Note: Extractor discovery is handled by ObjectDiscovery.discover_objects_from_observation()
+            # which creates proper ExtractorInfo objects in state.discovery.extractors
 
             # Discover assembler
             if "assembler" in tag_name:

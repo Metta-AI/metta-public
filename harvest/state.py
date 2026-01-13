@@ -133,7 +133,7 @@ class DiscoveryState:
     - Charger quality tracking
     """
 
-    # Discovered extractors by resource type
+    # Discovered extractors by resource type (list of ExtractorInfo)
     extractors: dict[str, list] = field(
         default_factory=lambda: {
             "carbon": [],
@@ -142,19 +142,6 @@ class DiscoveryState:
             "silicon": [],
         }
     )
-
-    # Legacy fields for compatibility with older managers
-    discovered_extractors: dict[str, set[Position]] = field(
-        default_factory=lambda: {
-            "carbon_extractors": set(),
-            "oxygen_extractors": set(),
-            "germanium_extractors": set(),
-            "silicon_extractors": set(),
-        }
-    )
-
-    # Intelligent resource memory: position -> metadata dict
-    extractor_memory: dict[Position, dict] = field(default_factory=dict)
 
     # Proactive revisiting: extractors to check back on
     extractors_to_revisit: dict[Position, ExtractorRevisit] = field(default_factory=dict)

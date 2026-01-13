@@ -212,6 +212,36 @@ class PhaseExecutor:
         Returns:
             Tuple of (action_name, reason)
         """
+        # INTELLIGENT EXTRACTION: Detect if last extraction succeeded
+        # Compare current inventory to snapshot from previous step
+        if state.discovery.last_inventory_snapshot:
+            for resource_type in ["carbon", "oxygen", "germanium", "silicon"]:
+                last_amount = state.discovery.last_inventory_snapshot.get(resource_type, 0)
+                current_amount = getattr(state, resource_type, 0)
+
+                # Check if we gained resources from extraction
+                if current_amount > last_amount:
+                    # Extraction succeeded! Reset failure counter for current claim
+                    if state.resource_claims:
+                        for claim in state.resource_claims.values():
+                            if claim.agent_id == state.agent_id:
+                                extractor_pos = claim.extractor_position
+                                if extractor_pos in state.discovery.extraction_attempts:
+                                    del state.discovery.extraction_attempts[extractor_pos]
+                                self._logger.info(
+                                    f"  ✅ EXTRACTED: +{current_amount - last_amount} {resource_type} "
+                                    f"from {extractor_pos}"
+                                )
+                                break
+
+        # Update inventory snapshot for next step
+        state.discovery.last_inventory_snapshot = {
+            "carbon": state.carbon,
+            "oxygen": state.oxygen,
+            "germanium": state.germanium,
+            "silicon": state.silicon,
+        }
+
         # Determine which resources we need (check ALL 4 resources)
         recipe_carbon = state.discovery.heart_recipe.get("carbon", 1) if state.discovery.heart_recipe else 1
         recipe_oxygen = state.discovery.heart_recipe.get("oxygen", 1) if state.discovery.heart_recipe else 1
@@ -228,20 +258,44 @@ class PhaseExecutor:
             # Should have already transitioned to ASSEMBLE phase
             return "noop", "gather_complete_but_phase_not_updated"
 
-        # ADAPTIVE GATHERING: Prioritize resources we need AND have discovered extractors for
-        # This allows agent to gather whatever it finds first, instead of requiring a fixed order
+        # INTELLIGENT RESOURCE PRIORITIZATION:
+        # 1. Resources we have ZERO of (critical - prevents getting stuck with unbalanced inventory)
+        # 2. Resources we need more of (by deficit amount)
+        # 3. Consider scarcity (prefer abundant resources to reduce agent conflicts)
         target_extractors = []
-        resource_priority = []
 
-        # Build priority list of needed resources
+        # Calculate deficit for each resource
+        resource_deficits = []
         if carbon_needed:
-            resource_priority.append("carbon")
+            deficit = recipe_carbon - state.carbon
+            resource_deficits.append(("carbon", deficit, state.carbon))
         if oxygen_needed:
-            resource_priority.append("oxygen")
+            deficit = recipe_oxygen - state.oxygen
+            resource_deficits.append(("oxygen", deficit, state.oxygen))
         if germanium_needed:
-            resource_priority.append("germanium")
+            deficit = recipe_germanium - state.germanium
+            resource_deficits.append(("germanium", deficit, state.germanium))
         if silicon_needed:
-            resource_priority.append("silicon")
+            deficit = recipe_silicon - state.silicon
+            resource_deficits.append(("silicon", deficit, state.silicon))
+
+        # SMART PRIORITY: First prioritize resources we have ZERO of (most critical)
+        # Then sort by deficit amount (how much we need)
+        zero_inventory = [r for r in resource_deficits if r[2] == 0]  # Resources with 0 inventory
+        nonzero_inventory = [r for r in resource_deficits if r[2] > 0]  # Resources we have some of
+
+        # Sort zero-inventory by deficit (largest first), then non-zero by deficit
+        zero_inventory.sort(key=lambda x: x[1], reverse=True)
+        nonzero_inventory.sort(key=lambda x: x[1], reverse=True)
+
+        # Build final priority list: zero-inventory first, then by deficit
+        resource_priority = [r[0] for r in zero_inventory] + [r[0] for r in nonzero_inventory]
+
+        self._logger.debug(
+            f"  🎯 RESOURCE PRIORITY: {resource_priority} "
+            f"(inventory: C:{state.carbon}/{recipe_carbon} O:{state.oxygen}/{recipe_oxygen} "
+            f"G:{state.germanium}/{recipe_germanium} Si:{state.silicon}/{recipe_silicon})"
+        )
 
         # Find unclaimed extractors for ALL needed resource types
         # Filter out recently blocked extractors (blocked within last 100 steps)
@@ -249,6 +303,10 @@ class PhaseExecutor:
             unclaimed = self.team_coordinator.get_unclaimed_extractors(state, resource_type)
             for extractor in unclaimed:
                 if extractor.resource_type in (resource_type, f"{resource_type}_a"):
+                    # INTELLIGENT EXTRACTION: Skip exhausted extractors
+                    if extractor.position in state.discovery.used_extractors:
+                        continue  # Skip known exhausted extractors
+
                     # Skip if this extractor was recently blocked
                     if extractor.position in state.discovery.blocked_extractors:
                         blocked_step = state.discovery.blocked_extractors[extractor.position]
@@ -292,9 +350,14 @@ class PhaseExecutor:
             needed_amount = state.discovery.heart_recipe.get(claimed_resource, 1) if state.discovery.heart_recipe else 1
 
             if current_amount >= needed_amount:
-                # We already have enough of this resource - release the claim
+                # MULTI-AGENT COORDINATION: Release claim so teammates can use this extractor
+                # We have enough of this resource - let others claim it
                 if my_claim.extractor_position in state.resource_claims:
                     del state.resource_claims[my_claim.extractor_position]
+                self._logger.info(
+                    f"  🤝 RELEASED: Extractor at {my_claim.extractor_position} ({claimed_resource}) "
+                    f"- have {current_amount}/{needed_amount}, letting teammates use it"
+                )
                 my_claim = None
 
         if my_claim:
@@ -308,9 +371,29 @@ class PhaseExecutor:
 
             if distance <= 1:
                 # We're adjacent (or on same spot) - use NOOP to extract
+                # INTELLIGENT EXTRACTION: Track attempts to detect exhausted extractors
+                attempts = state.discovery.extraction_attempts.get(extractor_pos, 0)
+
+                # Check if we've tried too many times without getting resources
+                # The inventory check at the start of do_gather() will reset this counter on success
+                if attempts >= 5:
+                    # Extractor is exhausted! Mark it and release claim
+                    state.discovery.used_extractors.add(extractor_pos)
+                    if extractor_pos in state.resource_claims:
+                        del state.resource_claims[extractor_pos]
+                    if extractor_pos in state.discovery.extraction_attempts:
+                        del state.discovery.extraction_attempts[extractor_pos]
+                    self._logger.warning(
+                        f"  🚫 EXHAUSTED: Extractor at {extractor_pos} exhausted after {attempts} attempts"
+                    )
+                    return "noop", f"released_exhausted_extractor_{extractor_pos}"
+
+                # Increment attempt counter (will be reset on successful extraction)
+                state.discovery.extraction_attempts[extractor_pos] = attempts + 1
+
                 return (
                     "noop",
-                    f"extracting_{my_claim.resource_type}_from_{extractor_pos}",
+                    f"extracting_{my_claim.resource_type}_from_{extractor_pos}_attempt_{attempts + 1}",
                 )
             else:
                 # Navigate ADJACENT to the extractor (agents use extractors from adjacent cells)

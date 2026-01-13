@@ -191,8 +191,6 @@ class ObjectDiscovery:
             resource_type: Resource type ("carbon", "oxygen", "germanium", "silicon")
             obs_location: Location in observation where extractor was seen
         """
-        from .types import ExtractorInfo
-
         pos = (row, col)
 
         # Check if already discovered
@@ -201,20 +199,7 @@ class ObjectDiscovery:
                 # Update extractor state from observation
                 if state.current_obs is not None:
                     self._update_extractor_state(extractor, state.current_obs, obs_location)
-
-                # INTELLIGENT MEMORY UPDATE: Refresh extractor metadata
-                cooldown_end_step = state.step_count + extractor.cooldown_remaining
-                if pos in state.discovery.extractor_memory:
-                    # Update existing memory entry
-                    state.discovery.extractor_memory[pos].update(
-                        {
-                            "cooldown_end_step": cooldown_end_step,
-                            "last_seen_step": state.step_count,
-                            "cooldown_remaining": extractor.cooldown_remaining,
-                            "clipped": extractor.clipped,
-                            "remaining_uses": extractor.remaining_uses,
-                        }
-                    )
+                    extractor.last_seen_step = state.step_count
                 return
 
         # New extractor - discover it
@@ -231,18 +216,6 @@ class ObjectDiscovery:
 
         state.discovery.extractors[resource_type].append(extractor)
         state.discovery.found_resource_types.add(resource_type)
-
-        # INTELLIGENT MEMORY: Store extractor with full metadata for smart routing
-        cooldown_end_step = state.step_count + extractor.cooldown_remaining
-        state.discovery.extractor_memory[pos] = {
-            "resource_type": resource_type,
-            "cooldown_end_step": cooldown_end_step,
-            "last_seen_step": state.step_count,
-            "times_used": 0,
-            "cooldown_remaining": extractor.cooldown_remaining,
-            "clipped": extractor.clipped,
-            "remaining_uses": extractor.remaining_uses,
-        }
 
         # SCARCITY DETECTION: Update after discovering new extractor
         self._update_scarcity_tracking(state)

@@ -83,11 +83,14 @@ class ResourceManager:
         Returns:
             List of extractor positions
         """
-        extractor_key = f"{resource_type}_extractors"
-        all_extractors = state.discovery.discovered_extractors.get(extractor_key, set())
+        extractor_list = state.discovery.extractors.get(resource_type, [])
 
-        # Filter out used extractors
-        available = [pos for pos in all_extractors if pos not in state.discovery.used_extractors]
+        # Filter out used extractors and extract positions
+        available = [
+            ext.position
+            for ext in extractor_list
+            if ext.position not in state.discovery.used_extractors and not ext.clipped
+        ]
 
         return available
 

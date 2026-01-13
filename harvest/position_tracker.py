@@ -80,12 +80,6 @@ class PositionTracker:
                         "germanium": [],
                         "silicon": [],
                     }
-                    state.discovery.discovered_extractors = {
-                        "carbon_extractors": set(),
-                        "oxygen_extractors": set(),
-                        "germanium_extractors": set(),
-                        "silicon_extractors": set(),
-                    }
                     state.discovery.stations = {"assembler": None, "chest": None, "charger": None}
                     state.triangulation_failure_count = 0
                     return False  # Force dead reckoning after clearing landmarks
@@ -112,12 +106,6 @@ class PositionTracker:
                         "oxygen": [],
                         "germanium": [],
                         "silicon": [],
-                    }
-                    state.discovery.discovered_extractors = {
-                        "carbon_extractors": set(),
-                        "oxygen_extractors": set(),
-                        "germanium_extractors": set(),
-                        "silicon_extractors": set(),
                     }
 
             # Store landmarks for next step's verification
@@ -461,7 +449,9 @@ class PositionTracker:
             # Check if this matches any known landmark
             for landmark_world_pos, landmark_name in known_landmarks.items():
                 # EXACT match by landmark type
-                landmark_type = landmark_name.lower().replace("_", " ")
+                # CRITICAL FIX: Don't modify landmark_name for matching - tag_names use underscores!
+                # The bug: converting "carbon_extractor" to "carbon extractor" breaks matching
+                landmark_type = landmark_name.lower()
                 if landmark_type in tag_name:
                     if obs_pos not in obs_landmarks:
                         obs_landmarks[obs_pos] = []
