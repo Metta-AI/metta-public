@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .discovery_state_manager import DiscoveryStateManager
 from .state import ChargerInfo
 from .types import ExtractorInfo
 
@@ -139,14 +140,8 @@ class ObjectDiscovery:
                 )
                 return
 
-        # New charger - discover it
-        # Initialize charger quality tracking (single source of truth)
-        state.discovery.charger_info[pos] = ChargerInfo(position=pos)
-
-        # Update primary station reference
-        if state.discovery.stations.charger is None:
-            state.discovery.stations.charger = pos
-            self._logger.info(f"  DISCOVER: Found charger at {pos} (primary)")
+        # New charger - discover it using manager
+        DiscoveryStateManager.register_charger(state.discovery, pos, ChargerInfo(position=pos))
 
         self._logger.info(
             f"  DISCOVER: Found charger at {pos} (total chargers: {len(state.discovery.discovered_chargers)})"
@@ -177,9 +172,9 @@ class ObjectDiscovery:
                 # multiple times (self-correction when original was wrong).
                 if distance > 2:
                     # Track consecutive observations at this alternate position
-                    alt_obs = state.discovery.station_alternate_observations["assembler"]
-                    alt_obs[pos] = alt_obs.get(pos, 0) + 1
-                    obs_count = alt_obs[pos]
+                    obs_count = DiscoveryStateManager.add_alternate_observation(
+                        state.discovery, "assembler", pos
+                    )
 
                     # If we keep seeing it at this position, update (original was likely wrong)
                     if obs_count >= 3:
@@ -187,8 +182,8 @@ class ObjectDiscovery:
                             f"  POSITION CORRECTION: Updating assembler from {old_pos} to {pos} "
                             f"(seen {obs_count}x at new position - original was likely wrong)"
                         )
-                        state.discovery.station_alternate_observations["assembler"].clear()
-                        state.discovery.stations.assembler = pos
+                        DiscoveryStateManager.clear_alternate_observations(state.discovery, "assembler")
+                        DiscoveryStateManager.set_station(state.discovery, "assembler", pos)
                         return
 
                     self._logger.debug(
@@ -197,9 +192,8 @@ class ObjectDiscovery:
                     )
                     return  # Don't update yet - need more observations
 
-            state.discovery.stations.assembler = pos
-            # Clear alternate tracking when we successfully discover/update
-            state.discovery.station_alternate_observations["assembler"].clear()
+            DiscoveryStateManager.set_station(state.discovery, "assembler", pos)
+            DiscoveryStateManager.clear_alternate_observations(state.discovery, "assembler")
             self._logger.info(f"  DISCOVER: Found assembler at {pos}")
 
     def _discover_chest(self, state: HarvestState, row: int, col: int):
@@ -223,9 +217,9 @@ class ObjectDiscovery:
                 # OR if we've seen the new position multiple times (self-correction)
                 if distance > 2:
                     # Track consecutive observations at this alternate position
-                    alt_obs = state.discovery.station_alternate_observations["chest"]
-                    alt_obs[pos] = alt_obs.get(pos, 0) + 1
-                    obs_count = alt_obs[pos]
+                    obs_count = DiscoveryStateManager.add_alternate_observation(
+                        state.discovery, "chest", pos
+                    )
 
                     # If we keep seeing it at this position, update (original was likely wrong)
                     if obs_count >= 3:
@@ -233,8 +227,8 @@ class ObjectDiscovery:
                             f"  POSITION CORRECTION: Updating chest from {old_pos} to {pos} "
                             f"(seen {obs_count}x at new position - original was likely wrong)"
                         )
-                        state.discovery.station_alternate_observations["chest"].clear()
-                        state.discovery.stations.chest = pos
+                        DiscoveryStateManager.clear_alternate_observations(state.discovery, "chest")
+                        DiscoveryStateManager.set_station(state.discovery, "chest", pos)
                         return
 
                     self._logger.debug(
@@ -242,9 +236,8 @@ class ObjectDiscovery:
                     )
                     return  # Don't update yet - need more observations
 
-            state.discovery.stations.chest = pos
-            # Clear alternate tracking when we successfully discover/update
-            state.discovery.station_alternate_observations["chest"].clear()
+            DiscoveryStateManager.set_station(state.discovery, "chest", pos)
+            DiscoveryStateManager.clear_alternate_observations(state.discovery, "chest")
             self._logger.info(f"  DISCOVER: Found chest at {pos}")
 
     def _discover_extractor(
@@ -326,8 +319,7 @@ class ObjectDiscovery:
         if state.current_obs is not None:
             self._update_extractor_state(extractor, state.current_obs, obs_location)
 
-        state.discovery.extractors[resource_type].append(extractor)
-        state.discovery.found_resource_types.add(resource_type)
+        DiscoveryStateManager.add_extractor(state.discovery, resource_type, extractor)
 
         # SCARCITY DETECTION: Update after discovering new extractor
         self._update_scarcity_tracking(state)
@@ -415,7 +407,7 @@ class ObjectDiscovery:
 
                     # Validate recipe
                     if self._is_valid_recipe(recipe):
-                        state.discovery.heart_recipe = recipe
+                        DiscoveryStateManager.set_heart_recipe(state.discovery, recipe)
                         self._logger.info(f"  DISCOVER: Learned heart recipe: {recipe}")
                         return
                     else:
@@ -490,15 +482,10 @@ class ObjectDiscovery:
         }
 
         # Mark resources with ≤2 extractors as scarce
-        previous_scarce = state.discovery.scarce_resources.copy()
-        state.discovery.scarce_resources.clear()
-
-        for resource_type, count in resource_counts.items():
-            if 0 < count <= 2:
-                state.discovery.scarce_resources.add(resource_type)
+        new_scarce_set = {r for r, count in resource_counts.items() if 0 < count <= 2}
+        newly_scarce = DiscoveryStateManager.update_scarce_resources(state.discovery, new_scarce_set)
 
         # Log newly detected scarcity
-        newly_scarce = state.discovery.scarce_resources - previous_scarce
         if newly_scarce:
             self._logger.info(
                 f"  ⚠️  SCARCITY DETECTED: {', '.join(newly_scarce)} "
