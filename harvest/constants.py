@@ -78,6 +78,9 @@ class NavFailureThresholds:
     # Exploration progress detection
     EXPLORATION_PROGRESS_WINDOW: Final[int] = 50
 
+    # Progress check threshold (steps since motion to consider "making progress")
+    PROGRESS_CHECK_WINDOW: Final[int] = 20
+
 
 # =============================================================================
 # NAVIGATION FAILURE RECOVERY
@@ -98,6 +101,11 @@ class RecoveryThresholds:
     # Consecutive failed moves before concern
     FAILED_MOVES_CONCERN: Final[int] = 5
     FAILED_MOVES_SEVERE: Final[int] = 10
+
+    # Position-based navigation failure detection
+    SAME_POSITION_THRESHOLD: Final[int] = 8  # Same position count to trigger failure detection
+    GOOD_MOVEMENT_THRESHOLD: Final[int] = 2  # Same position count to consider "making progress"
+    RECOVERY_EXIT_DURATION: Final[int] = 20  # Steps in recovery before allowed to exit
 
 
 # =============================================================================
@@ -215,6 +223,9 @@ class PositionTrackingThresholds:
     # Triangulation failure detection
     TRIANGULATION_FAILURE_THRESHOLD: Final[int] = 20
 
+    # Triangulation success required before position is considered stable
+    TRIANGULATION_SUCCESS_REQUIRED: Final[int] = 3
+
     # Max landmark distance to store (cells from observation center)
     MAX_LANDMARK_DISTANCE: Final[int] = 3
 
@@ -224,6 +235,9 @@ class PositionTrackingThresholds:
     # Max breadcrumbs to maintain
     MAX_BREADCRUMBS: Final[int] = 30
     BREADCRUMB_PROXIMITY: Final[int] = 3
+
+    # Particle filter drift threshold before reset
+    PARTICLE_FILTER_DRIFT_THRESHOLD: Final[int] = 3
 
 
 # =============================================================================

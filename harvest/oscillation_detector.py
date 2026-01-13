@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .constants import NavFailureThresholds, RecoveryThresholds
 from .map import MapCellType
 
 if TYPE_CHECKING:
@@ -53,40 +54,45 @@ class OscillationDetector:
         Returns:
             True if oscillating between positions
         """
-        # Increased thresholds for large maps where slow navigation is legitimate
-        if len(state.nav.position_history) < 40:  # Need more history for accurate detection
+        # Need sufficient history for accurate detection
+        if len(state.nav.position_history) < NavFailureThresholds.HISTORY_MIN_LENGTH:
             return False
 
         # Check multiple window sizes to catch different oscillation patterns
-        # DOUBLED all windows and HALVED unique position requirements for large maps
 
-        # True oscillation: 2 positions in 24 steps (strict - clearly stuck)
-        recent_24 = state.nav.position_history[-24:]
-        unique_24 = set(recent_24)
-        if len(unique_24) <= 2:
+        # True oscillation: 2 positions in window (strict - clearly stuck)
+        window = NavFailureThresholds.TRUE_OSCILLATION_WINDOW
+        max_unique = NavFailureThresholds.TRUE_OSCILLATION_MAX_UNIQUE
+        recent = state.nav.position_history[-window:]
+        unique = set(recent)
+        if len(unique) <= max_unique:
             self._logger.info(
-                f"  NAV FAILURE: True oscillation detected! Only {len(unique_24)} unique positions "
-                f"in last 24 steps: {unique_24}"
+                f"  NAV FAILURE: True oscillation detected! Only {len(unique)} unique positions "
+                f"in last {window} steps: {unique}"
             )
             return True
 
-        # Moderate oscillation: 3 positions in 30 steps
-        recent_30 = state.nav.position_history[-30:]
-        unique_30 = set(recent_30)
-        if len(unique_30) <= 3:
+        # Moderate oscillation: 3 positions in window
+        window = NavFailureThresholds.MODERATE_OSCILLATION_WINDOW
+        max_unique = NavFailureThresholds.MODERATE_OSCILLATION_MAX_UNIQUE
+        recent = state.nav.position_history[-window:]
+        unique = set(recent)
+        if len(unique) <= max_unique:
             self._logger.info(
-                f"  NAV FAILURE: Moderate oscillation detected! Only {len(unique_30)} unique positions "
-                f"in last 30 steps: {unique_30}"
+                f"  NAV FAILURE: Moderate oscillation detected! Only {len(unique)} unique positions "
+                f"in last {window} steps: {unique}"
             )
             return True
 
-        # Light oscillation: 5 positions in 40 steps (relaxed to allow corridor navigation)
-        recent_40 = state.nav.position_history[-40:]
-        unique_40 = set(recent_40)
-        if len(unique_40) <= 5:
+        # Light oscillation: 5 positions in window (relaxed to allow corridor navigation)
+        window = NavFailureThresholds.LIGHT_OSCILLATION_WINDOW
+        max_unique = NavFailureThresholds.LIGHT_OSCILLATION_MAX_UNIQUE
+        recent = state.nav.position_history[-window:]
+        unique = set(recent)
+        if len(unique) <= max_unique:
             self._logger.info(
-                f"  NAV FAILURE: Light oscillation detected! Only {len(unique_40)} unique positions "
-                f"in last 40 steps: {unique_40}"
+                f"  NAV FAILURE: Light oscillation detected! Only {len(unique)} unique positions "
+                f"in last {window} steps: {unique}"
             )
             return True
 
@@ -95,7 +101,7 @@ class OscillationDetector:
     def detect_nav_failure_small_area(
         self,
         state: HarvestState,
-        check_window: int = 50,  # Increased from 30 for large maps
+        check_window: int = NavFailureThresholds.SMALL_AREA_CHECK_WINDOW,
     ) -> bool:
         """Detect if navigation is failing due to small area constraint.
 
@@ -127,8 +133,9 @@ class OscillationDetector:
         area_height = max_row - min_row + 1
         area_width = max_col - min_col + 1
 
-        # 10x10 threshold - corridors and slow navigation shouldn't trigger stuck detection
-        if area_height <= 10 and area_width <= 10:
+        # Small area threshold - corridors and slow navigation shouldn't trigger stuck detection
+        max_size = NavFailureThresholds.SMALL_AREA_MAX_SIZE
+        if area_height <= max_size and area_width <= max_size:
             self._logger.info(
                 f"  NAV FAILURE: Small area detected! "
                 f"Confined to {area_height}x{area_width} region for {check_window} steps"
@@ -137,7 +144,9 @@ class OscillationDetector:
 
         return False
 
-    def detect_no_exploration_progress(self, state: HarvestState, map_manager, steps_threshold: int = 50) -> bool:
+    def detect_no_exploration_progress(
+        self, state: HarvestState, map_manager, steps_threshold: int = NavFailureThresholds.EXPLORATION_PROGRESS_WINDOW
+    ) -> bool:
         """Detect if navigation is failing to make exploration progress.
 
         Checks if agent hasn't discovered new cells for a long time,
@@ -174,7 +183,9 @@ class OscillationDetector:
 
         return False
 
-    def detect_nav_failure_stationary(self, state: HarvestState, steps_threshold: int = 10) -> bool:
+    def detect_nav_failure_stationary(
+        self, state: HarvestState, steps_threshold: int = NavFailureThresholds.STATIONARY_THRESHOLD
+    ) -> bool:
         """Detect if navigation is failing to produce any movement.
 
         Checks if agent hasn't moved for several consecutive steps,
@@ -309,7 +320,9 @@ class OscillationDetector:
             map_manager.mark_dead_end(position[0], position[1])
             self._logger.info(f"  DEAD-END: Marked {position} as dead end")
 
-    def is_making_progress(self, state: HarvestState, steps_threshold: int = 20) -> bool:
+    def is_making_progress(
+        self, state: HarvestState, steps_threshold: int = NavFailureThresholds.PROGRESS_CHECK_WINDOW
+    ) -> bool:
         """Check if agent has moved recently.
 
         Args:
@@ -336,7 +349,7 @@ class OscillationDetector:
             state.nav.total_steps_without_motion += 1
 
         # Early termination check - if navigation failing for too long, give up
-        if state.nav.total_steps_without_motion > 100:
+        if state.nav.total_steps_without_motion > RecoveryThresholds.LEVEL_2_STEPS:
             self._logger.warning(
                 f"  NAV FAILURE: No motion for {state.nav.total_steps_without_motion} steps! "
                 "Navigation may be permanently failing."

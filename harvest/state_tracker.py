@@ -78,15 +78,11 @@ class StateTracker:
 
             world_pos = (world_r, world_c)
 
-            # Discover chargers
+            # Discover chargers - charger_info is single source of truth
             if "charger" in tag_name:
-                if world_pos not in state.discovery.discovered_chargers:
-                    state.discovery.discovered_chargers.append(world_pos)
+                if world_pos not in state.discovery.charger_info:
+                    state.discovery.charger_info[world_pos] = ChargerInfo(position=world_pos)
                     self._logger.info(f"  ★ DISCOVERED charger at {world_pos}")
-
-                    # Create charger info entry
-                    if world_pos not in state.discovery.charger_info:
-                        state.discovery.charger_info[world_pos] = ChargerInfo(position=world_pos)
 
             # Note: Extractor discovery is handled by ObjectDiscovery.discover_objects_from_observation()
             # which creates proper ExtractorInfo objects in state.discovery.extractors

@@ -220,10 +220,19 @@ class DiscoveryState:
     discovered_assemblers: set[Position] = field(default_factory=set)
     discovered_chests: set[Position] = field(default_factory=set)
 
-    # Charger tracking
-    discovered_chargers: list[Position] = field(default_factory=list)
-    found_initial_charger: bool = False
+    # Charger tracking: charger_info is the single source of truth
+    # Contains both positions AND reliability data
     charger_info: dict[Position, ChargerInfo] = field(default_factory=dict)
+
+    @property
+    def discovered_chargers(self) -> list[Position]:
+        """Get list of all discovered charger positions (derived from charger_info)."""
+        return list(self.charger_info.keys())
+
+    @property
+    def found_initial_charger(self) -> bool:
+        """Check if any charger has been discovered (derived from charger_info)."""
+        return len(self.charger_info) > 0
 
     # Resource tracking
     scarce_resources: set[str] = field(default_factory=set)

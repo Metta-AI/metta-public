@@ -114,23 +114,6 @@ class PositionTracker:
             # Track successful triangulations for early-game stability check
             state.triangulation_success_count += 1
 
-            # POSITION STABILIZATION: Clear station positions when position stabilizes
-            # Early-game discoveries were made at wrong positions due to drift
-            # Force re-discovery now that position is reliable
-            if state.triangulation_success_count == PositionTrackingThresholds.TRIANGULATION_SUCCESS_REQUIRED:
-                has_assembler = state.discovery.stations["assembler"] is not None
-                has_chest = state.discovery.stations["chest"] is not None
-
-                if has_assembler or has_chest:
-                    self._logger.warning(
-                        f"  POSITION STABILIZED: Clearing stations (assembler={has_assembler}, chest={has_chest}) "
-                        f"discovered during position drift. Will re-discover at correct positions."
-                    )
-                    state.discovery.stations["assembler"] = None
-                    state.discovery.stations["chest"] = None
-                    state.discovery.station_alternate_observations["assembler"].clear()
-                    state.discovery.station_alternate_observations["chest"].clear()
-
             # Detect if triangulation keeps pulling us back to same spot (wrong landmarks)
             if old_pos == triangulated_pos:
                 state.triangulation_failure_count += 1
