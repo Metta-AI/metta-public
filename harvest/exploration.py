@@ -87,9 +87,7 @@ class ExplorationManager:
 
             # Energy safety: how far is target from charger?
             if nearest_charger:
-                dist_to_charger = abs(nearest_charger[0] - target_r) + abs(
-                    nearest_charger[1] - target_c
-                )
+                dist_to_charger = abs(nearest_charger[0] - target_r) + abs(nearest_charger[1] - target_c)
 
                 if dist_to_charger > max_safe_distance:
                     # Too far from charger - heavily penalize
@@ -101,12 +99,8 @@ class ExplorationManager:
 
             # Corridor behavior: if in corridor, prefer backtracking
             if in_corridor and nearest_charger:
-                current_dist = abs(nearest_charger[0] - state.row) + abs(
-                    nearest_charger[1] - state.col
-                )
-                new_dist = abs(nearest_charger[0] - target_r) + abs(
-                    nearest_charger[1] - target_c
-                )
+                current_dist = abs(nearest_charger[0] - state.row) + abs(nearest_charger[1] - state.col)
+                new_dist = abs(nearest_charger[0] - target_r) + abs(nearest_charger[1] - target_c)
 
                 if new_dist < current_dist:
                     # Moving closer to charger (backtracking) - bonus
@@ -120,9 +114,7 @@ class ExplorationManager:
             # Reduced penalty to allow recovery from navigation failures
             last_direction = getattr(state, "last_exploration_direction", None)
             if last_direction and direction == OPPOSITE_DIRECTIONS.get(last_direction):
-                score -= (
-                    10  # Light penalty to discourage but allow reversal when needed
-                )
+                score -= 10  # Light penalty to discourage but allow reversal when needed
 
             # Add randomness to help escape local minima
             score += random.random() * 20
@@ -277,11 +269,7 @@ class ExplorationManager:
                     tag_name = self._tag_names.get(tok.value, "").lower()
                 elif isinstance(self._tag_names, list):
                     # tag_names is a list - use index lookup
-                    tag_name = (
-                        self._tag_names[tok.value].lower()
-                        if tok.value < len(self._tag_names)
-                        else ""
-                    )
+                    tag_name = self._tag_names[tok.value].lower() if tok.value < len(self._tag_names) else ""
                 else:
                     tag_name = ""
 
@@ -291,9 +279,7 @@ class ExplorationManager:
 
         return True
 
-    def find_nearest_frontier_cell(
-        self, state: HarvestState, map_manager: "MapManager"
-    ) -> Optional[tuple[int, int]]:
+    def find_nearest_frontier_cell(self, state: HarvestState, map_manager: "MapManager") -> Optional[tuple[int, int]]:
         """Find nearest explored cell adjacent to UNKNOWN territory.
 
         IMPROVEMENT #3: Uses incremental frontier cache for O(N) performance

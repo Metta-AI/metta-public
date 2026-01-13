@@ -37,9 +37,7 @@ class PhaseManager:
         """
         self._logger = logger
 
-    def create_mission_profile(
-        self, state: HarvestState, map_manager
-    ) -> MissionProfile:
+    def create_mission_profile(self, state: HarvestState, map_manager) -> MissionProfile:
         """Create mission profile based on observed characteristics.
 
         Analyzes map size and other factors to determine mission type
@@ -73,9 +71,7 @@ class PhaseManager:
         # Calculate max distance between any two stations
         for i, pos1 in enumerate(station_positions):
             for pos2 in station_positions[i + 1 :]:
-                dist = abs(pos1[0] - pos2[0]) + abs(
-                    pos1[1] - pos2[1]
-                )  # Manhattan distance
+                dist = abs(pos1[0] - pos2[0]) + abs(pos1[1] - pos2[1])  # Manhattan distance
                 max_station_distance = max(max_station_distance, dist)
 
         # Fallback to explored count if stations not yet discovered
@@ -114,9 +110,7 @@ class PhaseManager:
 
         return profile
 
-    def should_enter_recharge(
-        self, state: HarvestState, mission_profile: MissionProfile | None
-    ) -> bool:
+    def should_enter_recharge(self, state: HarvestState, mission_profile: MissionProfile | None) -> bool:
         """Check if agent should enter RECHARGE phase.
 
         Args:
@@ -141,25 +135,19 @@ class PhaseManager:
 
         # Critical energy - MUST recharge immediately
         if state.energy <= mission_profile.recharge_critical:
-            self._logger.info(
-                f"  PHASE: Low energy ({state.energy}), entering RECHARGE immediately"
-            )
+            self._logger.info(f"  PHASE: Low energy ({state.energy}), entering RECHARGE immediately")
             return True
 
         # Low energy - enter recharge phase
         if state.energy <= mission_profile.recharge_low:
             # Only if we have a charger
             if state.discovery.stations["charger"] is not None or state.discovery.discovered_chargers:
-                self._logger.info(
-                    f"  PHASE: Low energy ({state.energy}), entering RECHARGE"
-                )
+                self._logger.info(f"  PHASE: Low energy ({state.energy}), entering RECHARGE")
                 return True
 
         return False
 
-    def should_exit_recharge(
-        self, state: HarvestState, mission_profile: MissionProfile | None
-    ) -> bool:
+    def should_exit_recharge(self, state: HarvestState, mission_profile: MissionProfile | None) -> bool:
         """Check if agent should exit RECHARGE phase.
 
         Args:
@@ -180,9 +168,7 @@ class PhaseManager:
 
         return False
 
-    def determine_next_phase(
-        self, state: HarvestState, mission_profile: MissionProfile | None
-    ) -> HarvestPhase:
+    def determine_next_phase(self, state: HarvestState, mission_profile: MissionProfile | None) -> HarvestPhase:
         """Determine what phase to enter next.
 
         Args:
@@ -252,9 +238,7 @@ class PhaseManager:
 
         return True
 
-    def transition_phase(
-        self, state: HarvestState, new_phase: HarvestPhase, reason: str = ""
-    ):
+    def transition_phase(self, state: HarvestState, new_phase: HarvestPhase, reason: str = ""):
         """Transition to a new phase.
 
         Updates state and logs transition.
@@ -287,9 +271,7 @@ class PhaseManager:
         reason_str = f" ({reason})" if reason else ""
         self._logger.info(f"  PHASE: {old_phase.value} → {new_phase.value}{reason_str}")
 
-    def check_recharge_timeout(
-        self, state: HarvestState, timeout_threshold: int = 50
-    ) -> bool:
+    def check_recharge_timeout(self, state: HarvestState, timeout_threshold: int = 50) -> bool:
         """Check if agent is timing out in RECHARGE phase.
 
         Args:
@@ -324,13 +306,10 @@ class PhaseManager:
 
         if state.recharge_failed_attempts > 5:
             self._logger.warning(
-                f"  PHASE: {state.recharge_failed_attempts} recharge failures! "
-                "Charger may be unreachable or broken."
+                f"  PHASE: {state.recharge_failed_attempts} recharge failures! Charger may be unreachable or broken."
             )
 
-    def check_assemble_timeout(
-        self, state: HarvestState, timeout_threshold: int = 100
-    ) -> bool:
+    def check_assemble_timeout(self, state: HarvestState, timeout_threshold: int = 100) -> bool:
         """Check if agent is timing out in ASSEMBLE phase.
 
         The ASSEMBLE phase should be quick - agent should navigate to assembler
@@ -380,9 +359,7 @@ class PhaseManager:
         missing_resources = required_resources - state.discovery.found_resource_types
 
         if missing_resources:
-            self._logger.info(
-                f"  PHASE: Missing resources {missing_resources}, continuing exploration"
-            )
+            self._logger.info(f"  PHASE: Missing resources {missing_resources}, continuing exploration")
             return True
 
         return False

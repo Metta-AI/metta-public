@@ -32,16 +32,10 @@ class BaselineHyperparameters:
     # Exploration parameters
     position_history_size: int = 30  # Size of position history buffer
     exploration_area_check_window: int = 30  # Steps to check for nav failure area
-    exploration_area_size_threshold: int = (
-        7  # Max area size (height/width) to trigger escape
-    )
-    exploration_escape_duration: int = (
-        10  # Steps to navigate to assembler when nav failing
-    )
+    exploration_area_size_threshold: int = 7  # Max area size (height/width) to trigger escape
+    exploration_escape_duration: int = 10  # Steps to navigate to assembler when nav failing
     exploration_direction_persistence: int = 10  # Steps to persist in one direction
-    exploration_assembler_distance_threshold: int = (
-        10  # Min distance from assembler to trigger escape
-    )
+    exploration_assembler_distance_threshold: int = 10  # Min distance from assembler to trigger escape
 
 
 # Hyperparameter Presets for Ensemble Creation
@@ -137,9 +131,7 @@ class ObjectState:
     protocol_outputs: dict[str, int] = field(default_factory=dict)
 
     # Agent features (when object is another agent)
-    agent_id: int = (
-        -1
-    )  # Which agent (-1 if not an agent) - NOT in observations, kept for API
+    agent_id: int = -1  # Which agent (-1 if not an agent) - NOT in observations, kept for API
     agent_group: int = -1  # Team/group
     agent_frozen: int = 0  # Is frozen?
 
@@ -213,9 +205,7 @@ class SimpleAgentState:
     # Map knowledge
     map_height: int = 0
     map_width: int = 0
-    occupancy: list[list[int]] = field(
-        default_factory=list
-    )  # 1=free, 2=obstacle (initialized in reset)
+    occupancy: list[list[int]] = field(default_factory=list)  # 1=free, 2=obstacle (initialized in reset)
 
     # Track last action for position updates
     last_action: Action = field(default_factory=lambda: Action(name="noop"))
@@ -233,21 +223,15 @@ class SimpleAgentState:
     pending_use_amount: int = 0
 
     # Directional exploration state
-    exploration_target: Optional[str] = (
-        None  # Current direction ("north", "south", "east", "west")
-    )
+    exploration_target: Optional[str] = None  # Current direction ("north", "south", "east", "west")
     exploration_target_step: int = 0  # When we set the direction
-    exploration_escape_until_step: int = (
-        0  # If > 0, we're in escape mode until this step
-    )
+    exploration_escape_until_step: int = 0  # If > 0, we're in escape mode until this step
 
     # Agent positions (for collision detection)
     agent_occupancy: set[tuple[int, int]] = field(default_factory=set)
 
     # Navigation failure detection
-    position_history: list[tuple[int, int]] = field(
-        default_factory=list
-    )  # Last 30 positions
+    position_history: list[tuple[int, int]] = field(default_factory=list)  # Last 30 positions
     nav_failure_loop_detected: bool = False
     nav_failure_escape_step: int = 0
 
@@ -255,9 +239,7 @@ class SimpleAgentState:
     cached_path: Optional[list[tuple[int, int]]] = None
     cached_path_target: Optional[tuple[int, int]] = None
     cached_path_reach_adjacent: bool = False
-    using_object_this_step: bool = (
-        False  # Flag to prevent position update when using objects
-    )
+    using_object_this_step: bool = False  # Flag to prevent position update when using objects
 
     # Current observation (for collision detection and state updates)
     current_obs: Optional[AgentObservation] = None

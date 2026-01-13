@@ -38,12 +38,9 @@ def main():
     console = Console()
 
     total_tasks = len(MISSION_LIST) * EPISODES
+    console.print("[bold cyan]HarvestPolicy Comprehensive ALB Evaluation (Parallel)[/bold cyan]")
     console.print(
-        "[bold cyan]HarvestPolicy Comprehensive ALB Evaluation (Parallel)[/bold cyan]"
-    )
-    console.print(
-        f"[yellow]Testing {len(MISSION_LIST)} missions × {EPISODES} episodes "
-        f"= {total_tasks} parallel tasks[/yellow]\n"
+        f"[yellow]Testing {len(MISSION_LIST)} missions × {EPISODES} episodes = {total_tasks} parallel tasks[/yellow]\n"
     )
 
     # Create tasks for all mission-episode combinations
@@ -112,15 +109,11 @@ def main():
 
     # Summary statistics
     avg_reward = total_reward / len(MISSION_LIST) if MISSION_LIST else 0
-    success_rate = (
-        (successful_missions / len(MISSION_LIST) * 100) if MISSION_LIST else 0
-    )
+    success_rate = (successful_missions / len(MISSION_LIST) * 100) if MISSION_LIST else 0
 
     console.print("\n[bold]Overall Performance:[/bold]")
     console.print(f"  Average Reward: {avg_reward:.2f}")
-    console.print(
-        f"  Success Rate: {success_rate:.1f}% ({successful_missions}/{len(MISSION_LIST)} missions)"
-    )
+    console.print(f"  Success Rate: {success_rate:.1f}% ({successful_missions}/{len(MISSION_LIST)} missions)")
 
     # Failure analysis
     print_failure_analysis(all_stats, console)

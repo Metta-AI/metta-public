@@ -44,16 +44,12 @@ class StateTracker:
             state.nav.position_history.pop(0)
 
         # Count how many recent positions are same as current
-        same_position_count = sum(
-            1 for pos in state.nav.position_history if pos == current_pos
-        )
+        same_position_count = sum(1 for pos in state.nav.position_history if pos == current_pos)
 
         # If nav failing (same position for 5+ steps), update consecutive_failed_moves
         if same_position_count >= 5:
             # Use max to avoid overwriting higher counts
-            state.nav.consecutive_failed_moves = max(
-                state.nav.consecutive_failed_moves, same_position_count
-            )
+            state.nav.consecutive_failed_moves = max(state.nav.consecutive_failed_moves, same_position_count)
 
     def discover_objects_in_observation(self, state: HarvestState):
         """Process observation to discover chargers and extractors.
@@ -101,9 +97,7 @@ class StateTracker:
 
                     if world_pos not in state.discovery.discovered_extractors[extractor_key]:
                         state.discovery.discovered_extractors[extractor_key].add(world_pos)
-                        self._logger.info(
-                            f"  ★ DISCOVERED {resource_type} extractor at {world_pos}"
-                        )
+                        self._logger.info(f"  ★ DISCOVERED {resource_type} extractor at {world_pos}")
 
                         # Track that we found this resource type
                         state.discovery.found_resource_types.add(resource_type)

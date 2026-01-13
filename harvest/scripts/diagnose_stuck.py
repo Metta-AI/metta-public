@@ -30,9 +30,7 @@ def run_diagnostic(seeds: list[int]) -> dict[str, int | float | bool]:
     for result in results:
         seed = result.task.seed
         if result.success and result.hearts_gained > 0:
-            console.print(
-                f"[green]✓ Seed {seed}: {result.hearts_gained:.0f} hearts[/green]"
-            )
+            console.print(f"[green]✓ Seed {seed}: {result.hearts_gained:.0f} hearts[/green]")
         else:
             console.print(f"[red]✗ Seed {seed}: 0 hearts[/red]")
 
@@ -57,16 +55,12 @@ if __name__ == "__main__":
     total = result["seeds_tested"]
     total_hearts = result["hearts_scored"]
 
-    console.print(
-        f"  Success rate: {successes}/{total} ({100*result['success_rate']:.0f}%)"
-    )
+    console.print(f"  Success rate: {successes}/{total} ({100 * result['success_rate']:.0f}%)")
     console.print(f"  Total hearts: {total_hearts}")
-    console.print(f"  Average hearts per episode: {total_hearts/total:.1f}")
+    console.print(f"  Average hearts per episode: {total_hearts / total:.1f}")
 
     if result["success"]:
-        console.print(
-            "\n[bold green]✓ Policy can score hearts on randomized maps![/bold green]"
-        )
+        console.print("\n[bold green]✓ Policy can score hearts on randomized maps![/bold green]")
     else:
         console.print("\n[bold red]✗ Policy fails on all tested seeds[/bold red]")
 

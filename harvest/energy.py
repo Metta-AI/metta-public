@@ -49,9 +49,7 @@ class EnergyManager:
             base_min_radius = 5
             distance_factor = 1.5 if num_chargers >= 5 else 2.0
 
-        max_safe_distance = max(
-            base_min_radius, int((state.energy - safety_margin) / distance_factor)
-        )
+        max_safe_distance = max(base_min_radius, int((state.energy - safety_margin) / distance_factor))
         return max_safe_distance
 
     def should_recharge(self, state: HarvestState) -> bool:

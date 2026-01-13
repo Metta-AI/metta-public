@@ -236,9 +236,7 @@ class MapManager:
                 # If cell is UNKNOWN, mark as FREE (no objects seen there)
                 if self.grid[world_r][world_c] == MapCellType.UNKNOWN:
                     self.grid[world_r][world_c] = MapCellType.FREE
-                    self.updated_cells.add(
-                        (world_r, world_c)
-                    )  # Track for incremental sync
+                    self.updated_cells.add((world_r, world_c))  # Track for incremental sync
 
     def mark_dead_end(self, row: int, col: int):
         """Mark a position as a dead-end for pathfinding purposes.
@@ -279,9 +277,7 @@ class MapManager:
                 old_type = current_type.name
                 self.grid[row][col] = MapCellType.WALL
                 self.updated_cells.add((row, col))  # Track for incremental sync
-                self._logger.debug(
-                    f"  MAP: Marked ({row}, {col}) as WALL due to failed move (was {old_type})"
-                )
+                self._logger.debug(f"  MAP: Marked ({row}, {col}) as WALL due to failed move (was {old_type})")
 
     def is_traversable(self, row: int, col: int) -> bool:
         """Check if a cell is traversable for pathfinding.
@@ -318,13 +314,13 @@ class MapManager:
             MapCellType.UNKNOWN,
             MapCellType.WALL,
             # MapCellType.DEAD_END,  # REMOVED - agent needs to walk back through marked dead-ends!
-            MapCellType.CHARGER,           # Stand ADJACENT to use
-            MapCellType.ASSEMBLER,         # Stand ADJACENT to use
-            MapCellType.CHEST,             # Stand ADJACENT to use
+            MapCellType.CHARGER,  # Stand ADJACENT to use
+            MapCellType.ASSEMBLER,  # Stand ADJACENT to use
+            MapCellType.CHEST,  # Stand ADJACENT to use
             MapCellType.CARBON_EXTRACTOR,  # Stand ADJACENT to use
             MapCellType.OXYGEN_EXTRACTOR,  # Stand ADJACENT to use
             MapCellType.GERMANIUM_EXTRACTOR,  # Stand ADJACENT to use
-            MapCellType.SILICON_EXTRACTOR  # Stand ADJACENT to use
+            MapCellType.SILICON_EXTRACTOR,  # Stand ADJACENT to use
         )
 
     def is_reachable_adjacent(self, row: int, col: int) -> bool:
@@ -358,9 +354,7 @@ class MapManager:
         # FREE cells are obviously reachable
         return cell_type not in (MapCellType.WALL, MapCellType.DEAD_END)
 
-    def get_nearest_object(
-        self, current_pos: tuple[int, int], object_type: str
-    ) -> Optional[tuple[int, int]]:
+    def get_nearest_object(self, current_pos: tuple[int, int], object_type: str) -> Optional[tuple[int, int]]:
         """Find nearest object of specified type.
 
         Args:

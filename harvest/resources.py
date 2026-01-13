@@ -71,9 +71,7 @@ class ResourceManager:
         priority = sorted(deficits.keys(), key=lambda r: deficits[r], reverse=True)
         return priority
 
-    def find_extractor_positions(
-        self, state: HarvestState, resource_type: str
-    ) -> list[tuple[int, int]]:
+    def find_extractor_positions(self, state: HarvestState, resource_type: str) -> list[tuple[int, int]]:
         """Find all known extractors for a resource type.
 
         Filters out used/depleted extractors.
@@ -135,9 +133,7 @@ class ResourceManager:
         """
         # Get extractor positions from MapManager
         extractor_attr = f"{resource_type}_extractors"
-        all_extractors: set[tuple[int, int]] = getattr(
-            map_manager, extractor_attr, set()
-        )
+        all_extractors: set[tuple[int, int]] = getattr(map_manager, extractor_attr, set())
 
         map_instance = getattr(map_manager, "_instance_id", "unknown")
         self._logger.debug(

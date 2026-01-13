@@ -23,9 +23,7 @@ class NavigationManager:
         """
         self._logger = logger
 
-    def calculate_direction_to(
-        self, state: HarvestState, target: tuple[int, int]
-    ) -> str:
+    def calculate_direction_to(self, state: HarvestState, target: tuple[int, int]) -> str:
         """Calculate which direction to move toward target.
 
         Uses simple greedy approach: reduce largest distance component.
@@ -102,14 +100,10 @@ class NavigationManager:
         direction_index = state.step_count % 4
         direction = all_dirs[direction_index]
 
-        self._logger.info(
-            f"  NAVIGATION: Trying {direction} (rotation {direction_index}/4)"
-        )
+        self._logger.info(f"  NAVIGATION: Trying {direction} (rotation {direction_index}/4)")
         return direction
 
-    def verify_move_succeeded(
-        self, state: HarvestState, prev_energy: Optional[int]
-    ) -> bool:
+    def verify_move_succeeded(self, state: HarvestState, prev_energy: Optional[int]) -> bool:
         """Verify if last move actually succeeded.
 
         Uses energy-based verification: energy should decrease by 1 on successful move.

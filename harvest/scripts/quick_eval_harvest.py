@@ -12,9 +12,7 @@ console = Console()
 
 
 def main():
-    console.print(
-        "[bold cyan]HarvestPolicy on training_facility.harvest (Parallel)[/bold cyan]\n"
-    )
+    console.print("[bold cyan]HarvestPolicy on training_facility.harvest (Parallel)[/bold cyan]\n")
 
     console.print("[bold]Running 3 episodes in parallel...[/bold]\n")
 

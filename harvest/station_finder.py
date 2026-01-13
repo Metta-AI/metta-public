@@ -143,9 +143,7 @@ class StationFinder:
 
         # Filter out depleted extractors
         available = [
-            ext
-            for ext in extractors
-            if not ext.clipped and ext.position not in state.discovery.used_extractors
+            ext for ext in extractors if not ext.clipped and ext.position not in state.discovery.used_extractors
         ]
 
         if not available:
@@ -160,16 +158,13 @@ class StationFinder:
         # Find nearest
         best = min(
             candidates,
-            key=lambda ext: abs(ext.position[0] - current_pos[0])
-            + abs(ext.position[1] - current_pos[1]),
+            key=lambda ext: abs(ext.position[0] - current_pos[0]) + abs(ext.position[1] - current_pos[1]),
             default=None,
         )
 
         return best
 
-    def count_available_extractors(
-        self, state: HarvestState, resource_type: str
-    ) -> int:
+    def count_available_extractors(self, state: HarvestState, resource_type: str) -> int:
         """Count available (not depleted) extractors for a resource.
 
         Args:
@@ -182,16 +177,12 @@ class StationFinder:
         extractors = state.discovery.extractors.get(resource_type, [])
 
         available = [
-            ext
-            for ext in extractors
-            if not ext.clipped and ext.position not in state.discovery.used_extractors
+            ext for ext in extractors if not ext.clipped and ext.position not in state.discovery.used_extractors
         ]
 
         return len(available)
 
-    def get_extractor_at_position(
-        self, state: HarvestState, position: tuple[int, int]
-    ) -> Optional[ExtractorInfo]:
+    def get_extractor_at_position(self, state: HarvestState, position: tuple[int, int]) -> Optional[ExtractorInfo]:
         """Get extractor at a specific position.
 
         Args:
@@ -222,13 +213,10 @@ class StationFinder:
         if extractor.clipped or extractor.remaining_uses == 0:
             state.discovery.used_extractors.add(extractor.position)
             self._logger.info(
-                f"  EXTRACTOR: Marked {extractor.resource_type} extractor at "
-                f"{extractor.position} as depleted"
+                f"  EXTRACTOR: Marked {extractor.resource_type} extractor at {extractor.position} as depleted"
             )
 
-    def update_extractor_from_observation(
-        self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]
-    ):
+    def update_extractor_from_observation(self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]):
         """Update extractor states from current observation.
 
         Scans observation for extractors and updates their cooldown/state.
@@ -344,9 +332,7 @@ class StationFinder:
         """
         return self.find_in_observation(obs, tag_names, "charger", current_pos)
 
-    def is_adjacent_to_station(
-        self, current_pos: tuple[int, int], station_pos: tuple[int, int]
-    ) -> bool:
+    def is_adjacent_to_station(self, current_pos: tuple[int, int], station_pos: tuple[int, int]) -> bool:
         """Check if current position is adjacent to a station.
 
         Args:
@@ -403,8 +389,6 @@ class StationFinder:
 
         if charger is None:
             # Fall back to any charger
-            charger = self.find_nearest_charger(
-                state, current_pos, prefer_reliable=False
-            )
+            charger = self.find_nearest_charger(state, current_pos, prefer_reliable=False)
 
         return charger

@@ -60,17 +60,13 @@ class PositionTracker:
             return False
 
         # Try to triangulate position from known landmarks
-        triangulated_pos = self._triangulate_position_from_landmarks(
-            state, obs, tag_names
-        )
+        triangulated_pos = self._triangulate_position_from_landmarks(state, obs, tag_names)
         if triangulated_pos:
             old_pos = (state.row, state.col)
             state.row, state.col = triangulated_pos
 
             # Detect if triangulation keeps pulling us back to same spot (wrong landmarks)
-            if old_pos == triangulated_pos and hasattr(
-                state, "triangulation_failure_count"
-            ):
+            if old_pos == triangulated_pos and hasattr(state, "triangulation_failure_count"):
                 state.triangulation_failure_count += 1
                 if state.triangulation_failure_count > 20:
                     self._logger.error(
@@ -94,29 +90,22 @@ class PositionTracker:
                     state.triangulation_failure_count = 0
                     return False  # Force dead reckoning after clearing landmarks
             elif old_pos != triangulated_pos:
-                state.triangulation_failure_count = (
-                    0  # Reset counter on successful movement
-                )
+                state.triangulation_failure_count = 0  # Reset counter on successful movement
 
             if not hasattr(state, "triangulation_failure_count"):
                 state.triangulation_failure_count = 0
 
             # Log significant position corrections
             if old_pos != triangulated_pos:
-                distance = abs(old_pos[0] - triangulated_pos[0]) + abs(
-                    old_pos[1] - triangulated_pos[1]
-                )
+                distance = abs(old_pos[0] - triangulated_pos[0]) + abs(old_pos[1] - triangulated_pos[1])
                 if distance > 1:  # Only log if drift > 1 cell
                     self._logger.debug(
-                        f"  TRIANGULATION: Corrected position {old_pos} → {triangulated_pos} "
-                        f"(drift: {distance} cells)"
+                        f"  TRIANGULATION: Corrected position {old_pos} → {triangulated_pos} (drift: {distance} cells)"
                     )
 
                 # Clear discovered objects if severe drift (>10 cells) to avoid poison
                 if distance > 10:
-                    self._logger.warning(
-                        f"  TRIANGULATION: Severe drift ({distance} cells), clearing object database"
-                    )
+                    self._logger.warning(f"  TRIANGULATION: Severe drift ({distance} cells), clearing object database")
                     # Clear extractors (keep only known stations as they're usually near spawn)
                     state.discovery.extractors = {
                         "carbon": [],
@@ -180,15 +169,13 @@ class PositionTracker:
         # Move failed - update drift tracking
         state.nav.consecutive_failed_moves += 1
         self._logger.debug(
-            f"  POSITION: Move {intended_direction} FAILED "
-            f"(consecutive failures: {state.nav.consecutive_failed_moves})"
+            f"  POSITION: Move {intended_direction} FAILED (consecutive failures: {state.nav.consecutive_failed_moves})"
         )
 
         # If we have many failed moves, we may be stuck or drifted
         if state.nav.consecutive_failed_moves >= 5:
             self._logger.warning(
-                f"  POSITION: {state.nav.consecutive_failed_moves} consecutive failed moves! "
-                "Possible stuck or drift."
+                f"  POSITION: {state.nav.consecutive_failed_moves} consecutive failed moves! Possible stuck or drift."
             )
 
         return False
@@ -216,9 +203,7 @@ class PositionTracker:
             True if landmarks confirm the move happened and no contradictions found
         """
         if not state.prev_landmarks:
-            self._logger.debug(
-                "  LANDMARKS: No prev_landmarks available for verification"
-            )
+            self._logger.debug("  LANDMARKS: No prev_landmarks available for verification")
             # FIXED: Trust the game when we have no evidence
             # Returning False here causes position to freeze when agent moves to open areas
             return True  # Assume move succeeded in absence of evidence
@@ -286,9 +271,7 @@ class PositionTracker:
 
         # If at least 1 landmark confirms, definitely trust it
         if matches >= 1:
-            self._logger.debug(
-                f"  POSITION: Move {intended_direction} VERIFIED by {matches} landmark(s)"
-            )
+            self._logger.debug(f"  POSITION: Move {intended_direction} VERIFIED by {matches} landmark(s)")
             return True
 
         # Mixed signals or no clear evidence - trust the game
@@ -316,16 +299,12 @@ class PositionTracker:
 
         # Normal move costs 1 energy
         if energy_delta == 1:
-            self._logger.debug(
-                f"  POSITION: Move VERIFIED by energy delta ({energy_delta})"
-            )
+            self._logger.debug(f"  POSITION: Move VERIFIED by energy delta ({energy_delta})")
             return True
 
         # Accept 0-2 range for edge cases (regeneration, varying costs)
         if 0 < energy_delta <= 2:
-            self._logger.debug(
-                f"  POSITION: Move VERIFIED by energy delta ({energy_delta})"
-            )
+            self._logger.debug(f"  POSITION: Move VERIFIED by energy delta ({energy_delta})")
             return True
 
         # If energy delta is 0, could mean:
@@ -335,9 +314,7 @@ class PositionTracker:
         # DON'T return False immediately - let landmarks decide
         return False
 
-    def _store_landmarks(
-        self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]
-    ):
+    def _store_landmarks(self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]):
         """Store observable landmarks for next step's verification.
 
         Only store landmarks close to observation center (≤3 cells).
@@ -383,15 +360,10 @@ class PositionTracker:
 
         # Sort by distance (closest first), keep 5 closest landmarks
         landmarks.sort(key=lambda x: x[2])
-        state.prev_landmarks = [
-            LandmarkObservation(observed_position=pos, tag_id=tag)
-            for pos, tag, _ in landmarks[:5]
-        ]
+        state.prev_landmarks = [LandmarkObservation(observed_position=pos, tag_id=tag) for pos, tag, _ in landmarks[:5]]
 
         if landmarks:
-            self._logger.debug(
-                f"  LANDMARKS: Stored {len(state.prev_landmarks)} landmarks for verification"
-            )
+            self._logger.debug(f"  LANDMARKS: Stored {len(state.prev_landmarks)} landmarks for verification")
 
     def update_position_history(self, state: HarvestState):
         """Update position history for stuck detection.
@@ -523,9 +495,7 @@ class PositionTracker:
         if len(position_votes) == 1:
             proposed_pos = position_votes[0]
             current_pos = (state.row, state.col)
-            distance = abs(proposed_pos[0] - current_pos[0]) + abs(
-                proposed_pos[1] - current_pos[1]
-            )
+            distance = abs(proposed_pos[0] - current_pos[0]) + abs(proposed_pos[1] - current_pos[1])
 
             # Only accept if within reasonable range (100 cells) to avoid bad landmark matches
             if distance > 100:
@@ -536,8 +506,7 @@ class PositionTracker:
                 return None
 
             self._logger.debug(
-                f"  TRIANGULATION: 1 landmark → position {proposed_pos} "
-                f"(drift correction: {distance} cells)"
+                f"  TRIANGULATION: 1 landmark → position {proposed_pos} (drift correction: {distance} cells)"
             )
             return proposed_pos
 
@@ -549,7 +518,5 @@ class PositionTracker:
         median_c = cols[len(cols) // 2]
 
         result = (median_r, median_c)
-        self._logger.debug(
-            f"  TRIANGULATION: {len(position_votes)} landmarks → position {result}"
-        )
+        self._logger.debug(f"  TRIANGULATION: {len(position_votes)} landmarks → position {result}")
         return result

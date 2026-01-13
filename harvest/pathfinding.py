@@ -37,10 +37,7 @@ def compute_goal_cells(
     if not goals:
         for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
             nr, nc = target[0] + dr, target[1] + dc
-            if (
-                is_within_bounds(state, nr, nc)
-                and state.occupancy[nr][nc] != cell_type.OBSTACLE.value
-            ):
+            if is_within_bounds(state, nr, nc) and state.occupancy[nr][nc] != cell_type.OBSTACLE.value:
                 goals.append((nr, nc))
     return goals
 
@@ -114,9 +111,7 @@ def reconstruct_path(
     return path
 
 
-def get_neighbors(
-    state: Union["SimpleAgentState", "HarvestState"], pos: tuple[int, int]
-) -> list[tuple[int, int]]:
+def get_neighbors(state: Union["SimpleAgentState", "HarvestState"], pos: tuple[int, int]) -> list[tuple[int, int]]:
     """
     Get valid neighboring positions (4-connected grid).
     """
@@ -125,9 +120,7 @@ def get_neighbors(
     return [(nr, nc) for nr, nc in candidates if is_within_bounds(state, nr, nc)]
 
 
-def is_within_bounds(
-    state: Union["SimpleAgentState", "HarvestState"], r: int, c: int
-) -> bool:
+def is_within_bounds(state: Union["SimpleAgentState", "HarvestState"], r: int, c: int) -> bool:
     """
     Check if position is within map bounds.
     """

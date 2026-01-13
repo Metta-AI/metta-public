@@ -58,9 +58,7 @@ def is_station(obj_name: str, station: str) -> bool:
     return station in obj_name
 
 
-def position_to_direction(
-    from_pos: tuple[int, int], to_pos: tuple[int, int]
-) -> str | None:
+def position_to_direction(from_pos: tuple[int, int], to_pos: tuple[int, int]) -> str | None:
     """
     Convert adjacent positions to a cardinal direction name.
 
@@ -81,9 +79,7 @@ def position_to_direction(
 
 
 def process_feature_at_position(
-    position_features: dict[
-        tuple[int, int], dict[str, Union[int, list[int], dict[str, int]]]
-    ],
+    position_features: dict[tuple[int, int], dict[str, Union[int, list[int], dict[str, int]]]],
     pos: tuple[int, int],
     feature_name: str,
     value: int,
@@ -231,9 +227,7 @@ def parse_observation(
     Agent position (agent_row, agent_col) comes from simulation.grid_objects().
     """
     # First pass: collect all spatial features by position
-    position_features: dict[
-        tuple[int, int], dict[str, Union[int, list[int], dict[str, int]]]
-    ] = {}
+    position_features: dict[tuple[int, int], dict[str, Union[int, list[int], dict[str, int]]]] = {}
 
     for tok in obs.tokens:
         obs_r, obs_c = tok.location
@@ -265,8 +259,7 @@ def parse_observation(
     nearby_objects = {
         pos: create_object_state(features, tag_names=tag_names)
         for pos, features in position_features.items()
-        if "tags"
-        in features  # Note: stored as "tags" (plural) to support multiple tags per object
+        if "tags" in features  # Note: stored as "tags" (plural) to support multiple tags per object
     }
 
     return ParsedObservation(
@@ -331,11 +324,7 @@ def update_agent_position(
     """
     # If last action was a move and we're not using an object, update position
     # We assume the move succeeded unless we were using an object
-    if (
-        state.last_action
-        and state.last_action.name.startswith("move_")
-        and not state.using_object_this_step
-    ):
+    if state.last_action and state.last_action.name.startswith("move_") and not state.using_object_this_step:
         # Extract direction from action name (e.g., "move_north" -> "north")
         direction = state.last_action.name[5:]  # Remove "move_" prefix
         if direction in move_deltas:

@@ -20,9 +20,7 @@ def main():
     console = Console()
 
     console.print("[bold cyan]Quick Test - 4 Key Missions (Parallel)[/bold cyan]")
-    console.print(
-        f"[yellow]{len(MISSIONS)} missions × 1 episode = {len(MISSIONS)} parallel tasks[/yellow]\n"
-    )
+    console.print(f"[yellow]{len(MISSIONS)} missions × 1 episode = {len(MISSIONS)} parallel tasks[/yellow]\n")
 
     # Run parallel evaluation
     _, stats = quick_eval(

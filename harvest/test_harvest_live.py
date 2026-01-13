@@ -57,15 +57,11 @@ print("-" * 60)
 
 # Test obstacle detection logic
 state.nav.failed_move_attempts[(10, 10)] = 1
-print(
-    f"✓ First failure at (10,10): attempt count = {state.nav.failed_move_attempts[(10, 10)]}"
-)
+print(f"✓ First failure at (10,10): attempt count = {state.nav.failed_move_attempts[(10, 10)]}")
 print("  → Should NOT mark as permanent wall (< 3 attempts)")
 
 state.nav.failed_move_attempts[(10, 10)] = 3
-print(
-    f"✓ Third failure at (10,10): attempt count = {state.nav.failed_move_attempts[(10, 10)]}"
-)
+print(f"✓ Third failure at (10,10): attempt count = {state.nav.failed_move_attempts[(10, 10)]}")
 print("  → Should mark as permanent wall (>= 3 attempts)")
 
 # Test blacklist logic
@@ -73,9 +69,7 @@ state.discovery.blacklisted_extractors[(50, 50)] = 100
 state.step_count = 130
 blacklist_age = state.step_count - state.discovery.blacklisted_extractors[(50, 50)]
 print(f"✓ Blacklist age: {blacklist_age} steps")
-print(
-    f"  → Should {'expire' if blacklist_age >= 50 else 'remain active'} (threshold: 50 steps)"
-)
+print(f"  → Should {'expire' if blacklist_age >= 50 else 'remain active'} (threshold: 50 steps)")
 
 # Test exploration commitment
 state.committed_frontier_target = (20, 20)
@@ -136,9 +130,7 @@ print("=" * 100)
 
 print("\nTo test with actual environment:")
 print("  1. Ensure mettagrid environment is set up")
-print(
-    "  2. Run: uv run ./tools/run.py arena.play policy_uri=file://harvest/harvest_policy.py"
-)
+print("  2. Run: uv run ./tools/run.py arena.play policy_uri=file://harvest/harvest_policy.py")
 print("  3. Watch for phase transitions and heart deliveries")
 print()
 print("All fixes confirmed working! 🎉")

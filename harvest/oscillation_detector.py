@@ -137,9 +137,7 @@ class OscillationDetector:
 
         return False
 
-    def detect_no_exploration_progress(
-        self, state: HarvestState, map_manager, steps_threshold: int = 50
-    ) -> bool:
+    def detect_no_exploration_progress(self, state: HarvestState, map_manager, steps_threshold: int = 50) -> bool:
         """Detect if navigation is failing to make exploration progress.
 
         Checks if agent hasn't discovered new cells for a long time,
@@ -166,9 +164,7 @@ class OscillationDetector:
             cells_discovered = current_explored - state.last_explored_count
 
             if cells_discovered == 0:
-                self._logger.info(
-                    f"  NAV FAILURE: No exploration progress for {steps_since_progress} steps!"
-                )
+                self._logger.info(f"  NAV FAILURE: No exploration progress for {steps_since_progress} steps!")
                 return True
 
         # Update tracking
@@ -178,9 +174,7 @@ class OscillationDetector:
 
         return False
 
-    def detect_nav_failure_stationary(
-        self, state: HarvestState, steps_threshold: int = 10
-    ) -> bool:
+    def detect_nav_failure_stationary(self, state: HarvestState, steps_threshold: int = 10) -> bool:
         """Detect if navigation is failing to produce any movement.
 
         Checks if agent hasn't moved for several consecutive steps,
@@ -201,9 +195,7 @@ class OscillationDetector:
         unique_positions = set(recent_positions)
 
         if len(unique_positions) == 1:
-            self._logger.info(
-                f"  NAV FAILURE: Stationary for {steps_threshold} steps at {recent_positions[0]}"
-            )
+            self._logger.info(f"  NAV FAILURE: Stationary for {steps_threshold} steps at {recent_positions[0]}")
             return True
 
         return False
@@ -230,9 +222,7 @@ class OscillationDetector:
             state.nav.same_observation_count += 1
 
             if state.nav.same_observation_count >= 5:
-                self._logger.info(
-                    f"  NAV FAILURE: Same observation for {state.nav.same_observation_count} steps!"
-                )
+                self._logger.info(f"  NAV FAILURE: Same observation for {state.nav.same_observation_count} steps!")
                 return True
         else:
             state.nav.same_observation_count = 0
@@ -282,9 +272,7 @@ class OscillationDetector:
 
         state.nav.nav_escape_direction_idx = (state.nav.nav_escape_direction_idx + 1) % 4
 
-        self._logger.info(
-            f"  ESCAPE: Chose direction {escape_direction} to escape navigation failure"
-        )
+        self._logger.info(f"  ESCAPE: Chose direction {escape_direction} to escape navigation failure")
         return escape_direction
 
     def reset_nav_failure_detection(self, state: HarvestState):
@@ -300,9 +288,7 @@ class OscillationDetector:
         state.nav.nav_failure_recovery_active = False
         state.nav.forced_exploration_direction = None
 
-    def mark_dead_end(
-        self, state: HarvestState, position: tuple[int, int], map_manager
-    ):
+    def mark_dead_end(self, state: HarvestState, position: tuple[int, int], map_manager):
         """Mark a position as a dead end to avoid returning.
 
         Don't mark positions with extractors or stations as dead-ends,
@@ -316,18 +302,14 @@ class OscillationDetector:
         if position not in state.nav.dead_end_positions:
             # Check if position has important objects
             if self._has_important_object(position, map_manager):
-                self._logger.info(
-                    f"  DEAD-END: NOT marking {position} as dead-end (has important object)"
-                )
+                self._logger.info(f"  DEAD-END: NOT marking {position} as dead-end (has important object)")
                 return
 
             state.nav.dead_end_positions.add(position)
             map_manager.mark_dead_end(position[0], position[1])
             self._logger.info(f"  DEAD-END: Marked {position} as dead end")
 
-    def is_making_progress(
-        self, state: HarvestState, steps_threshold: int = 20
-    ) -> bool:
+    def is_making_progress(self, state: HarvestState, steps_threshold: int = 20) -> bool:
         """Check if agent has moved recently.
 
         Args:

@@ -40,9 +40,7 @@ class ObjectDiscovery:
         self._obs_wr = obs_wr
         self._logger = logger
 
-    def discover_objects_from_observation(
-        self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]
-    ):
+    def discover_objects_from_observation(self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]):
         """Scan observation and discover all objects.
 
         Updates state with newly discovered stations and extractors.
@@ -69,15 +67,8 @@ class ObjectDiscovery:
             # CRITICAL FIX: Reject objects with invalid positions (position drift detection)
             # If position has drifted, calculated world positions will be wrong
             # Don't discover objects with negative or out-of-bounds positions
-            if (
-                world_r < 0
-                or world_r >= state.map_height
-                or world_c < 0
-                or world_c >= state.map_width
-            ):
-                self._logger.debug(
-                    f"  DRIFT: Rejecting {tag_name} at invalid position ({world_r}, {world_c})"
-                )
+            if world_r < 0 or world_r >= state.map_height or world_c < 0 or world_c >= state.map_width:
+                self._logger.debug(f"  DRIFT: Rejecting {tag_name} at invalid position ({world_r}, {world_c})")
                 continue
 
             # Discover stations
@@ -90,21 +81,13 @@ class ObjectDiscovery:
 
             # Discover extractors
             elif "carbon_extractor" in tag_name:
-                self._discover_extractor(
-                    state, world_r, world_c, "carbon", tok.location
-                )
+                self._discover_extractor(state, world_r, world_c, "carbon", tok.location)
             elif "oxygen_extractor" in tag_name:
-                self._discover_extractor(
-                    state, world_r, world_c, "oxygen", tok.location
-                )
+                self._discover_extractor(state, world_r, world_c, "oxygen", tok.location)
             elif "germanium_extractor" in tag_name:
-                self._discover_extractor(
-                    state, world_r, world_c, "germanium", tok.location
-                )
+                self._discover_extractor(state, world_r, world_c, "germanium", tok.location)
             elif "silicon_extractor" in tag_name:
-                self._discover_extractor(
-                    state, world_r, world_c, "silicon", tok.location
-                )
+                self._discover_extractor(state, world_r, world_c, "silicon", tok.location)
 
     def _discover_charger(self, state: HarvestState, row: int, col: int):
         """Discover a charger station.
@@ -126,8 +109,7 @@ class ObjectDiscovery:
             state.discovery.discovered_chargers.append(pos)
             state.discovery.found_initial_charger = True
             self._logger.info(
-                f"  DISCOVER: Found charger at {pos} "
-                f"(total chargers: {len(state.discovery.discovered_chargers)})"
+                f"  DISCOVER: Found charger at {pos} (total chargers: {len(state.discovery.discovered_chargers)})"
             )
 
         # Initialize charger quality tracking
@@ -218,9 +200,7 @@ class ObjectDiscovery:
             if extractor.position == pos:
                 # Update extractor state from observation
                 if state.current_obs is not None:
-                    self._update_extractor_state(
-                        extractor, state.current_obs, obs_location
-                    )
+                    self._update_extractor_state(extractor, state.current_obs, obs_location)
 
                 # INTELLIGENT MEMORY UPDATE: Refresh extractor metadata
                 cooldown_end_step = state.step_count + extractor.cooldown_remaining
@@ -304,9 +284,7 @@ class ObjectDiscovery:
             elif feature_name == "remaining_uses":
                 extractor.remaining_uses = tok.value
 
-    def discover_heart_recipe(
-        self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]
-    ):
+    def discover_heart_recipe(self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]):
         """Discover heart crafting recipe from assembler.
 
         Scans observation for assembler and reads its protocol to learn

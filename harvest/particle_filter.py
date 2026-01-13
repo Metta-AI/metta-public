@@ -91,11 +91,7 @@ class ParticleFilterLocalizer:
         self.num_particles = num_particles
         self.motion_noise_std = motion_noise_std
         self.sensor_noise_std = sensor_noise_std
-        self._logger = (
-            logger
-            if logger is not None
-            else logging.getLogger("ParticleFilterLocalizer")
-        )
+        self._logger = logger if logger is not None else logging.getLogger("ParticleFilterLocalizer")
 
         self.particles: list[Particle] = []
         self.initialized = False
@@ -212,9 +208,7 @@ class ParticleFilterLocalizer:
             # Compute likelihood for each landmark observation
             for obs in landmark_observations:
                 # Expected distance if particle is at correct position
-                expected_dist = abs(particle.row - obs.landmark_pos.row) + abs(
-                    particle.col - obs.landmark_pos.col
-                )
+                expected_dist = abs(particle.row - obs.landmark_pos.row) + abs(particle.col - obs.landmark_pos.col)
 
                 # Error between expected and observed distance
                 error = abs(expected_dist - obs.observed_distance)
@@ -275,19 +269,12 @@ class ParticleFilterLocalizer:
             if particle_idx < len(self.particles):
                 # Copy this particle (sample with replacement)
                 old_particle = self.particles[particle_idx]
-                new_particles.append(
-                    Particle(
-                        old_particle.row, old_particle.col, 1.0 / self.num_particles
-                    )
-                )
+                new_particles.append(Particle(old_particle.row, old_particle.col, 1.0 / self.num_particles))
 
         self.particles = new_particles
         self._update_statistics()
 
-        self._logger.debug(
-            f"  PARTICLE FILTER: Resampled, "
-            f"effective_particles={self.effective_particles:.1f}"
-        )
+        self._logger.debug(f"  PARTICLE FILTER: Resampled, effective_particles={self.effective_particles:.1f}")
 
     def get_position_estimate(self) -> Position:
         """Get current position estimate as weighted mean of particles.
@@ -353,15 +340,10 @@ class ParticleFilterLocalizer:
 
         # Compute uncertainty (standard deviation of particle cloud)
         est_pos = self.get_position_estimate()
-        variance = sum(
-            ((p.row - est_pos.row) ** 2 + (p.col - est_pos.col) ** 2) * p.weight
-            for p in self.particles
-        )
+        variance = sum(((p.row - est_pos.row) ** 2 + (p.col - est_pos.col) ** 2) * p.weight for p in self.particles)
         self.uncertainty = math.sqrt(variance)
 
         # Compute effective particles: 1 / sum(w_i^2)
         # Measures how collapsed the distribution is
         sum_weights_squared = sum(p.weight**2 for p in self.particles)
-        self.effective_particles = (
-            1.0 / sum_weights_squared if sum_weights_squared > 0 else 0.0
-        )
+        self.effective_particles = 1.0 / sum_weights_squared if sum_weights_squared > 0 else 0.0

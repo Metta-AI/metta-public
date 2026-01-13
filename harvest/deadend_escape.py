@@ -60,20 +60,14 @@ class DeadEndEscapeManager:
         if exits >= 3:
             if current_pos not in state.nav.junction_positions:
                 state.nav.junction_positions[current_pos] = exits
-                self._logger.debug(
-                    f"  JUNCTION: Discovered at {current_pos} with {exits} exits"
-                )
+                self._logger.debug(f"  JUNCTION: Discovered at {current_pos} with {exits} exits")
         elif current_pos in state.nav.junction_positions:
             # Re-check in case walls were discovered
             state.nav.junction_positions[current_pos] = exits
             if exits < 3:
-                self._logger.debug(
-                    f"  JUNCTION: {current_pos} no longer a junction (only {exits} exits)"
-                )
+                self._logger.debug(f"  JUNCTION: {current_pos} no longer a junction (only {exits} exits)")
 
-    def is_in_dead_end_corridor(
-        self, state: HarvestState, map_manager: MapManager
-    ) -> bool:
+    def is_in_dead_end_corridor(self, state: HarvestState, map_manager: MapManager) -> bool:
         """Check if we're currently in a dead-end corridor.
 
         A dead-end corridor is a position with:
@@ -148,9 +142,7 @@ class DeadEndEscapeManager:
             # Mark current position as dead end only if it doesn't contain valuable objects
             state.nav.dead_end_positions.add(current_pos)
         else:
-            self._logger.debug(
-                f"  🎯 DEADEND: NOT marking {current_pos} as dead-end (contains important object)"
-            )
+            self._logger.debug(f"  🎯 DEADEND: NOT marking {current_pos} as dead-end (contains important object)")
 
         # Search backwards through position history for junctions
         for i in range(len(state.nav.position_history) - 1, -1, -1):
@@ -168,9 +160,7 @@ class DeadEndEscapeManager:
 
             # Found a junction! Check if it has untried directions
             tried_dirs = state.nav.tried_directions_from_junction.get(hist_pos, set())
-            available_dirs = self._get_available_directions(
-                hist_pos, map_manager, state
-            )
+            available_dirs = self._get_available_directions(hist_pos, map_manager, state)
 
             # Filter out already-tried directions
             untried_dirs = [d for d in available_dirs if d not in tried_dirs]
@@ -186,18 +176,12 @@ class DeadEndEscapeManager:
                     return (hist_pos, path)
 
         # No suitable junction found in history - look for ANY junction we can reach
-        self._logger.info(
-            "  🔍 SEARCHING: No junction in history, looking for any reachable junction..."
-        )
-        nearest_junction = self._find_nearest_reachable_junction(
-            current_pos, map_manager, state
-        )
+        self._logger.info("  🔍 SEARCHING: No junction in history, looking for any reachable junction...")
+        nearest_junction = self._find_nearest_reachable_junction(current_pos, map_manager, state)
         if nearest_junction:
             # For junctions not in history, we can't use history-based backtracking
             # Just mark it as a target and use normal pathfinding
-            self._logger.info(
-                f"  🔙 ESCAPE ROUTE: Found reachable junction at {nearest_junction}, use pathfinding"
-            )
+            self._logger.info(f"  🔙 ESCAPE ROUTE: Found reachable junction at {nearest_junction}, use pathfinding")
             return (nearest_junction, [])
 
         return None
@@ -221,9 +205,7 @@ class DeadEndEscapeManager:
         current_pos = (state.row, state.col)
 
         # Check if we've arrived at the junction (with tolerance for position drift)
-        distance_to_junction = abs(current_pos[0] - target_junction[0]) + abs(
-            current_pos[1] - target_junction[1]
-        )
+        distance_to_junction = abs(current_pos[0] - target_junction[0]) + abs(current_pos[1] - target_junction[1])
         if distance_to_junction == 0:
             self._logger.info(f"  ✅ ARRIVED: Reached junction {target_junction}")
             state.nav.backtrack_target_junction = None
@@ -232,16 +214,8 @@ class DeadEndEscapeManager:
             return None
         elif distance_to_junction <= 2:
             # Close enough - move directly toward junction
-            dr = (
-                0
-                if target_junction[0] == current_pos[0]
-                else (1 if target_junction[0] > current_pos[0] else -1)
-            )
-            dc = (
-                0
-                if target_junction[1] == current_pos[1]
-                else (1 if target_junction[1] > current_pos[1] else -1)
-            )
+            dr = 0 if target_junction[0] == current_pos[0] else (1 if target_junction[0] > current_pos[0] else -1)
+            dc = 0 if target_junction[1] == current_pos[1] else (1 if target_junction[1] > current_pos[1] else -1)
             direction = self._delta_to_direction(dr, dc)
             if direction:
                 self._logger.debug(
@@ -260,25 +234,15 @@ class DeadEndEscapeManager:
                 dc = next_pos[1] - current_pos[1]
                 direction = self._delta_to_direction(dr, dc)
                 if direction:
-                    self._logger.debug(
-                        f"  ⬅️  BACKTRACK: Moving {direction} toward junction {target_junction}"
-                    )
+                    self._logger.debug(f"  ⬅️  BACKTRACK: Moving {direction} toward junction {target_junction}")
                     return self._actions[direction]
 
         # Position drift detected - move toward junction using Manhattan distance
         # This handles the case where triangulation corrects position mid-backtrack
         if distance_to_junction <= 10:
             # Move in direction that reduces distance to junction
-            dr = (
-                0
-                if target_junction[0] == current_pos[0]
-                else (1 if target_junction[0] > current_pos[0] else -1)
-            )
-            dc = (
-                0
-                if target_junction[1] == current_pos[1]
-                else (1 if target_junction[1] > current_pos[1] else -1)
-            )
+            dr = 0 if target_junction[0] == current_pos[0] else (1 if target_junction[0] > current_pos[0] else -1)
+            dc = 0 if target_junction[1] == current_pos[1] else (1 if target_junction[1] > current_pos[1] else -1)
             direction = self._delta_to_direction(dr, dc)
             if direction:
                 self._logger.info(
@@ -289,16 +253,13 @@ class DeadEndEscapeManager:
 
         # Too far from junction - give up and let regular navigation take over
         self._logger.warning(
-            f"  ⚠️  BACKTRACK: Too far from junction ({distance_to_junction} cells), "
-            "clearing backtrack state"
+            f"  ⚠️  BACKTRACK: Too far from junction ({distance_to_junction} cells), clearing backtrack state"
         )
         state.nav.backtrack_target_junction = None
         state.nav.backtrack_path = None
         return None
 
-    def choose_untried_direction_from_junction(
-        self, state: HarvestState, map_manager: MapManager
-    ) -> Optional[str]:
+    def choose_untried_direction_from_junction(self, state: HarvestState, map_manager: MapManager) -> Optional[str]:
         """Choose an untried direction from current junction.
 
         Args:
@@ -320,9 +281,7 @@ class DeadEndEscapeManager:
         untried_dirs = [d for d in available_dirs if d not in tried_dirs]
 
         if not untried_dirs:
-            self._logger.warning(
-                f"  ⚠️  JUNCTION: No untried directions at {current_pos}"
-            )
+            self._logger.warning(f"  ⚠️  JUNCTION: No untried directions at {current_pos}")
             return None
 
         # Pick the first untried direction
@@ -408,11 +367,7 @@ class DeadEndEscapeManager:
 
         # Find start in history (should be near the end)
         try:
-            start_idx = (
-                len(state.nav.position_history)
-                - 1
-                - state.nav.position_history[::-1].index(start)
-            )
+            start_idx = len(state.nav.position_history) - 1 - state.nav.position_history[::-1].index(start)
         except ValueError:
             return None
 
@@ -484,9 +439,7 @@ class DeadEndEscapeManager:
                 return direction
         return None
 
-    def _has_important_object(
-        self, position: tuple[int, int], map_manager: MapManager
-    ) -> bool:
+    def _has_important_object(self, position: tuple[int, int], map_manager: MapManager) -> bool:
         """Check if position contains an important object (extractor, station).
 
         This prevents marking corners with extractors as dead-ends before the

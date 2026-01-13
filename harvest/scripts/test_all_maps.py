@@ -143,8 +143,7 @@ def main():
             console.print("\n[bold red]Maps with <67% success rate:[/bold red]")
             for stats in failing_maps:
                 console.print(
-                    f"  • {stats.display_name}: "
-                    f"{stats.success_rate * 100:.0f}% ({stats.avg_hearts:.2f} hearts)"
+                    f"  • {stats.display_name}: {stats.success_rate * 100:.0f}% ({stats.avg_hearts:.2f} hearts)"
                 )
 
         partial_maps = [s for s in valid_stats if 0 < s.success_rate < 0.67]
@@ -152,8 +151,7 @@ def main():
             console.print("\n[bold yellow]Maps with partial success:[/bold yellow]")
             for stats in partial_maps:
                 console.print(
-                    f"  • {stats.display_name}: "
-                    f"{stats.success_rate * 100:.0f}% ({stats.avg_hearts:.2f} hearts)"
+                    f"  • {stats.display_name}: {stats.success_rate * 100:.0f}% ({stats.avg_hearts:.2f} hearts)"
                 )
 
         good_maps = [s for s in valid_stats if s.success_rate >= 0.67]
@@ -161,8 +159,7 @@ def main():
             console.print("\n[bold green]Maps with good performance:[/bold green]")
             for stats in good_maps:
                 console.print(
-                    f"  • {stats.display_name}: "
-                    f"{stats.success_rate * 100:.0f}% ({stats.avg_hearts:.2f} hearts)"
+                    f"  • {stats.display_name}: {stats.success_rate * 100:.0f}% ({stats.avg_hearts:.2f} hearts)"
                 )
 
         return 0 if overall_success >= 0.5 else 1

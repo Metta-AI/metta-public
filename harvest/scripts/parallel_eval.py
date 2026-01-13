@@ -47,11 +47,7 @@ class EvalResult:
         """Get average reward across episodes."""
         if not self.summary or not self.summary.per_episode_per_policy_avg_rewards:
             return 0.0
-        rewards = [
-            r[0]
-            for r in self.summary.per_episode_per_policy_avg_rewards.values()
-            if r and r[0] is not None
-        ]
+        rewards = [r[0] for r in self.summary.per_episode_per_policy_avg_rewards.values() if r and r[0] is not None]
         return sum(rewards) / len(rewards) if rewards else 0.0
 
     @property
@@ -59,18 +55,14 @@ class EvalResult:
         """Get average hearts gained."""
         if not self.summary or not self.summary.policy_summaries:
             return 0.0
-        return self.summary.policy_summaries[0].avg_agent_metrics.get(
-            "heart.gained", 0.0
-        )
+        return self.summary.policy_summaries[0].avg_agent_metrics.get("heart.gained", 0.0)
 
     @property
     def hearts_deposited(self) -> float:
         """Get average hearts deposited."""
         if not self.summary or not self.summary.policy_summaries:
             return 0.0
-        return self.summary.policy_summaries[0].avg_agent_metrics.get(
-            "chest.heart.deposited_by_agent", 0.0
-        )
+        return self.summary.policy_summaries[0].avg_agent_metrics.get("chest.heart.deposited_by_agent", 0.0)
 
 
 def _run_single_eval(task: EvalTask) -> EvalResult:
@@ -136,9 +128,7 @@ def parallel_evaluate(
     max_workers = min(max_workers, len(tasks))
 
     if show_progress:
-        console.print(
-            f"[dim]Running {len(tasks)} evaluations across {max_workers} workers...[/dim]"
-        )
+        console.print(f"[dim]Running {len(tasks)} evaluations across {max_workers} workers...[/dim]")
 
     # Map to preserve order
     results: dict[int, EvalResult] = {}
@@ -148,10 +138,7 @@ def parallel_evaluate(
 
     with ProcessPoolExecutor(max_workers=max_workers, mp_context=ctx) as executor:
         # Submit all tasks
-        future_to_idx = {
-            executor.submit(_run_single_eval, task): idx
-            for idx, task in enumerate(tasks)
-        }
+        future_to_idx = {executor.submit(_run_single_eval, task): idx for idx, task in enumerate(tasks)}
 
         # Collect results as they complete
         completed = 0
@@ -168,8 +155,7 @@ def parallel_evaluate(
                     status = "[green]✓[/green]" if result.success else "[red]✗[/red]"
                     hearts = f"{result.hearts_gained:.0f}" if result.success else "err"
                     console.print(
-                        f"  {status} [{completed}/{len(tasks)}] "
-                        f"{task.display_name} (seed={task.seed}): {hearts} hearts"
+                        f"  {status} [{completed}/{len(tasks)}] {task.display_name} (seed={task.seed}): {hearts} hearts"
                     )
 
             except Exception as e:
@@ -177,8 +163,7 @@ def parallel_evaluate(
                 if show_progress:
                     completed += 1
                     console.print(
-                        f"  [red]✗[/red] [{completed}/{len(tasks)}] "
-                        f"{task.display_name} (seed={task.seed}): {e}"
+                        f"  [red]✗[/red] [{completed}/{len(tasks)}] {task.display_name} (seed={task.seed}): {e}"
                     )
 
     # Return in original order
@@ -291,12 +276,8 @@ def compute_mission_stats(mission_name: str, results: list[EvalResult]) -> Missi
         seeds_tested=len(results),
         successful_seeds=successful,
         success_rate=successful / len(results) if results else 0.0,
-        avg_hearts=(
-            sum(hearts_per_seed) / len(hearts_per_seed) if hearts_per_seed else 0.0
-        ),
-        avg_reward=(
-            sum(rewards_per_seed) / len(rewards_per_seed) if rewards_per_seed else 0.0
-        ),
+        avg_hearts=(sum(hearts_per_seed) / len(hearts_per_seed) if hearts_per_seed else 0.0),
+        avg_reward=(sum(rewards_per_seed) / len(rewards_per_seed) if rewards_per_seed else 0.0),
         hearts_per_seed=hearts_per_seed,
         errors=errors,
     )
@@ -407,23 +388,15 @@ def print_failure_analysis(
 
     failing = [s for s in valid_stats if s.success_rate < threshold_good]
     if failing:
-        console.print(
-            f"\n[bold red]Maps with <{int(threshold_good*100)}% success rate:[/bold red]"
-        )
+        console.print(f"\n[bold red]Maps with <{int(threshold_good * 100)}% success rate:[/bold red]")
         for stats in failing:
-            console.print(
-                f"  • {stats.display_name}: "
-                f"{stats.success_rate * 100:.0f}% ({stats.avg_hearts:.2f} hearts)"
-            )
+            console.print(f"  • {stats.display_name}: {stats.success_rate * 100:.0f}% ({stats.avg_hearts:.2f} hearts)")
 
     good = [s for s in valid_stats if s.success_rate >= threshold_good]
     if good:
         console.print("\n[bold green]Maps with good performance:[/bold green]")
         for stats in good:
-            console.print(
-                f"  • {stats.display_name}: "
-                f"{stats.success_rate * 100:.0f}% ({stats.avg_hearts:.2f} hearts)"
-            )
+            console.print(f"  • {stats.display_name}: {stats.success_rate * 100:.0f}% ({stats.avg_hearts:.2f} hearts)")
 
 
 def quick_eval(
@@ -460,9 +433,6 @@ def quick_eval(
     results = parallel_evaluate(tasks, console=console, show_progress=show_progress)
 
     by_mission = aggregate_results_by_mission(results)
-    stats = {
-        name: compute_mission_stats(name, mission_results)
-        for name, mission_results in by_mission.items()
-    }
+    stats = {name: compute_mission_stats(name, mission_results) for name, mission_results in by_mission.items()}
 
     return results, stats

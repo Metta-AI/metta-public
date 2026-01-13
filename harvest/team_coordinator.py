@@ -50,9 +50,7 @@ class TeammateState:
     # Position tracking
     last_seen_step: int
     last_seen_position: tuple[int, int]
-    position_history: list[tuple[int, int]] = field(
-        default_factory=list
-    )  # Last 10 positions
+    position_history: list[tuple[int, int]] = field(default_factory=list)  # Last 10 positions
 
     # Movement analysis
     heading_direction: Optional[str] = None  # Inferred from position history
@@ -70,9 +68,7 @@ class TeammateState:
 
     # Interaction tracking
     times_seen: int = 0
-    last_near_extractor: Optional[tuple[int, int]] = (
-        None  # Which extractor they're near
-    )
+    last_near_extractor: Optional[tuple[int, int]] = None  # Which extractor they're near
     last_near_station: Optional[str] = None  # "assembler", "chest", "charger"
 
     # Coordination state
@@ -239,11 +235,7 @@ class TeamCoordinator:
                     "silicon",
                     "hearts",
                 ]:
-                    resource_name = (
-                        tok.feature.name[0].upper()
-                        if tok.feature.name != "hearts"
-                        else "H"
-                    )
+                    resource_name = tok.feature.name[0].upper() if tok.feature.name != "hearts" else "H"
                     inventory[resource_name] = tok.value
 
             teammates.append(teammate_data)
@@ -256,9 +248,7 @@ class TeamCoordinator:
         # from your game configuration
         return "default"
 
-    def _update_position_tracking(
-        self, teammate: TeammateState, new_pos: tuple[int, int], current_step: int
-    ) -> None:
+    def _update_position_tracking(self, teammate: TeammateState, new_pos: tuple[int, int], current_step: int) -> None:
         """Update position history and infer movement."""
         # Add to history
         teammate.position_history.append(new_pos)
@@ -315,9 +305,7 @@ class TeamCoordinator:
         else:
             return None
 
-    def _infer_teammate_role(
-        self, state: HarvestState, teammate: TeammateState
-    ) -> None:
+    def _infer_teammate_role(self, state: HarvestState, teammate: TeammateState) -> None:
         """Infer teammate's role from vibe and behavior."""
         # Start with vibe-based inference
         vibe_role = self._vibe_intents.get(teammate.last_seen_vibe, TeamRole.EXPLORER)
@@ -343,9 +331,7 @@ class TeamCoordinator:
         teammate.inferred_role = inferred_role
         teammate.role_confidence = confidence
 
-    def _check_if_needs_help(
-        self, teammate: TeammateState, state: HarvestState
-    ) -> None:
+    def _check_if_needs_help(self, teammate: TeammateState, state: HarvestState) -> None:
         """Check if teammate appears to need help."""
         # Low energy and not near charger
         if teammate.last_seen_energy and teammate.last_seen_energy < 10:
@@ -393,9 +379,7 @@ class TeamCoordinator:
         """
         # SHORT BLACKLIST: Check if extractor is temporarily blacklisted
         if extractor_pos in state.discovery.blacklisted_extractors:
-            blacklist_age = (
-                state.step_count - state.discovery.blacklisted_extractors[extractor_pos]
-            )
+            blacklist_age = state.step_count - state.discovery.blacklisted_extractors[extractor_pos]
             # Short 20-step blacklist - just enough to try other extractors first
             # This encourages exploration while still allowing retries
             if blacklist_age < 20:
@@ -407,9 +391,7 @@ class TeamCoordinator:
             else:
                 # Blacklist expired, allow retry
                 del state.discovery.blacklisted_extractors[extractor_pos]
-                self._logger.debug(
-                    f"  ♻️  Blacklist expired for {extractor_pos}, allowing retry"
-                )
+                self._logger.debug(f"  ♻️  Blacklist expired for {extractor_pos}, allowing retry")
 
         # Check if already claimed by another agent
         if extractor_pos in state.resource_claims:
@@ -418,8 +400,7 @@ class TeamCoordinator:
             if state.step_count - claim.step_claimed < 50:  # 50-step timeout
                 if claim.agent_id != self._agent_id:
                     self._logger.debug(
-                        f"  ❌ CLAIM FAILED: Extractor {extractor_pos} "
-                        f"claimed by agent {claim.agent_id}"
+                        f"  ❌ CLAIM FAILED: Extractor {extractor_pos} claimed by agent {claim.agent_id}"
                     )
                     return False
 
@@ -432,15 +413,10 @@ class TeamCoordinator:
             estimated_completion_step=state.step_count + estimated_steps,
         )
 
-        self._logger.info(
-            f"  ✅ CLAIMED: Extractor {extractor_pos} ({resource_type}) "
-            f"for {estimated_steps} steps"
-        )
+        self._logger.info(f"  ✅ CLAIMED: Extractor {extractor_pos} ({resource_type}) for {estimated_steps} steps")
         return True
 
-    def release_extractor(
-        self, state: HarvestState, extractor_pos: tuple[int, int]
-    ) -> None:
+    def release_extractor(self, state: HarvestState, extractor_pos: tuple[int, int]) -> None:
         """Release a claimed extractor."""
         if extractor_pos in state.resource_claims:
             claim = state.resource_claims[extractor_pos]
@@ -448,9 +424,7 @@ class TeamCoordinator:
                 del state.resource_claims[extractor_pos]
                 self._logger.info(f"  🔓 RELEASED: Extractor {extractor_pos}")
 
-    def is_extractor_claimed(
-        self, state: HarvestState, extractor_pos: tuple[int, int], by_other: bool = True
-    ) -> bool:
+    def is_extractor_claimed(self, state: HarvestState, extractor_pos: tuple[int, int], by_other: bool = True) -> bool:
         """Check if extractor is claimed.
 
         Args:
@@ -472,26 +446,21 @@ class TeamCoordinator:
         else:
             return True
 
-    def get_unclaimed_extractors(
-        self, state: HarvestState, resource_type: str
-    ) -> list[ExtractorInfo]:
+    def get_unclaimed_extractors(self, state: HarvestState, resource_type: str) -> list[ExtractorInfo]:
         """Get list of extractors not claimed by teammates and not blacklisted."""
         extractors = state.discovery.extractors.get(resource_type, [])
         return [
             extractor
             for extractor in extractors
             if not self.is_extractor_claimed(state, extractor.position, by_other=True)
-            and extractor.position
-            not in state.discovery.blacklisted_extractors  # Don't return blacklisted extractors
+            and extractor.position not in state.discovery.blacklisted_extractors  # Don't return blacklisted extractors
         ]
 
     # ========================================================================
     # CRAFT QUEUE COORDINATION
     # ========================================================================
 
-    def enter_craft_queue(
-        self, state: HarvestState, has_all_resources: bool = True
-    ) -> None:
+    def enter_craft_queue(self, state: HarvestState, has_all_resources: bool = True) -> None:
         """Enter the heart crafting queue."""
         # Check if already in queue
         for entry in state.craft_queue:
@@ -530,15 +499,11 @@ class TeamCoordinator:
         )
 
         position = self.get_craft_queue_position(state)
-        self._logger.info(
-            f"  📋 ENTERED CRAFT QUEUE: Position {position}/{len(state.craft_queue)}"
-        )
+        self._logger.info(f"  📋 ENTERED CRAFT QUEUE: Position {position}/{len(state.craft_queue)}")
 
     def exit_craft_queue(self, state: HarvestState) -> None:
         """Exit the craft queue after crafting."""
-        state.craft_queue = [
-            e for e in state.craft_queue if e.agent_id != self._agent_id
-        ]
+        state.craft_queue = [e for e in state.craft_queue if e.agent_id != self._agent_id]
         self._logger.info("  ✅ EXITED CRAFT QUEUE")
 
     def get_craft_queue_position(self, state: HarvestState) -> int:
@@ -560,9 +525,7 @@ class TeamCoordinator:
     # COLLISION AVOIDANCE
     # ========================================================================
 
-    def predict_teammate_positions(
-        self, state: HarvestState, steps_ahead: int = 3
-    ) -> dict[int, list[tuple[int, int]]]:
+    def predict_teammate_positions(self, state: HarvestState, steps_ahead: int = 3) -> dict[int, list[tuple[int, int]]]:
         """Predict where teammates will be in next N steps.
 
         Returns dict of agent_id -> [future_pos_1, future_pos_2, ...]
@@ -602,15 +565,11 @@ class TeamCoordinator:
         self, state: HarvestState, target_pos: tuple[int, int], steps_to_target: int = 1
     ) -> bool:
         """Check if moving to target will collide with a teammate."""
-        predictions = self.predict_teammate_positions(
-            state, steps_ahead=steps_to_target + 2
-        )
+        predictions = self.predict_teammate_positions(state, steps_ahead=steps_to_target + 2)
 
         for agent_id, future_positions in predictions.items():
             if target_pos in future_positions[: steps_to_target + 1]:
-                self._logger.debug(
-                    f"  ⚠️  COLLISION RISK: Agent {agent_id} predicted at {target_pos}"
-                )
+                self._logger.debug(f"  ⚠️  COLLISION RISK: Agent {agent_id} predicted at {target_pos}")
                 return True
 
         return False
@@ -630,9 +589,7 @@ class TeamCoordinator:
         elif state.team_state == TeamState.COORDINATING:
             # Determine if we should be leader or follower
             # Leader = lowest agent_id with resources
-            active_ids = [self._agent_id] + [
-                t.agent_id for t in state.teammates.values() if not t.is_frozen
-            ]
+            active_ids = [self._agent_id] + [t.agent_id for t in state.teammates.values() if not t.is_frozen]
 
             if self._agent_id == min(active_ids):
                 state.team_state = TeamState.LEADER

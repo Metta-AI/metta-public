@@ -157,9 +157,7 @@ class DiscoveryState:
     extractor_memory: dict[Position, dict] = field(default_factory=dict)
 
     # Proactive revisiting: extractors to check back on
-    extractors_to_revisit: dict[Position, ExtractorRevisit] = field(
-        default_factory=dict
-    )
+    extractors_to_revisit: dict[Position, ExtractorRevisit] = field(default_factory=dict)
 
     # Single-use tracking - extractors we've exhausted
     used_extractors: set[Position] = field(default_factory=set)
@@ -186,6 +184,14 @@ class DiscoveryState:
     scarce_resources: set[str] = field(default_factory=set)
     found_resource_types: set[str] = field(default_factory=set)
     heart_recipe: Optional[dict[str, int]] = None
+
+    # Extraction attempt tracking: position -> consecutive failed attempts
+    # Tracks how many times we tried to extract but got no resources
+    extraction_attempts: dict[Position, int] = field(default_factory=dict)
+
+    # Last inventory snapshot for detecting successful extraction
+    # Maps resource_type -> quantity from previous step
+    last_inventory_snapshot: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -239,9 +245,7 @@ class NavigationState:
     # Dead-end escape - junction-based backtracking
     dead_end_positions: set[Position] = field(default_factory=set)
     junction_positions: dict[Position, int] = field(default_factory=dict)
-    tried_directions_from_junction: dict[Position, set[str]] = field(
-        default_factory=dict
-    )
+    tried_directions_from_junction: dict[Position, set[str]] = field(default_factory=dict)
     backtrack_target_junction: Optional[Position] = None
     backtrack_path: Optional[list[Position]] = None
     in_dead_end_corridor: bool = False
@@ -282,9 +286,7 @@ class HarvestState:
     # Resource targets
     target_hearts: int = 1
     inventory: dict[str, int] = field(default_factory=dict)
-    previous_heart_inventory: int = (
-        0  # Track previous step's hearts for delivery detection
-    )
+    previous_heart_inventory: int = 0  # Track previous step's hearts for delivery detection
 
     # Map state
     map_height: int = 0
@@ -344,17 +346,11 @@ class HarvestState:
     # ASSEMBLE/GATHER PHASE TIMEOUT TRACKING
     assemble_phase_start_step: int = 0
     gather_phase_start_step: int = 0
-    assembler_blocked_until_step: int = (
-        0  # Temporarily blacklist assembler after timeout
-    )
+    assembler_blocked_until_step: int = 0  # Temporarily blacklist assembler after timeout
 
     # WAITING STATE: Track how long agent has been waiting for extractors
-    waiting_for_extractors_since: Optional[int] = (
-        None  # Step when agent started waiting (None if not waiting)
-    )
-    exploration_forced_until_step: int = (
-        0  # Cooldown after forcing exploration (prevent immediate re-wait)
-    )
+    waiting_for_extractors_since: Optional[int] = None  # Step when agent started waiting (None if not waiting)
+    exploration_forced_until_step: int = 0  # Cooldown after forcing exploration (prevent immediate re-wait)
 
     # TEAM COORDINATION: Multi-agent gameplay support
     team_state: TeamState = TeamState.SOLO
@@ -375,9 +371,7 @@ class HarvestState:
     termination_logged: bool = False
 
     # VIBE COORDINATION: Track how long we've been waiting for teammates with matching vibes
-    vibe_coordination_wait_start: int = (
-        0  # Step when we started waiting (0 = not waiting)
-    )
+    vibe_coordination_wait_start: int = 0  # Step when we started waiting (0 = not waiting)
 
 
 # Needed to avoid circular import with Action
