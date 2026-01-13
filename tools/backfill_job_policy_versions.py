@@ -34,16 +34,16 @@ def resolve_policy_version_ids(policy_uris: list[str]) -> list[UUID]:
 async def backfill():
     total_processed = 0
     total_associations = 0
+    offset = 0
 
     while True:
         async with db_session() as session:
-            # Find jobs without junction table entries
-            # No offset needed - processed jobs are excluded by NOT EXISTS
             subquery = select(JobPolicyVersion.job_id).where(JobPolicyVersion.job_id == JobRequest.id)
             query = (
                 select(JobRequest)
                 .where(~subquery.exists())
                 .order_by(col(JobRequest.created_at).desc())
+                .offset(offset)
                 .limit(BATCH_SIZE)
             )
             result = await session.execute(query)
@@ -52,18 +52,19 @@ async def backfill():
             if not jobs:
                 break
 
+            jobs_with_associations = 0
             for job in jobs:
                 policy_uris = job.job.get("policy_uris", []) if job.job else []
-                if not policy_uris:
-                    continue
-
                 pv_ids = resolve_policy_version_ids(policy_uris)
-                for pv_id in pv_ids:
-                    session.add(JobPolicyVersion(job_id=job.id, policy_version_id=pv_id))
-                    total_associations += 1
+                if pv_ids:
+                    jobs_with_associations += 1
+                    for pv_id in pv_ids:
+                        session.add(JobPolicyVersion(job_id=job.id, policy_version_id=pv_id))
+                        total_associations += 1
 
             await session.commit()
             total_processed += len(jobs)
+            offset += len(jobs) - jobs_with_associations
             logger.info(f"Processed {total_processed} jobs, created {total_associations} associations")
 
     logger.info(f"Backfill complete. Processed {total_processed} jobs, created {total_associations} associations")
