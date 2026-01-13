@@ -245,17 +245,29 @@ class PhaseExecutor:
             deficit = recipe_silicon - state.silicon
             resource_deficits.append(("silicon", deficit, state.silicon))
 
-        # SMART PRIORITY: First prioritize resources we have ZERO of (most critical)
-        # Then sort by deficit amount (how much we need)
-        zero_inventory = [r for r in resource_deficits if r[2] == 0]  # Resources with 0 inventory
-        nonzero_inventory = [r for r in resource_deficits if r[2] > 0]  # Resources we have some of
+        # SMART PRIORITY:
+        # 1. HIGHEST: Resources partially gathered (have >0 but <needed) - finish these first!
+        # 2. Resources we have ZERO of (critical - prevents getting stuck)
+        # 3. Sort by deficit amount (how much we still need)
+        partial_inventory = []  # Have some but not enough - finish these first!
+        zero_inventory = []
 
-        # Sort zero-inventory by deficit (largest first), then non-zero by deficit
+        for resource_type, deficit, current in resource_deficits:
+            if current > 0:
+                # Already started gathering this resource - prioritize finishing it
+                partial_inventory.append((resource_type, deficit, current))
+            else:
+                # Haven't started yet
+                zero_inventory.append((resource_type, deficit, current))
+
+        # Sort partial-inventory by what's closest to completion (smallest deficit first)
+        # This ensures we finish resources we've started before switching to new ones
+        partial_inventory.sort(key=lambda x: x[1])
+        # Sort zero-inventory by largest deficit first (gather bulk resources first)
         zero_inventory.sort(key=lambda x: x[1], reverse=True)
-        nonzero_inventory.sort(key=lambda x: x[1], reverse=True)
 
-        # Build final priority list: zero-inventory first, then by deficit
-        resource_priority = [r[0] for r in zero_inventory] + [r[0] for r in nonzero_inventory]
+        # Build final priority: finish partials first, then start new ones
+        resource_priority = [r[0] for r in partial_inventory] + [r[0] for r in zero_inventory]
 
         self._logger.debug(
             f"  🎯 RESOURCE PRIORITY: {resource_priority} "
@@ -345,10 +357,11 @@ class PhaseExecutor:
                 # INTELLIGENT EXTRACTION: Track attempts to detect exhausted extractors
                 attempts = state.discovery.extraction_attempts.get(extractor_pos, 0)
 
-                # Check if we've tried too many times without getting resources
+                # IMPROVED: Be more patient with extractors - they have cooldowns between uses
+                # Use 20 attempts instead of 5 to allow for cooldown periods
                 # The inventory check at the start of do_gather() will reset this counter on success
-                if attempts >= RecoveryThresholds.FAILED_MOVES_CONCERN:
-                    # Extractor is exhausted! Mark it and release claim
+                if attempts >= 20:
+                    # Extractor is exhausted or cooldown is very long! Mark it and release claim
                     DiscoveryStateManager.mark_extractor_used(state.discovery, extractor_pos)
                     if extractor_pos in state.resource_claims:
                         del state.resource_claims[extractor_pos]
