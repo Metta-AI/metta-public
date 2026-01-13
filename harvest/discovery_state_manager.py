@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
-    from .state import ChargerInfo, DiscoveryState, Position
+    from .state import ChargerInfo, DiscoveryState, ExtractorRevisit, Position
     from .types import ExtractorInfo
 
 
@@ -425,3 +425,18 @@ class DiscoveryStateManager:
             position: Chest position
         """
         discovery.discovered_chests.add(position)
+
+    @staticmethod
+    def add_extractor_to_revisit(
+        discovery: DiscoveryState,
+        position: Position,
+        revisit_info: "ExtractorRevisit",
+    ) -> None:
+        """Add an extractor to the revisit queue.
+
+        Args:
+            discovery: Discovery state
+            position: Extractor position
+            revisit_info: ExtractorRevisit object
+        """
+        discovery.extractors_to_revisit[position] = revisit_info

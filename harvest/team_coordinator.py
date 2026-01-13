@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
+from .discovery_state_manager import DiscoveryStateManager
+
 if TYPE_CHECKING:
     from .state import HarvestState
     from .types import ExtractorInfo
@@ -389,7 +391,7 @@ class TeamCoordinator:
                 return False
             else:
                 # Blacklist expired, allow retry
-                del state.discovery.blacklisted_extractors[extractor_pos]
+                DiscoveryStateManager.unblacklist_extractor(state.discovery, extractor_pos)
                 self._logger.debug(f"  ♻️  Blacklist expired for {extractor_pos}, allowing retry")
 
         # Check if already claimed by another agent

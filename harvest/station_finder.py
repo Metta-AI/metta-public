@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
+from .discovery_state_manager import DiscoveryStateManager
+
 if TYPE_CHECKING:
     from mettagrid.simulator.interface import AgentObservation
 
@@ -211,7 +213,7 @@ class StationFinder:
 
         # If extractor is depleted, mark it
         if extractor.clipped or extractor.remaining_uses == 0:
-            state.discovery.used_extractors.add(extractor.position)
+            DiscoveryStateManager.mark_extractor_used(state.discovery, extractor.position)
             self._logger.info(
                 f"  EXTRACTOR: Marked {extractor.resource_type} extractor at {extractor.position} as depleted"
             )

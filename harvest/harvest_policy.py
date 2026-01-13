@@ -36,6 +36,7 @@ from .constants import (
     RecoveryThresholds,
 )
 from .deadend_escape import DeadEndEscapeManager
+from .discovery_state_manager import DiscoveryStateManager
 from .energy import EnergyManager
 
 # Import all refactored managers
@@ -216,7 +217,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             path_cache=PathCache(map_size, map_size),
         )
         # Set heart_recipe on discovery state (moved from HarvestState to DiscoveryState)
-        state.discovery.heart_recipe = heart_recipe
+        DiscoveryStateManager.set_heart_recipe(state.discovery, heart_recipe)
 
         # Initialize MapManager now that we have map dimensions
         self.map_manager = MapManager(
@@ -683,10 +684,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # The old positions may have been corrupted by early-game drift
         old_assembler = state.discovery.stations.assembler
         old_chest = state.discovery.stations.chest
-        state.discovery.stations.assembler = None
-        state.discovery.stations.chest = None
-        state.discovery.station_alternate_observations["assembler"].clear()
-        state.discovery.station_alternate_observations["chest"].clear()
+        DiscoveryStateManager.clear_station(state.discovery, "assembler")
+        DiscoveryStateManager.clear_station(state.discovery, "chest")
+        DiscoveryStateManager.clear_alternate_observations(state.discovery, "assembler")
+        DiscoveryStateManager.clear_alternate_observations(state.discovery, "chest")
         self._logger.warning(
             f"  MAP HEAL: Cleared station positions (assembler: {old_assembler}, chest: {old_chest}) "
             f"to force re-discovery"
@@ -749,7 +750,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 if all_known_extractors >= 2:
                     for pos in list(state.resource_claims.keys()):
                         # SHORT BLACKLIST: 20 steps to try alternatives before retrying
-                        state.discovery.blacklisted_extractors[pos] = state.step_count
+                        DiscoveryStateManager.blacklist_extractor(state.discovery, pos, state.step_count)
                         self._logger.warning(f"  🚫 BLACKLISTED: Extractor at {pos} (blacklisted for 20 steps)")
                 else:
                     self._logger.warning(

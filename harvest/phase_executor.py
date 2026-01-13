@@ -18,6 +18,7 @@ import random
 from typing import TYPE_CHECKING, Optional
 
 from .constants import RecoveryThresholds
+from .discovery_state_manager import DiscoveryStateManager
 from .pathfinding_manager import PathfindingManager
 from .recovery import NavigationRecoveryManager
 from .state import ExtractorRevisit, HarvestPhase, HarvestState
@@ -173,8 +174,9 @@ class PhaseExecutor:
                         for claim in state.resource_claims.values():
                             if claim.agent_id == state.agent_id:
                                 extractor_pos = claim.extractor_position
-                                if extractor_pos in state.discovery.extraction_attempts:
-                                    del state.discovery.extraction_attempts[extractor_pos]
+                                DiscoveryStateManager.clear_extraction_attempts(
+                                    state.discovery, extractor_pos
+                                )
                                 self._logger.info(
                                     f"  ✅ EXTRACTED: +{current_amount - last_amount} {resource_type} "
                                     f"from {extractor_pos}"
@@ -182,12 +184,12 @@ class PhaseExecutor:
                                 break
 
         # Update inventory snapshot for next step
-        state.discovery.last_inventory_snapshot = {
+        DiscoveryStateManager.update_inventory_snapshot(state.discovery, {
             "carbon": state.carbon,
             "oxygen": state.oxygen,
             "germanium": state.germanium,
             "silicon": state.silicon,
-        }
+        })
 
         # Determine which resources we need (check ALL 4 resources)
         recipe_carbon = state.discovery.heart_recipe.get("carbon", 1) if state.discovery.heart_recipe else 1
@@ -261,7 +263,7 @@ class PhaseExecutor:
                             continue  # Skip recently blocked extractors
                         else:
                             # Unblock after 100 steps
-                            del state.discovery.blocked_extractors[extractor.position]
+                            DiscoveryStateManager.unblock_extractor(state.discovery, extractor.position)
 
                     # CRITICAL FIX: Don't skip extractors with cooldown!
                     # On machina_1, all extractors show cooldown=255 (likely initialization issue)
@@ -330,18 +332,17 @@ class PhaseExecutor:
                 # The inventory check at the start of do_gather() will reset this counter on success
                 if attempts >= RecoveryThresholds.FAILED_MOVES_CONCERN:
                     # Extractor is exhausted! Mark it and release claim
-                    state.discovery.used_extractors.add(extractor_pos)
+                    DiscoveryStateManager.mark_extractor_used(state.discovery, extractor_pos)
                     if extractor_pos in state.resource_claims:
                         del state.resource_claims[extractor_pos]
-                    if extractor_pos in state.discovery.extraction_attempts:
-                        del state.discovery.extraction_attempts[extractor_pos]
+                    DiscoveryStateManager.clear_extraction_attempts(state.discovery, extractor_pos)
                     self._logger.warning(
                         f"  🚫 EXHAUSTED: Extractor at {extractor_pos} exhausted after {attempts} attempts"
                     )
                     return "noop", f"released_exhausted_extractor_{extractor_pos}"
 
                 # Increment attempt counter (will be reset on successful extraction)
-                state.discovery.extraction_attempts[extractor_pos] = attempts + 1
+                DiscoveryStateManager.record_extraction_attempt(state.discovery, extractor_pos)
 
                 return (
                     "noop",
@@ -406,7 +407,9 @@ class PhaseExecutor:
                         failure_count = state.nav.current_claim_nav_failures
                         if extractor_pos in state.resource_claims:
                             del state.resource_claims[extractor_pos]
-                        state.discovery.blocked_extractors[extractor_pos] = state.step_count
+                        DiscoveryStateManager.mark_extractor_blocked(
+                            state.discovery, extractor_pos, state.step_count
+                        )
                         state.nav.current_claim_nav_failures = 0
                         state.nav.last_claim_position = None
                         return "noop", f"released_claim_after_{failure_count}_failures"
@@ -716,7 +719,7 @@ class PhaseExecutor:
                     self._logger.info(
                         f"  🔧 CORRECTED: Assembler position {stored_pos} → {assembler_pos} (drift: {distance} cells)"
                     )
-                    state.discovery.stations.assembler = assembler_pos
+                    DiscoveryStateManager.set_station(state.discovery, "assembler", assembler_pos)
         else:
             # Use stored position if not visible
             assembler_pos = state.discovery.stations.assembler
@@ -815,7 +818,7 @@ class PhaseExecutor:
                     self._logger.error(
                         f"  🚫 UNREACHABLE: Assembler at {assembler_pos} unreachable, clearing"
                     )
-                    state.discovery.stations.assembler = None
+                    DiscoveryStateManager.clear_station(state.discovery, "assembler")
                     state.assembler_blocked_until_step = state.step_count + 50
                     return "noop", "assembler_unreachable_cleared"
 
@@ -872,8 +875,9 @@ class PhaseExecutor:
                 # CRITICAL: Path is blocked to this assembler - it's at a wrong position
                 # Remove it from discovered set and try another assembler next time
                 if assembler_pos in state.discovery.discovered_assemblers:
-                    state.discovery.discovered_assemblers.remove(assembler_pos)
-                    state.discovery.stations.assembler = None  # Clear primary so it picks next nearest
+                    DiscoveryStateManager.remove_assembler_from_discovered(state.discovery, assembler_pos)
+                    # Clear primary so it picks next nearest
+                    DiscoveryStateManager.clear_station(state.discovery, "assembler")
                     self._logger.error(
                         f"  🚫 UNREACHABLE: Removed assembler at {assembler_pos} from discovered set "
                         f"(path blocked, {len(state.discovery.discovered_assemblers)} assemblers remaining)"
@@ -930,7 +934,7 @@ class PhaseExecutor:
                     self._logger.info(
                         f"  🔧 CORRECTED: Chest position {stored_pos} → {chest_pos} (drift: {distance} cells)"
                     )
-                    state.discovery.stations.chest = chest_pos
+                    DiscoveryStateManager.set_station(state.discovery, "chest", chest_pos)
         else:
             # Use stored position if not visible
             chest_pos = state.discovery.stations.chest
@@ -1149,10 +1153,14 @@ class PhaseExecutor:
             if extractor.cooldown_remaining > 0:
                 # Scarce resource on cooldown - schedule revisit
                 revisit_step = state.step_count + extractor.cooldown_remaining
-                state.discovery.extractors_to_revisit[extractor.position] = ExtractorRevisit(
-                    position=extractor.position,
-                    resource_type=extractor.resource_type,
-                    revisit_after_step=revisit_step,
+                DiscoveryStateManager.add_extractor_to_revisit(
+                    state.discovery,
+                    extractor.position,
+                    ExtractorRevisit(
+                        position=extractor.position,
+                        resource_type=extractor.resource_type,
+                        revisit_after_step=revisit_step,
+                    ),
                 )
                 unavailable_for_revisit.append(extractor)
             else:
