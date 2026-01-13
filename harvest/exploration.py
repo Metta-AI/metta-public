@@ -117,15 +117,13 @@ class ExplorationManager:
 
             # ANTI-OSCILLATION: Penalize direction reversal, but not too heavily
             # If we just moved north, discourage (but don't block) immediately moving south
-            # CRITICAL FIX: Reduced from -50 to -10 to allow recovery from navigation failures
-            # -50 was too aggressive, preventing agents from escaping local traps
+            # Reduced penalty to allow recovery from navigation failures
             last_direction = getattr(state, 'last_exploration_direction', None)
             if last_direction and direction == opposite_dirs.get(last_direction):
                 score -= 10  # Light penalty to discourage but allow reversal when needed
 
-            # CRITICAL FIX: Increased randomness from 1 to 20 to help escape penalties
-            # Allows random exploration to overcome small penalties and find new paths
-            score += random.random() * 20  # Provides enough variance to escape local minima
+            # Add randomness to help escape local minima
+            score += random.random() * 20
 
             direction_scores.append((direction, score))
 
@@ -219,9 +217,7 @@ class ExplorationManager:
 
         # Strategy: Only check recently explored cells (within observable range)
         # This is much faster than scanning the entire map
-        # CRITICAL FIX: Scale search radius with map size for open-world missions
-        # Small maps (< 100): radius 200 is fine
-        # Large maps (> 200): radius should cover at least half the map
+        # Scale search radius with map size for open-world missions
         map_diagonal = int((state.map_height ** 2 + state.map_width ** 2) ** 0.5)
         search_radius = max(200, map_diagonal // 2)  # At least 200, or half diagonal
 
@@ -296,7 +292,7 @@ class ExplorationManager:
         IMPROVEMENT #3: Uses incremental frontier cache for O(N) performance
         instead of O(N²) full map scan.
 
-        CRITICAL: Returns the EXPLORED cell next to the frontier, NOT the UNKNOWN cell.
+        Returns the EXPLORED cell next to the frontier, NOT the UNKNOWN cell.
         This ensures pathfinding works because the target is traversable.
 
         A "frontier cell" here is an EXPLORED, TRAVERSABLE cell that has at least one

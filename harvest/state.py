@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from .pathfinding_fast import PathCache
 
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from mettagrid.simulator import Action
     from mettagrid.simulator.interface import AgentObservation
 
-from .team_coordinator import TeamState, TeammateState, TeamRole, ResourceClaim, CraftQueueEntry
+from .team_coordinator import CraftQueueEntry, ResourceClaim, TeammateState, TeamRole, TeamState
 
 # Type aliases for common position-based types
 Position = tuple[int, int]  # (row, col) position on the map
@@ -147,13 +147,18 @@ class HarvestState:
         default_factory=lambda: {"assembler": None, "chest": None, "charger": None}
     )
 
-    # CRITICAL: Track ALL discovered chargers for intelligent energy management
+    # Track ALL discovered chargers for intelligent energy management
     discovered_chargers: list[Position] = field(default_factory=list)
     found_initial_charger: bool = False
 
     # Legacy fields for compatibility with older managers
     discovered_extractors: dict[str, set[Position]] = field(
-        default_factory=lambda: {"carbon_extractors": set(), "oxygen_extractors": set(), "germanium_extractors": set(), "silicon_extractors": set()}
+        default_factory=lambda: {
+            "carbon_extractors": set(),
+            "oxygen_extractors": set(),
+            "germanium_extractors": set(),
+            "silicon_extractors": set()
+        }
     )
     discovered_assemblers: set[Position] = field(default_factory=set)
     discovered_chests: set[Position] = field(default_factory=set)
@@ -263,7 +268,8 @@ class HarvestState:
 
     # COMPREHENSIVE DEAD-END ESCAPE: Junction-based backtracking
     junction_positions: dict[Position, int] = field(default_factory=dict)  # position -> exit_count
-    tried_directions_from_junction: dict[Position, set[str]] = field(default_factory=dict)  # junction -> tried directions
+    # junction -> tried directions
+    tried_directions_from_junction: dict[Position, set[str]] = field(default_factory=dict)
     backtrack_target_junction: Optional[Position] = None  # Current junction we're trying to reach
     backtrack_path: Optional[list[Position]] = None  # Path to backtrack junction
     in_dead_end_corridor: bool = False  # Flag indicating we're in a dead-end corridor
@@ -325,6 +331,9 @@ class HarvestState:
     # TERMINATION LOGGING: Ensure we only log termination once
     termination_logged: bool = False
 
+    # VIBE COORDINATION: Track how long we've been waiting for teammates with matching vibes
+    vibe_coordination_wait_start: int = 0  # Step when we started waiting (0 = not waiting)
+
 
 # Needed to avoid circular import with Action
-from mettagrid.simulator import Action
+from mettagrid.simulator import Action  # noqa: E402

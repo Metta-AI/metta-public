@@ -11,8 +11,9 @@ from .state import ChargerInfo
 from .types import ExtractorInfo
 
 if TYPE_CHECKING:
-    from .state import HarvestState
     from mettagrid.simulator.interface import AgentObservation
+
+    from .state import HarvestState
 
 
 class ObjectDiscovery:
@@ -110,7 +111,6 @@ class ObjectDiscovery:
             )
 
         # Initialize charger quality tracking
-        from .state import ChargerInfo
         if pos not in state.charger_info:
             state.charger_info[pos] = ChargerInfo(position=pos)
 

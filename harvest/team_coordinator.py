@@ -6,8 +6,8 @@ heart crafting. The goal: be a good teammate!
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional, TYPE_CHECKING
 from enum import Enum
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from .state import HarvestState
@@ -204,11 +204,12 @@ class TeamCoordinator:
 
         # Now collect all features for each agent position
         for pos, agent_id in agent_positions.items():
-            teammate_data = {
+            inventory: dict[str, int] = {}
+            teammate_data: dict[str, object] = {
                 "agent_id": agent_id,
                 "position": pos,
                 "vibe": "default",
-                "inventory": {},
+                "inventory": inventory,
                 "energy": None,
             }
 
@@ -226,7 +227,7 @@ class TeamCoordinator:
                     teammate_data["energy"] = tok.value
                 elif tok.feature.name in ["carbon", "oxygen", "germanium", "silicon", "hearts"]:
                     resource_name = tok.feature.name[0].upper() if tok.feature.name != "hearts" else "H"
-                    teammate_data["inventory"][resource_name] = tok.value
+                    inventory[resource_name] = tok.value
 
             teammates.append(teammate_data)
 
@@ -565,7 +566,7 @@ class TeamCoordinator:
 
             dr, dc = direction_offsets.get(teammate.heading_direction, (0, 0))
 
-            for step in range(steps_ahead):
+            for _step in range(steps_ahead):
                 # Project with some randomness (they might not move every step)
                 if teammate.velocity > 0.5:  # Moving consistently
                     current_pos = (current_pos[0] + dr, current_pos[1] + dc)
@@ -649,3 +650,45 @@ class TeamCoordinator:
             return True
 
         return False
+
+    def count_teammates_with_vibe_near(
+        self,
+        state: HarvestState,
+        target_pos: tuple[int, int],
+        vibe: str,
+        radius: int = 2
+    ) -> int:
+        """Count teammates with matching vibe within radius of target position.
+
+        Used for vibe-based protocol coordination (e.g., vibe_check mission).
+
+        Args:
+            state: Current harvest state
+            target_pos: Position to check around (e.g., assembler)
+            vibe: Required vibe (e.g., "heart_a")
+            radius: Maximum Manhattan distance to count as "near"
+
+        Returns:
+            Number of teammates with matching vibe nearby (excludes self)
+        """
+        count = 0
+        for teammate in state.teammates.values():
+            # Skip frozen or stale teammates
+            if teammate.is_frozen:
+                continue
+            if state.step_count - teammate.last_seen_step > 10:
+                continue
+
+            # Check if teammate has matching vibe
+            if teammate.last_seen_vibe != vibe:
+                continue
+
+            # Check if teammate is within radius
+            dist = (
+                abs(teammate.last_seen_position[0] - target_pos[0]) +
+                abs(teammate.last_seen_position[1] - target_pos[1])
+            )
+            if dist <= radius:
+                count += 1
+
+        return count

@@ -5,11 +5,12 @@ Ensures the agent's internal position estimate stays synchronized with reality.
 """
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
-    from .state import HarvestState
     from mettagrid.simulator.interface import AgentObservation
+
+    from .state import HarvestState
 
 from .state import LandmarkObservation
 
@@ -17,8 +18,8 @@ from .state import LandmarkObservation
 class PositionTracker:
     """Tracks agent position and verifies moves using landmarks.
 
-    CRITICAL: Move actions can fail silently - the agent may think it moved
-    but actually stayed in place. We use multiple verification strategies:
+    Move actions can fail silently - the agent may think it moved but actually
+    stayed in place. We use multiple verification strategies:
 
     1. Landmark verification: Track observable objects and verify position changes
     2. Energy verification: Compare energy delta to expected move cost
@@ -60,14 +61,13 @@ class PositionTracker:
         if not obs.tokens:
             return False
 
-        # CRITICAL: Try to triangulate position from known landmarks
+        # Try to triangulate position from known landmarks
         triangulated_pos = self._triangulate_position_from_landmarks(state, obs, tag_names)
         if triangulated_pos:
             old_pos = (state.row, state.col)
             state.row, state.col = triangulated_pos
 
-            # CRITICAL: Detect if triangulation keeps pulling us back to same spot
-            # This indicates landmarks were discovered with wrong positions
+            # Detect if triangulation keeps pulling us back to same spot (wrong landmarks)
             if old_pos == triangulated_pos and hasattr(state, 'triangulation_stuck_count'):
                 state.triangulation_stuck_count += 1
                 if state.triangulation_stuck_count > 20:
@@ -101,8 +101,7 @@ class PositionTracker:
                         f"(drift: {distance} cells)"
                     )
 
-                # CRITICAL: Clear discovered objects if severe drift (>10 cells)
-                # Objects discovered with wrong position would poison triangulation
+                # Clear discovered objects if severe drift (>10 cells) to avoid poison
                 if distance > 10:
                     self._logger.warning(
                         f"  TRIANGULATION: Severe drift ({distance} cells), clearing object database"
@@ -186,13 +185,11 @@ class PositionTracker:
     ) -> bool:
         """Verify move using landmark positions with contradiction detection.
 
-        CRITICAL: Uses reference implementation pattern:
+        Uses reference implementation pattern:
         - ANY contradiction → reject immediately
         - 1+ confirming landmark → accept
-        - This is more lenient than requiring 2+ landmarks
 
-        TRUST THE GAME: When we have no landmarks, assume the move succeeded.
-        Absence of evidence is not evidence of failure.
+        When we have no landmarks, assume the move succeeded (trust the game).
 
         Args:
             state: Agent state
@@ -229,11 +226,9 @@ class PositionTracker:
             tag_id = landmark.tag_id
 
             # Find this landmark in current observation
-            found = False
             for tok in state.current_obs.tokens:
                 if tok.feature.name == "tag" and tok.value == tag_id:
                     curr_obs_r, curr_obs_c = tok.location
-                    found = True
 
                     # Calculate how landmark shifted in observation
                     landmark_delta = (curr_obs_r - prev_obs_r, curr_obs_c - prev_obs_c)
@@ -254,7 +249,7 @@ class PositionTracker:
             # Landmark disappeared from view (moved out of observation window)
             # This is OK - not a contradiction, just insufficient data
 
-        # CRITICAL FIX: Landmark verification is too unreliable due to observation window
+        # Landmark verification is too unreliable due to observation window
         # clipping effects. Only reject if we have OVERWHELMING evidence of failure:
         # - All landmarks contradict (100% contradiction rate)
         # - AND we have 3+ landmarks (enough for statistical significance)
@@ -285,8 +280,7 @@ class PositionTracker:
         Moving costs energy (typically 1 per step). If energy decreased
         appropriately, the move likely succeeded.
 
-        CRITICAL: Made more lenient to catch cases where landmarks contradict
-        but the move actually succeeded. Accept any reasonable energy delta.
+        Made lenient to catch cases where landmarks contradict but move succeeded.
 
         Args:
             state: Agent state
@@ -324,7 +318,7 @@ class PositionTracker:
     ):
         """Store observable landmarks for next step's verification.
 
-        CRITICAL: Only store landmarks close to observation center (≤3 cells).
+        Only store landmarks close to observation center (≤3 cells).
         Distant landmarks disappear from view quickly, causing verification failures.
 
         Args:
@@ -352,7 +346,7 @@ class PositionTracker:
                 # Calculate Manhattan distance from observation center
                 dist_from_center = abs(obs_r - self._obs_hr) + abs(obs_c - self._obs_wr)
 
-                # CRITICAL FIX: Only keep landmarks within 3 cells of center
+                # Only keep landmarks within 3 cells of center
                 # This ensures they stay visible across moves
                 if dist_from_center <= 3:
                     landmarks.append(((obs_r, obs_c), tok.value, dist_from_center))
@@ -428,7 +422,7 @@ class PositionTracker:
         """
         from typing import TYPE_CHECKING
         if TYPE_CHECKING:
-            from mettagrid.simulator.interface import AgentObservation
+            pass
 
         # Collect all known landmark positions (world coordinates)
         known_landmarks: dict[tuple[int, int], str] = {}
@@ -491,10 +485,10 @@ class PositionTracker:
             position_votes.append((agent_r, agent_c))
 
         if not position_votes:
-            self._logger.debug(f"  TRIANGULATION: No known landmarks visible")
+            self._logger.debug("  TRIANGULATION: No known landmarks visible")
             return None  # Didn't see any known landmarks
 
-        # CRITICAL FIX: Accept even 1 landmark to prevent infinite drift!
+        # Accept even 1 landmark to prevent infinite drift!
         # Single landmark isn't as accurate as 2+, but it's WAY better than
         # dead reckoning that drifts to (-5871, 253). We'll validate the
         # position is reasonable (not crazy far from current estimate).
@@ -511,7 +505,10 @@ class PositionTracker:
                 )
                 return None
 
-            self._logger.debug(f"  TRIANGULATION: 1 landmark → position {proposed_pos} (drift correction: {distance} cells)")
+            self._logger.debug(
+                f"  TRIANGULATION: 1 landmark → position {proposed_pos} "
+                f"(drift correction: {distance} cells)"
+            )
             return proposed_pos
 
         # Calculate median position

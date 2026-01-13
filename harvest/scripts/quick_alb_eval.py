@@ -1,77 +1,76 @@
 #!/usr/bin/env python3
-"""Quick evaluation of HarvestPolicy on key ALB missions."""
+"""Quick evaluation of HarvestPolicy on key ALB missions using parallel execution."""
 
-from cogames.cli.mission import get_mission
-from cogames.evaluate import evaluate
-from mettagrid.policy.policy import PolicySpec
+from parallel_eval import (
+    EvalTask,
+    aggregate_results_by_mission,
+    compute_mission_stats,
+    parallel_evaluate,
+)
 from rich.console import Console
 
-console = Console()
-
 # Key representative missions from ALB
-key_missions = [
+KEY_MISSIONS = [
     "training_facility.harvest",
-    "training_facility.vibe_check", 
+    "training_facility.vibe_check",
     "training_facility.repair",
     "machina_1.open_world",
 ]
 
-console.print("[bold cyan]HarvestPolicy Quick ALB Evaluation[/bold cyan]")
-console.print(f"[yellow]Testing on {len(key_missions)} key missions with 3 episodes each[/yellow]\n")
+EPISODES = 3
+SEED = 42
 
-missions = []
-for mission_name in key_missions:
-    try:
-        name, config, _ = get_mission(mission_name)
-        missions.append((name, config))
-        console.print(f"  ✓ Loaded {mission_name}")
-    except Exception as e:
-        console.print(f"  ✗ Failed to load {mission_name}: {e}")
 
-harvest_policy_spec = PolicySpec(
-    class_path="harvest.harvest_policy.HarvestPolicy",
-    data_path=None,
-)
+def main():
+    console = Console()
 
-console.print(f"\n[bold]Running evaluation...[/bold]\n")
+    console.print("[bold cyan]HarvestPolicy Quick ALB Evaluation (Parallel)[/bold cyan]")
+    console.print(
+        f"[yellow]Testing {len(KEY_MISSIONS)} missions × {EPISODES} episodes "
+        f"= {len(KEY_MISSIONS) * EPISODES} parallel tasks[/yellow]\n"
+    )
 
-results = evaluate(
-    console=console,
-    missions=missions,
-    policy_specs=[harvest_policy_spec],
-    proportions=[1.0],
-    episodes=3,
-    action_timeout_ms=1000,
-    seed=42,
-    output_format=None,
-)
+    # Create one task per mission-episode combination for maximum parallelism
+    tasks = []
+    for mission_name in KEY_MISSIONS:
+        for ep in range(EPISODES):
+            tasks.append(
+                EvalTask(
+                    mission_name=mission_name,
+                    display_name=mission_name,
+                    seed=SEED + ep * 100,  # Different seed per episode
+                    episodes=1,
+                    policy_class_path="harvest.harvest_policy.HarvestPolicy",
+                    action_timeout_ms=1000,
+                )
+            )
 
-console.print("\n[bold cyan]Results Summary:[/bold cyan]")
-for i, summary in enumerate(results):
-    mission_name = missions[i][0]
+    # Run all evaluations in parallel
+    results = parallel_evaluate(tasks, console=console, show_progress=True)
 
-    # Get average reward from per_episode_per_policy_avg_rewards
-    if summary.per_episode_per_policy_avg_rewards:
-        episode_rewards = [rewards[0] for rewards in summary.per_episode_per_policy_avg_rewards.values() if rewards and rewards[0] is not None]
-        avg_reward = sum(episode_rewards) / len(episode_rewards) if episode_rewards else 0
-    else:
-        avg_reward = 0
+    # Aggregate results by mission
+    by_mission = aggregate_results_by_mission(results)
 
-    # Extract key metrics
-    policy_stats = summary.policy_summaries[0].avg_agent_metrics if summary.policy_summaries else {}
-    hearts_gained = policy_stats.get('heart.gained', 0)
-    hearts_deposited = policy_stats.get('chest.heart.deposited_by_agent', 0)
+    console.print("\n[bold cyan]Results Summary:[/bold cyan]")
+    total_reward = 0.0
+    for mission_name in KEY_MISSIONS:
+        mission_results = by_mission.get(mission_name, [])
+        stats = compute_mission_stats(mission_name, mission_results)
 
-    console.print(f"\n[bold]{mission_name}[/bold]")
-    console.print(f"  Reward: {avg_reward:.2f}")
-    console.print(f"  Hearts gained: {hearts_gained:.1f}")
-    console.print(f"  Hearts deposited: {hearts_deposited:.1f}")
+        console.print(f"\n[bold]{mission_name}[/bold]")
+        console.print(f"  Reward: {stats.avg_reward:.2f}")
+        console.print(f"  Hearts gained: {stats.avg_hearts:.1f}")
 
-# Calculate total score from per_episode rewards
-total_score = 0
-for summary in results:
-    if summary.per_episode_per_policy_avg_rewards:
-        episode_rewards = [rewards[0] for rewards in summary.per_episode_per_policy_avg_rewards.values() if rewards and rewards[0] is not None]
-        total_score += sum(episode_rewards) / len(episode_rewards) if episode_rewards else 0
-avg_score = total_score / len(results) if results else 0
-console.print(f"\n[bold]Average Score: {avg_score:.2f}[/bold]")
+        # Get deposited hearts from successful results
+        deposited = [r.hearts_deposited for r in mission_results if r.success]
+        avg_deposited = sum(deposited) / len(deposited) if deposited else 0
+        console.print(f"  Hearts deposited: {avg_deposited:.1f}")
+
+        total_reward += stats.avg_reward
+
+    avg_score = total_reward / len(KEY_MISSIONS) if KEY_MISSIONS else 0
+    console.print(f"\n[bold]Average Score: {avg_score:.2f}[/bold]")
+
+
+if __name__ == "__main__":
+    main()

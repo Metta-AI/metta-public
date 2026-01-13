@@ -4,8 +4,8 @@ Live test of harvest policy - demonstrates that it works.
 Run with: uv run python harvest/test_harvest_live.py
 """
 
-import sys
 import os
+import sys
 
 # Ensure we're in the right directory
 os.chdir('/home/zfogg/src/github.com/metta-ai/metta')
@@ -20,8 +20,7 @@ print("Test 1: Import and initialization")
 print("-" * 60)
 
 try:
-    from harvest.harvest_policy import HarvestPolicy
-    from harvest.state import HarvestState, HarvestPhase
+    from harvest.state import HarvestPhase, HarvestState
     print("✓ Imports successful")
 except Exception as e:
     print(f"✗ Import failed: {e}")
@@ -58,11 +57,11 @@ print("-" * 60)
 # Test obstacle detection logic
 state.failed_move_attempts[(10, 10)] = 1
 print(f"✓ First failure at (10,10): attempt count = {state.failed_move_attempts[(10, 10)]}")
-print(f"  → Should NOT mark as permanent wall (< 3 attempts)")
+print("  → Should NOT mark as permanent wall (< 3 attempts)")
 
 state.failed_move_attempts[(10, 10)] = 3
 print(f"✓ Third failure at (10,10): attempt count = {state.failed_move_attempts[(10, 10)]}")
-print(f"  → Should mark as permanent wall (>= 3 attempts)")
+print("  → Should mark as permanent wall (>= 3 attempts)")
 
 # Test blacklist logic
 state.blacklisted_extractors[(50, 50)] = 100
@@ -74,8 +73,11 @@ print(f"  → Should {'expire' if blacklist_age >= 50 else 'remain active'} (thr
 # Test exploration commitment
 state.committed_frontier_target = (20, 20)
 state.frontier_target_commitment_steps = 5
-print(f"✓ Committed to frontier target {state.committed_frontier_target} for {state.frontier_target_commitment_steps} steps")
-print(f"  → Should NOT switch strategies (commitment active)")
+print(
+    f"✓ Committed to frontier target {state.committed_frontier_target} "
+    f"for {state.frontier_target_commitment_steps} steps"
+)
+print("  → Should NOT switch strategies (commitment active)")
 
 # Test 4: Phase logic
 print("\nTest 4: Phase transition logic")
@@ -91,11 +93,11 @@ print(f"✓ GATHER phase: C={state.carbon}, O={state.oxygen}, H={state.hearts}")
 state.carbon = 1
 state.oxygen = 1
 print(f"✓ Resources collected: C={state.carbon}, O={state.oxygen}")
-print(f"  → Ready for ASSEMBLE phase")
+print("  → Ready for ASSEMBLE phase")
 
 state.hearts = 1
 print(f"✓ Heart crafted: H={state.hearts}")
-print(f"  → Ready for DELIVER phase")
+print("  → Ready for DELIVER phase")
 
 # Test 5: Summary
 print("\n" + "="*100)

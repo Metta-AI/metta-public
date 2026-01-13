@@ -4,11 +4,11 @@ Handles resource tracking, deficit calculation, and extractor discovery.
 """
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
-    from .state import HarvestState
     from .map import MapManager
+    from .state import HarvestState
 
 
 class ResourceManager:
@@ -142,10 +142,14 @@ class ResourceManager:
         """
         # Get extractor positions from MapManager
         extractor_attr = f"{resource_type}_extractors"
-        all_extractors = getattr(map_manager, extractor_attr, set())
+        all_extractors: set[tuple[int, int]] = getattr(map_manager, extractor_attr, set())
 
         map_instance = getattr(map_manager, '_instance_id', 'unknown')
-        self._logger.debug(f"Step {state.step_count}: EXTRACTOR SEARCH: {resource_type} - found {len(all_extractors)} in MapManager instance {map_instance}, {len(state.used_extractors)} used")
+        self._logger.debug(
+            f"Step {state.step_count}: EXTRACTOR SEARCH: {resource_type} - "
+            f"found {len(all_extractors)} in MapManager instance {map_instance}, "
+            f"{len(state.used_extractors)} used"
+        )
 
         # Filter out used extractors
         available = [
@@ -154,7 +158,10 @@ class ResourceManager:
         ]
 
         if not available:
-            self._logger.debug(f"Step {state.step_count}: EXTRACTOR SEARCH: No available {resource_type} extractors (all {len(all_extractors)} are used)")
+            self._logger.debug(
+                f"Step {state.step_count}: EXTRACTOR SEARCH: No available {resource_type} "
+                f"extractors (all {len(all_extractors)} are used)"
+            )
             return None
 
         # Return nearest using Manhattan distance
@@ -163,5 +170,8 @@ class ResourceManager:
             available,
             key=lambda pos: abs(pos[0] - current[0]) + abs(pos[1] - current[1])
         )
-        self._logger.debug(f"Step {state.step_count}: EXTRACTOR SEARCH: Found {len(available)} available {resource_type} extractors, nearest at {nearest}")
+        self._logger.debug(
+            f"Step {state.step_count}: EXTRACTOR SEARCH: Found {len(available)} "
+            f"available {resource_type} extractors, nearest at {nearest}"
+        )
         return nearest

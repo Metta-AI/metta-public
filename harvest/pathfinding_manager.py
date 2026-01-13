@@ -163,7 +163,7 @@ class PathfindingManager:
         # 1. We're on the path, OR
         # 2. We're adjacent to any position on the path (allows for minor deviations), OR
         # 3. We're within 1 step of the path start (tightened from 2 for better accuracy)
-        # CRITICAL FIX: Reduced tolerance from 2 to 1 to prevent using stale paths
+        # Reduced tolerance from 2 to 1 to prevent using stale paths
         # when position drifts due to dead reckoning errors
         if current_pos in state.cached_path:
             return True
@@ -505,8 +505,7 @@ class PathfindingManager:
             if not map_manager.is_traversable(target_r, target_c):
                 continue
 
-            # CRITICAL: Check if this direction leads to a dead end (1x1 trap)
-            # Count traversable neighbors of the target cell
+            # Check if this direction leads to a dead end (1x1 trap)
             traversable_neighbors = 0
             for check_dr, check_dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
                 check_r = target_r + check_dr
@@ -550,8 +549,7 @@ class PathfindingManager:
                 best_score = score
                 best_direction = direction
 
-        # CRITICAL: Always return a direction even if all are penalized
-        # If no direction found (all blocked by walls), try anyway
+        # Always return a direction even if all are penalized
         if not best_direction:
             # Pick first traversable direction as fallback
             for direction, (dr, dc) in self._move_deltas.items():
@@ -565,7 +563,7 @@ class PathfindingManager:
         if not best_direction and len(state.position_history) > 1:
             self._logger.info(f"  🚪 DEAD END: All directions blocked at {current_pos}, backtracking...")
 
-            # CRITICAL: Don't mark positions with extractors/stations as dead-ends
+            # Don't mark positions with extractors/stations as dead-ends
             if not self._has_important_object(current_pos, map_manager):
                 # Mark current position as dead end
                 map_manager.mark_dead_end(current_pos[0], current_pos[1])
@@ -650,7 +648,7 @@ class PathfindingManager:
                 self._logger.error(f"  Dead-end positions count: {len(state.dead_end_positions)}")
                 self._logger.error(f"  Recent position history: {state.position_history[-10:]}")
 
-                # CRITICAL ESCAPE: When completely trapped, clear dead-end markers and try backtracking
+                # ESCAPE: When completely trapped, clear dead-end markers and try backtracking
                 if len(state.position_history) >= 3:
                     # Clear dead-end positions - we may have incorrectly marked cells
                     state.dead_end_positions.clear()

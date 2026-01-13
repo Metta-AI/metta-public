@@ -1,18 +1,18 @@
 """Navigation management for harvest policy.
 
-Handles movement, stuck detection, and recovery.
+Handles movement, navigation failure detection, and recovery.
 """
 from __future__ import annotations
 
 import random
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from .state import HarvestState
 
 
 class NavigationManager:
-    """Manages navigation and stuck recovery."""
+    """Manages navigation and navigation failure recovery."""
 
     def __init__(self, logger):
         """Initialize navigation manager.
@@ -48,14 +48,14 @@ class NavigationManager:
             return "east" if dc > 0 else "west"
 
     def is_stuck(self, state: HarvestState, threshold: int = 5) -> bool:
-        """Check if agent is stuck at current position.
+        """Check if navigation is failing (repeated failed moves).
 
         Args:
             state: Current agent state
-            threshold: Number of consecutive failed moves to consider stuck
+            threshold: Number of consecutive failed moves to trigger
 
         Returns:
-            True if stuck, False otherwise
+            True if navigation failing, False otherwise
         """
         return state.consecutive_failed_moves >= threshold
 
@@ -64,7 +64,7 @@ class NavigationManager:
         state: HarvestState,
         nearest_charger: Optional[tuple[int, int]] = None
     ) -> str:
-        """Choose direction for stuck recovery.
+        """Choose direction for navigation failure recovery.
 
         Prioritizes backtracking toward charger, with rotation to try all directions.
 
@@ -76,7 +76,7 @@ class NavigationManager:
             Direction to try
         """
         self._logger.warning(
-            f"  NAVIGATION: STUCK ({state.consecutive_failed_moves} fails) - attempting recovery"
+            f"  NAVIGATION: FAILING ({state.consecutive_failed_moves} failed moves) - attempting recovery"
         )
 
         all_dirs = ["north", "south", "east", "west"]

@@ -11,12 +11,15 @@ from collections import deque
 from typing import TYPE_CHECKING, Callable, Optional, Union
 
 if TYPE_CHECKING:
-    from .types import CellType, SimpleAgentState
     from .state import HarvestState
+    from .types import CellType, SimpleAgentState
 
 
 def compute_goal_cells(
-    state: Union["SimpleAgentState", "HarvestState"], target: tuple[int, int], reach_adjacent: bool, cell_type: type[CellType]
+    state: Union["SimpleAgentState", "HarvestState"],
+    target: tuple[int, int],
+    reach_adjacent: bool,
+    cell_type: type[CellType]
 ) -> list[tuple[int, int]]:
     """
     Compute the set of goal cells for pathfinding.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Debug why agent gets stuck immediately."""
 
-import sys
 import logging
+import sys
 
 # Setup detailed logging
 logging.basicConfig(
@@ -11,10 +11,10 @@ logging.basicConfig(
     handlers=[logging.StreamHandler(sys.stdout)]
 )
 
-from cogames.games import get_game_registry  # type: ignore
-from mettagrid.env import Mettagrid  # type: ignore
-from harvest.harvest_policy import HarvestPolicy
-from mettagrid.config.policy_env_info import PolicyEnvInfo  # type: ignore
+from cogames.games import get_game_registry  # type: ignore  # noqa: E402
+from harvest.harvest_policy import HarvestPolicy  # noqa: E402
+from mettagrid.config.policy_env_info import PolicyEnvInfo  # type: ignore  # noqa: E402
+from mettagrid.env import Mettagrid  # type: ignore  # noqa: E402
 
 # Load machina_1.open_world
 registry = get_game_registry()

@@ -162,18 +162,14 @@ class PhaseExecutor:
                     if action:
                         return action.name, f"stuck_recovery_return_to_base_{stuck_duration}"
 
-            # TERMINATION (150+ steps): Give up - agent is truly stuck
-            if stuck_duration > 150:
-                # Log termination only once to avoid spam
+            # No premature termination - let episode timeout handle it naturally
+            # Large maps like machina_1 need 100+ steps for legitimate navigation
+            if stuck_duration > 500:
                 if not getattr(state, 'termination_logged', False):
-                    self._logger.error(
-                        f"  ☠️  TERMINATION: Stuck for {stuck_duration} steps, agent cannot recover. "
-                        f"Ending episode early to avoid infinite loop."
+                    self._logger.warning(
+                        f"  ⚠️  LONG RECOVERY: Stuck for {stuck_duration} steps, still trying to recover..."
                     )
                     state.termination_logged = True
-                # Signal termination by returning noop repeatedly
-                # The episode will timeout naturally with max_episode_steps
-                return "noop", f"stuck_terminated_after_{stuck_duration}_steps"
 
         # Dispatch to phase-specific handler
         if state.phase == HarvestPhase.GATHER:
@@ -250,17 +246,15 @@ class PhaseExecutor:
                             # Unblock after 100 steps
                             del state.blocked_extractors[extractor.position]
 
-                    # CRITICAL: Skip extractors on cooldown - can't extract from them yet
+                    # Skip extractors on cooldown
                     if hasattr(extractor, 'cooldown_remaining') and extractor.cooldown_remaining > 0:
                         self._logger.debug(
                             f"  ⏳ Skipping extractor at {extractor.position} (cooldown={extractor.cooldown_remaining})"
                         )
                         continue
 
-                    # CRITICAL FIX: Removed dead-end check for extractors!
-                    # Extractors are SUPPOSED to be entered even if surrounded by walls
-                    # Agents can use extractors by standing ON them (traversable objects)
-                    # The old check was incorrectly blocking valid extractors with walls nearby
+                    # Extractors are traversable objects - agents stand ON them to use
+                    # Don't block extractors near walls, they're valid targets
 
                     target_extractors.append(extractor)
 
@@ -633,8 +627,7 @@ class PhaseExecutor:
         # It's our turn - navigate to assembler and craft
         current_pos = (state.row, state.col)
 
-        # CRITICAL FIX: Always use discovered assembler position from state.stations
-        # The observation-based search had coordinate conversion bugs
+        # Use discovered assembler position from state.stations (more reliable than observation)
         assembler_pos = state.stations.get("assembler")
 
         self._logger.debug(f"  ASSEMBLER DEBUG: state.stations['assembler'] = {assembler_pos}")
@@ -697,8 +690,7 @@ class PhaseExecutor:
                         )
                         state.vibe_coordination_wait_start = 0  # Reset for next time
 
-                # CRITICAL: We're adjacent! Try to move directly into assembler
-                # The game will intercept this move and trigger crafting protocol
+                # Adjacent to assembler - move into it to trigger crafting protocol
                 dr = assembler_pos[0] - current_pos[0]
                 dc = assembler_pos[1] - current_pos[1]
 
@@ -806,8 +798,7 @@ class PhaseExecutor:
         # Find chest in observation or map
         current_pos = (state.row, state.col)
 
-        # CRITICAL FIX: Always use discovered chest position from state.stations
-        # The observation-based search had coordinate conversion bugs
+        # Use discovered chest position from state.stations (more reliable than observation)
         chest_pos = state.stations.get("chest")
 
         # Only use observation if we haven't discovered any chest yet
@@ -822,8 +813,8 @@ class PhaseExecutor:
             is_on_chest = current_pos == chest_pos
             is_adjacent = manhattan_dist == 1
 
-            # CRITICAL FIX: Handle chest deposits differently based on position
-            # - Adjacent: MOVE into chest to trigger deposit protocol (like assembler)
+            # Handle chest deposits based on position:
+            # - Adjacent: MOVE into chest to trigger deposit protocol
             # - On chest: Use noop for traversable chests
             if is_adjacent:
                 # We're adjacent! Try to move directly into chest to trigger deposit protocol

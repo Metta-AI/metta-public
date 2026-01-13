@@ -6,11 +6,10 @@ Tracks all discovered objects (chargers, extractors, assemblers, chests, walls).
 from __future__ import annotations
 
 from enum import Enum
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from .state import HarvestState
-    from .types import CellType
 
 
 class MapCellType(Enum):
@@ -113,11 +112,10 @@ class MapManager:
     def _update_cell(self, row: int, col: int, tag_name: str):
         """Update a single map cell based on tag name.
 
-        CRITICAL SAFETY:
+        Safety notes:
         - Don't overwrite cells learned as WALL from failed moves
         - Don't mark cells as WALL if they're near extractors/stations
         - Position tracking errors can cause walls to be mapped incorrectly
-        - Corrupting cells near extractors makes them unreachable
 
         Args:
             row: Cell row
@@ -203,7 +201,10 @@ class MapManager:
             self.updated_cells.add(pos)  # Track for incremental sync
             if pos not in self.silicon_extractors:
                 self.silicon_extractors.add(pos)
-                self._logger.info(f"  MAP: Silicon extractor at {pos} (instance {self._instance_id}, total={len(self.silicon_extractors)})")
+                self._logger.info(
+                    f"  MAP: Silicon extractor at {pos} "
+                    f"(instance {self._instance_id}, total={len(self.silicon_extractors)})"
+                )
 
     def _mark_visible_cells_as_explored(self, state: HarvestState):
         """Mark all cells in observation window as explored (if not already marked).
@@ -248,10 +249,8 @@ class MapManager:
         Called when agent tries to move to a cell but the move fails,
         indicating the cell is actually blocked even if not observed as a wall.
 
-        CRITICAL: Game state is the source of truth. If a move fails, the cell
-        IS blocked, regardless of what observations claimed. We mark extractors
-        as WALL if moves fail, since observations can be wrong. We DON'T mark
-        chargers/assemblers/chests since those are correctly non-traversable.
+        Game state is the source of truth. If a move fails, the cell IS blocked,
+        regardless of what observations claimed.
 
         Args:
             row: Cell row
@@ -285,7 +284,7 @@ class MapManager:
 
         cell_type = self.grid[row][col]
 
-        # CRITICAL FIX: DEAD_END is just a marker, NOT a physical obstacle!
+        # DEAD_END is just a marker, NOT a physical obstacle!
         # The bug: Agent marks cells as DEAD_END, then can't walk back = fake "trapped"
         # In a static map, if agent walked TO a position, it can walk BACK!
         #

@@ -8,14 +8,14 @@ Implements:
 """
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
 from enum import Enum
+from typing import TYPE_CHECKING, Optional, cast
 
 from .map import MapCellType
 
 if TYPE_CHECKING:
-    from .state import HarvestState
     from .map import MapManager
+    from .state import HarvestState
 
 
 class WallFollowMode(Enum):
@@ -27,7 +27,13 @@ class WallFollowMode(Enum):
 class MazeNavigator:
     """Advanced maze navigation algorithms for systematic exploration."""
 
-    def __init__(self, logger, obs_hr: Optional[int] = None, obs_wr: Optional[int] = None, tag_names: Optional[dict] = None):
+    def __init__(
+        self,
+        logger,
+        obs_hr: Optional[int] = None,
+        obs_wr: Optional[int] = None,
+        tag_names: Optional[dict] = None
+    ):
         """Initialize maze navigator.
 
         Args:
@@ -42,7 +48,7 @@ class MazeNavigator:
         self._tag_names = tag_names or {}
         # Track wall-following state
         self._wall_follow_mode = WallFollowMode.RIGHT_HAND
-        self._last_wall_follow_direction = None
+        self._last_wall_follow_direction: str | None = None
 
     def wall_follow_next_direction(
         self,
@@ -89,7 +95,10 @@ class MazeNavigator:
                 # Also check if clear in observation (avoid walking into agents)
                 if self._is_direction_clear_in_obs(state, direction):
                     self._last_wall_follow_direction = direction
-                    self._logger.debug(f"Step {state.step_count}: WALL-FOLLOW: Moving {direction} (mode={mode.value}, from={current_dir})")
+                    self._logger.debug(
+                        f"Step {state.step_count}: WALL-FOLLOW: Moving {direction} "
+                        f"(mode={mode.value}, from={current_dir})"
+                    )
                     return direction
 
         # Completely stuck - no valid moves
@@ -182,7 +191,10 @@ class MazeNavigator:
                     frontier_targets,
                     key=lambda pos: abs(pos[0] - current[0]) + abs(pos[1] - current[1])
                 )
-                self._logger.debug(f"Step {state.step_count}: WAVEFRONT: Found target at {nearest} (radius={radius} from anchor {anchor_point})")
+                self._logger.debug(
+                    f"Step {state.step_count}: WAVEFRONT: Found target at {nearest} "
+                    f"(radius={radius} from anchor {anchor_point})"
+                )
                 return nearest
 
         # All areas explored up to max radius
@@ -253,8 +265,8 @@ class MazeNavigator:
         """
 
         # Flood-fill to find all unexplored regions
-        visited = set()
-        regions = []
+        visited: set[tuple[int, int]] = set()
+        regions: list[list[tuple[int, int]]] = []
 
         # Scan map for unexplored cells
         for r in range(state.map_height):
@@ -272,7 +284,7 @@ class MazeNavigator:
             return None
 
         # Find largest region
-        largest_region = max(regions, key=len)
+        largest_region = cast(list[tuple[int, int]], max(regions, key=len))
 
         # Find frontier cell closest to center of largest region
         # Center = average position of all cells in region
@@ -295,7 +307,10 @@ class MazeNavigator:
                 frontier_cells,
                 key=lambda pos: abs(pos[0] - avg_r) + abs(pos[1] - avg_c)
             )
-            self._logger.info(f"Step {state.step_count}: REGION-FINDER: Largest unexplored region has {len(largest_region)} cells, targeting {target}")
+            self._logger.info(
+                f"Step {state.step_count}: REGION-FINDER: Largest unexplored region "
+                f"has {len(largest_region)} cells, targeting {target}"
+            )
             return target
 
         return None
@@ -405,7 +420,8 @@ class MazeNavigator:
                 # Block walls, agents, and stations (charger/assembler/chest)
                 # Stations are non-traversable - you stand ADJACENT to use them
                 # Only extractors are traversable (you stand ON them to use)
-                if "wall" in tag_name or "agent" in tag_name or "charger" in tag_name or "assembler" in tag_name or "chest" in tag_name:
+                blocking_tags = ["wall", "agent", "charger", "assembler", "chest"]
+                if any(blocking in tag_name for blocking in blocking_tags):
                     return False
 
         return True

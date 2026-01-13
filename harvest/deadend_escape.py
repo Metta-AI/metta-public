@@ -9,14 +9,15 @@ This module provides intelligent escape from dead-end corridors by:
 from __future__ import annotations
 
 from collections import deque
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from .map import MapCellType
 
 if TYPE_CHECKING:
-    from .state import HarvestState
-    from .map import MapManager
     from mettagrid.simulator import Action
+
+    from .map import MapManager
+    from .state import HarvestState
 
 
 class DeadEndEscapeManager:
@@ -90,7 +91,7 @@ class DeadEndEscapeManager:
         # We have exactly 2 exits - check if all forward directions lead to dead ends
         # "Forward" means any direction except where we came from
         forward_blocked = True
-        for direction, (dr, dc) in self._move_deltas.items():
+        for _direction, (dr, dc) in self._move_deltas.items():
             target_r = current_pos[0] + dr
             target_c = current_pos[1] + dc
 
@@ -130,8 +131,7 @@ class DeadEndEscapeManager:
         """
         current_pos = (state.row, state.col)
 
-        # CRITICAL: Don't mark positions as dead-ends if they contain extractors or stations
-        # Extractors may not be discovered yet if we visited before they came into view
+        # Don't mark positions with extractors/stations as dead-ends
         has_important_object = self._has_important_object(current_pos, map_manager)
 
         if not has_important_object:
@@ -214,7 +214,10 @@ class DeadEndEscapeManager:
             dc = 0 if target_junction[1] == current_pos[1] else (1 if target_junction[1] > current_pos[1] else -1)
             direction = self._delta_to_direction(dr, dc)
             if direction:
-                self._logger.debug(f"  ⬅️  BACKTRACK: Moving {direction} toward junction {target_junction} (distance: {distance_to_junction})")
+                self._logger.debug(
+                    f"  ⬅️  BACKTRACK: Moving {direction} toward junction "
+                    f"{target_junction} (distance: {distance_to_junction})"
+                )
                 return self._actions[direction]
 
         # Try to follow precomputed path
@@ -238,11 +241,17 @@ class DeadEndEscapeManager:
             dc = 0 if target_junction[1] == current_pos[1] else (1 if target_junction[1] > current_pos[1] else -1)
             direction = self._delta_to_direction(dr, dc)
             if direction:
-                self._logger.info(f"  🔄 BACKTRACK: Position drift detected, moving {direction} toward junction {target_junction} (distance: {distance_to_junction})")
+                self._logger.info(
+                    f"  🔄 BACKTRACK: Position drift detected, moving {direction} "
+                    f"toward junction {target_junction} (distance: {distance_to_junction})"
+                )
                 return self._actions[direction]
 
         # Too far from junction - give up and let regular navigation take over
-        self._logger.warning(f"  ⚠️  BACKTRACK: Too far from junction ({distance_to_junction} cells), clearing backtrack state")
+        self._logger.warning(
+            f"  ⚠️  BACKTRACK: Too far from junction ({distance_to_junction} cells), "
+            "clearing backtrack state"
+        )
         state.backtrack_target_junction = None
         state.backtrack_path = None
         return None
@@ -394,7 +403,6 @@ class DeadEndEscapeManager:
         Returns:
             Nearest junction position, or None
         """
-        from collections import deque
 
         visited = {current_pos}
         queue = deque([current_pos])
@@ -454,7 +462,6 @@ class DeadEndEscapeManager:
         Returns:
             True if position has extractor or station
         """
-        from .map import MapCellType
 
         # Check if out of bounds
         row, col = position

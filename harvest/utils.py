@@ -6,7 +6,7 @@ Pure/stateless helper functions that can be reused across different agents.
 
 from __future__ import annotations
 
-from typing import Any, Union, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Union
 
 from mettagrid.config.vibes import VIBE_BY_NAME
 from mettagrid.simulator import Action
@@ -294,7 +294,7 @@ def change_vibe_action(
     if not getattr(change_vibe_cfg, "enabled", True):
         return actions.noop.Noop()
 
-    # CRITICAL FIX: Check vibes list length, not number_of_vibes attribute
+    # Check vibes list length, not number_of_vibes attribute
     # The scripted_agent correctly uses len(vibes) while this was using number_of_vibes (which is 0)
     vibes_list = getattr(change_vibe_cfg, "vibes", [])
     num_vibes = len(vibes_list)

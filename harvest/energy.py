@@ -4,10 +4,10 @@ Handles charger tracking, energy safety, and recharge decisions.
 """
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .state import HarvestState, ChargerInfo
+    from .state import ChargerInfo, HarvestState
 
 
 class EnergyManager:

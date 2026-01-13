@@ -1,11 +1,15 @@
-"""Oscillation and stuck detection for harvest agents.
+"""Navigation failure detection for harvest agents.
 
-Detects when agents get stuck in loops, small areas, or fail to make progress.
-Provides recovery strategies to escape stuck states.
-"""
+Detects when navigation/pathfinding is failing, causing agents to:
+- Oscillate between positions (navigation choosing same failing route)
+- Stay in small areas (pathfinding unable to find paths to farther targets)
+- Make no exploration progress (exploration strategy ineffective)
+
+Note: Agents CANNOT get physically stuck in cogames - moves into obstacles
+simply fail. What appears as "stuck" is actually repeated navigation failures."""
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING
 
 from .map import MapCellType
 
@@ -14,17 +18,17 @@ if TYPE_CHECKING:
 
 
 class OscillationDetector:
-    """Detects and handles agent getting stuck or oscillating.
+    """Detects and handles navigation failures and oscillation.
 
-    Three main stuck patterns:
-    1. Position loop: Agent revisits same positions (oscillating)
-    2. Small area: Agent stays within a tiny region
-    3. No progress: Agent isn't discovering new cells
+    Three main navigation failure patterns:
+    1. Position loop: Agent revisits same positions (navigation oscillating)
+    2. Small area: Agent stays within a tiny region (pathfinding unable to escape)
+    3. No progress: Agent isn't discovering new cells (exploration strategy ineffective)
 
     Recovery strategies:
     - Force exploration in a fixed direction
     - Navigate to known safe location (assembler)
-    - Randomized escape maneuver
+    - Cycle through alternative directions
     """
 
     def __init__(self, logger):
@@ -36,48 +40,52 @@ class OscillationDetector:
         self._logger = logger
 
     def detect_stuck_in_loop(self, state: HarvestState) -> bool:
-        """Detect if agent is stuck in a position loop.
+        """Detect if navigation is failing due to position oscillation.
 
         Checks if agent is revisiting the same small set of positions
-        repeatedly (oscillation pattern).
+        repeatedly, indicating navigation is choosing the same failing
+        routes repeatedly.
 
         Args:
             state: Agent state
 
         Returns:
-            True if stuck in loop
+            True if oscillating between positions
         """
-        if len(state.position_history) < 20:  # Increased from 12 to 20 for slower loops
+        # Increased thresholds for large maps where slow navigation is legitimate
+        if len(state.position_history) < 40:  # Need more history for accurate detection
             return False
 
         # Check multiple window sizes to catch different oscillation patterns
-        # Fast oscillation: 2 positions in 12 steps (A→B→A→B→A→B)
-        recent_12 = state.position_history[-12:]
-        unique_12 = set(recent_12)
-        if len(unique_12) <= 2:
+        # DOUBLED all windows and HALVED unique position requirements for large maps
+
+        # True oscillation: 2 positions in 24 steps (strict - clearly stuck)
+        recent_24 = state.position_history[-24:]
+        unique_24 = set(recent_24)
+        if len(unique_24) <= 2:
             self._logger.info(
-                f"  STUCK: Fast loop detected! Only {len(unique_12)} unique positions "
-                f"in last 12 steps: {unique_12}"
+                f"  NAV FAILURE: True oscillation detected! Only {len(unique_24)} unique positions "
+                f"in last 24 steps: {unique_24}"
             )
             return True
 
-        # Medium oscillation: 3 positions in 18 steps (A→B→C→A→B→C)
-        recent_18 = state.position_history[-18:]
-        unique_18 = set(recent_18)
-        if len(unique_18) <= 3:
+        # Moderate oscillation: 3 positions in 30 steps
+        recent_30 = state.position_history[-30:]
+        unique_30 = set(recent_30)
+        if len(unique_30) <= 3:
             self._logger.info(
-                f"  STUCK: Medium loop detected! Only {len(unique_18)} unique positions "
-                f"in last 18 steps: {unique_18}"
+                f"  NAV FAILURE: Moderate oscillation detected! Only {len(unique_30)} unique positions "
+                f"in last 30 steps: {unique_30}"
             )
             return True
 
-        # Slow oscillation: 4 positions in 20 steps
-        recent_20 = state.position_history[-20:]
-        unique_20 = set(recent_20)
-        if len(unique_20) <= 4:
+        # Light oscillation: 5 positions in 40 steps (relaxed to allow corridor navigation)
+        recent_40 = state.position_history[-40:]
+        unique_40 = set(recent_40)
+        if len(unique_40) <= 5:
             self._logger.info(
-                f"  STUCK: Slow loop detected! Only {len(unique_20)} unique positions "
-                f"in last 20 steps: {unique_20}"
+                f"  NAV FAILURE: Light oscillation detected! Only {len(unique_40)} unique positions "
+                f"in last 40 steps: {unique_40}"
             )
             return True
 
@@ -86,19 +94,19 @@ class OscillationDetector:
     def detect_stuck_in_small_area(
         self,
         state: HarvestState,
-        check_window: int = 30
+        check_window: int = 50  # Increased from 30 for large maps
     ) -> bool:
-        """Detect if agent is stuck in a small area.
+        """Detect if navigation is failing due to small area constraint.
 
         Checks if agent's recent positions span a very small region,
-        suggesting it's trapped or oscillating within a small zone.
+        suggesting pathfinding is unable to find paths to farther targets.
 
         Args:
             state: Agent state
             check_window: Number of recent steps to check
 
         Returns:
-            True if stuck in small area
+            True if confined to small area
         """
         if len(state.position_history) < check_window:
             return False
@@ -118,10 +126,10 @@ class OscillationDetector:
         area_height = max_row - min_row + 1
         area_width = max_col - min_col + 1
 
-        # If we've been moving within a 7x7 area for 30 steps, we're stuck
-        if area_height <= 7 and area_width <= 7:
+        # 10x10 threshold - corridors and slow navigation shouldn't trigger stuck detection
+        if area_height <= 10 and area_width <= 10:
             self._logger.info(
-                f"  STUCK: Small area detected! "
+                f"  NAV FAILURE: Small area detected! "
                 f"Confined to {area_height}x{area_width} region for {check_window} steps"
             )
             return True
@@ -134,10 +142,10 @@ class OscillationDetector:
         map_manager,
         steps_threshold: int = 50
     ) -> bool:
-        """Detect if agent has stopped making exploration progress.
+        """Detect if navigation is failing to make exploration progress.
 
         Checks if agent hasn't discovered new cells for a long time,
-        indicating it's stuck or oscillating in known territory.
+        indicating navigation/exploration strategy is ineffective.
 
         Args:
             state: Agent state
@@ -161,7 +169,7 @@ class OscillationDetector:
 
             if cells_discovered == 0:
                 self._logger.info(
-                    f"  STUCK: No exploration progress for {steps_since_progress} steps!"
+                    f"  NAV FAILURE: No exploration progress for {steps_since_progress} steps!"
                 )
                 return True
 
@@ -177,16 +185,17 @@ class OscillationDetector:
         state: HarvestState,
         steps_threshold: int = 10
     ) -> bool:
-        """Detect if agent is stuck at the same position.
+        """Detect if navigation is failing to produce any movement.
 
-        Checks if agent hasn't moved for several consecutive steps.
+        Checks if agent hasn't moved for several consecutive steps,
+        indicating navigation is repeatedly choosing failing actions.
 
         Args:
             state: Agent state
             steps_threshold: Steps without movement to trigger
 
         Returns:
-            True if stuck at position
+            True if stationary
         """
         if len(state.position_history) < steps_threshold:
             return False
@@ -197,23 +206,23 @@ class OscillationDetector:
 
         if len(unique_positions) == 1:
             self._logger.info(
-                f"  STUCK: Stationary for {steps_threshold} steps at {recent_positions[0]}"
+                f"  NAV FAILURE: Stationary for {steps_threshold} steps at {recent_positions[0]}"
             )
             return True
 
         return False
 
     def detect_observation_loop(self, state: HarvestState) -> bool:
-        """Detect if agent sees the same observation repeatedly.
+        """Detect if navigation is failing by observing repeated observations.
 
-        More reliable than position-based stuck detection because
-        observations capture the full state.
+        More reliable than position-based detection because observations
+        capture the full state including nearby objects and agents.
 
         Args:
             state: Agent state
 
         Returns:
-            True if stuck in observation loop
+            True if in observation loop
         """
         if state.current_obs is None:
             return False
@@ -226,7 +235,7 @@ class OscillationDetector:
 
             if state.same_observation_count >= 5:
                 self._logger.info(
-                    f"  STUCK: Same observation for {state.same_observation_count} steps!"
+                    f"  NAV FAILURE: Same observation for {state.same_observation_count} steps!"
                 )
                 return True
         else:
@@ -252,23 +261,21 @@ class OscillationDetector:
 
     def choose_escape_direction(
         self,
-        state: HarvestState,
-        current_direction: Optional[str] = None
+        state: HarvestState
     ) -> str:
-        """Choose a direction to escape from stuck state.
+        """Choose a direction to escape from navigation failure.
 
         Uses cyclic direction selection to systematically try all directions.
 
         Args:
             state: Agent state
-            current_direction: Current exploration direction (if any)
 
         Returns:
             Escape direction ("north", "south", "east", "west")
         """
         directions = ["north", "east", "south", "west"]
 
-        # If we have a forced direction and we're already stuck, try next direction
+        # If we have a forced direction and navigation is failing, try next direction
         if state.forced_exploration_direction:
             try:
                 current_idx = directions.index(state.forced_exploration_direction)
@@ -282,13 +289,13 @@ class OscillationDetector:
 
         state.stuck_direction_idx = (state.stuck_direction_idx + 1) % 4
 
-        self._logger.info(f"  ESCAPE: Chose direction {escape_direction} to escape stuck state")
+        self._logger.info(f"  ESCAPE: Chose direction {escape_direction} to escape navigation failure")
         return escape_direction
 
     def reset_stuck_detection(self, state: HarvestState):
-        """Reset stuck detection counters.
+        """Reset navigation failure detection counters.
 
-        Call this when agent successfully escapes or reaches a goal.
+        Call this when agent successfully completes navigation or reaches a goal.
 
         Args:
             state: Agent state
@@ -306,8 +313,8 @@ class OscillationDetector:
     ):
         """Mark a position as a dead end to avoid returning.
 
-        CRITICAL: Don't mark positions with extractors or stations as dead-ends,
-        even if agent is stuck there. The agent might need to return later.
+        Don't mark positions with extractors or stations as dead-ends,
+        even if navigation is failing there. The agent might need to return later.
 
         Args:
             state: Agent state
@@ -317,12 +324,12 @@ class OscillationDetector:
         if position not in state.dead_end_positions:
             # Check if position has important objects
             if self._has_important_object(position, map_manager):
-                self._logger.info(f"  STUCK: NOT marking {position} as dead-end (has important object)")
+                self._logger.info(f"  DEAD-END: NOT marking {position} as dead-end (has important object)")
                 return
 
             state.dead_end_positions.add(position)
             map_manager.mark_dead_end(position[0], position[1])
-            self._logger.info(f"  STUCK: Marked {position} as dead end")
+            self._logger.info(f"  DEAD-END: Marked {position} as dead end")
 
     def is_making_progress(
         self,
@@ -354,11 +361,11 @@ class OscillationDetector:
         else:
             state.total_steps_without_motion += 1
 
-        # Early termination check - if stuck for too long, give up
+        # Early termination check - if navigation failing for too long, give up
         if state.total_steps_without_motion > 100:
             self._logger.warning(
-                f"  STUCK: No motion for {state.total_steps_without_motion} steps! "
-                "Agent may be permanently stuck."
+                f"  NAV FAILURE: No motion for {state.total_steps_without_motion} steps! "
+                "Navigation may be permanently failing."
             )
 
     def _has_important_object(self, position: tuple[int, int], map_manager) -> bool:
@@ -371,8 +378,6 @@ class OscillationDetector:
         Returns:
             True if position has extractor or station
         """
-        from .map import MapCellType
-
         # Check if out of bounds
         row, col = position
         if not (0 <= row < map_manager.map_height and 0 <= col < map_manager.map_width):

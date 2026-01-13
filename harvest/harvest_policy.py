@@ -590,9 +590,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         self.position_tracker.update_position_history(state)
 
-        # CRITICAL FIX: Periodically clear dead-end positions to prevent pollution
-        # Dead-ends can become valid paths when new areas are explored
-        # Clear every 100 steps to allow re-evaluation
+        # Periodically clear dead-end positions (they can become valid when new areas explored)
         if state.step_count % 100 == 0 and len(state.dead_end_positions) > 0:
             cleared_count = len(state.dead_end_positions)
             state.dead_end_positions.clear()
@@ -617,9 +615,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 # Clear cached paths and resource claims to force fresh navigation
                 state.cached_path = None
                 state.cached_path_target = None
-                # CRITICAL: Blacklist currently claimed extractors before clearing claims
-                # This prevents immediately reclaiming the same unreachable extractor
-                # BUT: Only blacklist if we have multiple extractors available
+                # Blacklist claimed extractors before clearing to avoid reclaiming unreachable ones
                 all_known_extractors = (
                     len(self.map_manager.carbon_extractors) +
                     len(self.map_manager.oxygen_extractors) +
@@ -673,8 +669,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 else:
                     state.forced_exploration_direction = None
 
-        # CRITICAL: Don't let agent spin forever when navigation is failing
-        # After 50 steps without motion, activate recovery. After 150 steps, try random walk.
+        # Activate recovery after 50 steps without motion, random walk after 150
         if state.total_steps_without_motion > 50:
             if not state.stuck_recovery_active:
                 self._logger.warning(
@@ -704,8 +699,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     state.last_action = action
                     return action, state
 
-        # Discover objects using object discovery manager
-        # CRITICAL: Only discover when triangulation succeeded to prevent pollution with drifted positions
+        # Only discover when triangulation succeeded to prevent pollution with drifted positions
         if triangulated or state.consecutive_failed_moves < 5:
             self.object_discovery.discover_objects_from_observation(state, obs, self._tag_names)
         else:
@@ -714,15 +708,13 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Verify and correct station positions to prevent drift
         self._verify_and_correct_station_positions(state, obs)
 
-        # CRITICAL: Check if navigation failing in ASSEMBLE phase before phase determination
-        # This prevents phase_manager from immediately switching back to ASSEMBLE
+        # Check if navigation failing in ASSEMBLE phase before phase determination
         if state.phase == HarvestPhase.ASSEMBLE:
             steps_in_assemble = state.step_count - state.assemble_phase_start_step
             if steps_in_assemble > 100:
                 # Force transition to GATHER - assembler is unreachable or navigation failing
-                # CRITICAL FIX: Reduce blacklist from 200→50 steps for open world missions
-                # Long blacklists prevent heart assembly in large maps where navigation takes longer
-                state.assembler_blocked_until_step = state.step_count + 50  # Reduced from 200
+                # Shorter blacklist for open world missions where navigation takes longer
+                state.assembler_blocked_until_step = state.step_count + 50
                 self._logger.warning(
                     f"  PHASE TIMEOUT: Navigation failing in ASSEMBLE for {steps_in_assemble} steps! "
                     f"Forcing transition to GATHER. Assembler blacklisted until step "
@@ -733,8 +725,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 state.cached_path_target = None
                 self.phase_manager.transition_phase(state, HarvestPhase.GATHER, "assemble_timeout")
 
-        # CRITICAL: Check if navigation failing in RECHARGE phase (similar to ASSEMBLE timeout)
-        # This prevents infinite oscillation when trying to reach charger
+        # Check if navigation failing in RECHARGE phase (similar to ASSEMBLE timeout)
         if state.phase == HarvestPhase.RECHARGE:
             # Track when we entered recharge phase
             if not hasattr(state, 'recharge_phase_start_step'):
@@ -865,8 +856,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         ADAPTIVE VIBES: Broadcasts the resource we're actually gathering,
         based on which extractors we've discovered and claimed.
         """
-        # CRITICAL FIX: When navigation recovery is active, use neutral vibe
-        # This allows movement through extractor cells of any type
+        # When navigation recovery is active, use neutral vibe for movement flexibility
         if state.stuck_recovery_active:
             return "default"
 
@@ -906,7 +896,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         elif state.phase == HarvestPhase.ASSEMBLE:
             return "heart_a"  # Fix: use heart_a instead of heart
         elif state.phase == HarvestPhase.DELIVER:
-            return "default"  # CRITICAL: Must be "default" to deposit hearts into chest
+            return "default"  # Must be "default" to deposit hearts into chest
         elif state.phase == HarvestPhase.RECHARGE:
             return "charger"
         return "default"

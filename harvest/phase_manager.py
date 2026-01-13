@@ -61,15 +61,15 @@ class PhaseManager:
         # IMPROVED: Use distance between stations to estimate map size
         # This is more reliable than explored_count which can be very small early on
         max_station_distance = 0
-        station_positions = []
+        station_positions: list[tuple[int, int]] = []
 
         # Collect all known station positions
-        if state.stations.get("charger"):
-            station_positions.append(state.stations["charger"])
-        if state.stations.get("assembler"):
-            station_positions.append(state.stations["assembler"])
-        if state.stations.get("chest"):
-            station_positions.append(state.stations["chest"])
+        if (charger := state.stations.get("charger")) is not None:
+            station_positions.append(charger)
+        if (assembler := state.stations.get("assembler")) is not None:
+            station_positions.append(assembler)
+        if (chest := state.stations.get("chest")) is not None:
+            station_positions.append(chest)
 
         # Calculate max distance between any two stations
         for i, pos1 in enumerate(station_positions):
@@ -143,8 +143,7 @@ class PhaseManager:
         # Critical energy - MUST recharge immediately
         if state.energy <= mission_profile.recharge_critical:
             self._logger.info(
-                f"  PHASE: CRITICAL energy ({state.energy}), "
-                "entering RECHARGE immediately"
+                f"  PHASE: Low energy ({state.energy}), entering RECHARGE immediately"
             )
             return True
 
@@ -201,7 +200,7 @@ class PhaseManager:
             Next phase to enter
         """
 
-        # CRITICAL FIX: Different logic when ALREADY in recharge vs need to enter
+        # Different logic when ALREADY in recharge vs need to enter
         if state.phase == HarvestPhase.RECHARGE:
             # Already recharging - stay until fully charged
             if not self.should_exit_recharge(state, mission_profile):

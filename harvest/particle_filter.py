@@ -93,7 +93,7 @@ class ParticleFilterLocalizer:
         self.initialized = False
 
         # Track convergence
-        self.effective_particles = num_particles
+        self.effective_particles: float = float(num_particles)
         self.uncertainty = float('inf')
 
     def initialize(

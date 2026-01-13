@@ -5,12 +5,13 @@ in observations and on the map. Provides filtering and selection logic.
 """
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
+    from mettagrid.simulator.interface import AgentObservation
+
     from .state import HarvestState
     from .types import ExtractorInfo
-    from mettagrid.simulator.interface import AgentObservation
 
 
 class StationFinder:
