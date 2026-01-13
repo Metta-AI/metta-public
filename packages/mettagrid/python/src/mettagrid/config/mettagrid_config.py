@@ -17,6 +17,7 @@ from mettagrid.config.action_config import (
     AttackOutcome,
     ChangeVibeActionConfig,
     MoveActionConfig,
+    NoopActionConfig,
     TransferActionConfig,
     VibeTransfer,
 )
