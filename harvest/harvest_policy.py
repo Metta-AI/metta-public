@@ -865,8 +865,17 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             inventory_changed = (total_inventory != state._last_inventory)
             state._last_total_inventory = total_inventory
 
-            if not inventory_changed:
-                # Truly stuck - no progress for 100 steps
+            # CRITICAL: Check if agent is physically ON an extractor position
+            # If so, agent is waiting for cooldown/multi-extraction - don't interrupt!
+            agent_pos = (state.row, state.col)
+            on_claimed_extractor = False
+            for claim in state.resource_claims.values():
+                if claim.agent_id == state.agent_id and claim.extractor_position == agent_pos:
+                    on_claimed_extractor = True
+                    break
+
+            if not inventory_changed and not on_claimed_extractor:
+                # Truly stuck - no progress for 100 steps AND not at an extractor
                 if state.nav.total_steps_without_motion % 100 == 1:
                     self._logger.warning(
                         f"  🚨 STUCK: {state.nav.total_steps_without_motion} steps without progress! "
@@ -874,6 +883,12 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     )
                 state.resource_claims.clear()
                 NavigationStateManager.clear_cached_path(state.nav)
+            elif on_claimed_extractor and state.nav.total_steps_without_motion % 50 == 1:
+                # Agent is at extractor waiting for extraction - log but don't interrupt
+                self._logger.debug(
+                    f"  ⏳ WAITING: At extractor {agent_pos} for {state.nav.total_steps_without_motion} steps, "
+                    f"inventory={total_inventory} (waiting for extraction)"
+                )
 
         # Activate recovery after LEVEL_1 steps without motion, random walk after LEVEL_3
         elif state.nav.total_steps_without_motion > RecoveryThresholds.LEVEL_1_STEPS:
@@ -882,6 +897,61 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     f"  ⚠️ NAV FAILURE: {state.nav.total_steps_without_motion} steps without motion, activating recovery"
                 )
                 NavigationStateManager.start_recovery(state.nav, state.step_count)
+
+            # NUCLEAR RECOVERY: If stuck for 50+ steps, force abandon current goal
+            # Don't trigger if agent is at an extractor (legitimately waiting for extraction)
+            if state.nav.total_steps_without_motion > 50:
+                agent_pos = (state.row, state.col)
+                on_claimed_extractor = False
+                for claim in state.resource_claims.values():
+                    if claim.agent_id == state.agent_id and claim.extractor_position == agent_pos:
+                        on_claimed_extractor = True
+                        break
+
+                if not on_claimed_extractor:
+                    # Agent is truly stuck (not legitimately waiting at extractor)
+                    # Permanently block any claimed extractors - they're unreachable
+                    for claim in list(state.resource_claims.values()):
+                        if claim.agent_id == state.agent_id:
+                            extractor_pos = claim.extractor_position
+                            # Permanently mark as inaccessible
+                            DiscoveryStateManager.mark_extractor_used(state.discovery, extractor_pos)
+                            self._logger.warning(
+                                f"  🚫 NUCLEAR: Stuck {state.nav.total_steps_without_motion} steps! "
+                                f"Permanently blocking unreachable extractor at {extractor_pos}"
+                            )
+
+                    # CRITICAL: Clear local map around agent to force re-exploration
+                    # Position drift can corrupt the map, making agent think it's surrounded by walls
+                    agent_row, agent_col = state.row, state.col
+                    clear_radius = 10
+                    cleared_count = 0
+                    for dr in range(-clear_radius, clear_radius + 1):
+                        for dc in range(-clear_radius, clear_radius + 1):
+                            check_r, check_c = agent_row + dr, agent_col + dc
+                            if 0 <= check_r < state.map_height and 0 <= check_c < state.map_width:
+                                # Reset cell to unknown (will be re-explored)
+                                if self.map_manager.grid[check_r][check_c] == CellType.OBSTACLE:
+                                    self.map_manager.grid[check_r][check_c] = CellType.UNKNOWN
+                                    cleared_count += 1
+
+                    self._logger.warning(
+                        f"  🗺️  NUCLEAR: Cleared {cleared_count} cells in {clear_radius}-cell radius to force re-exploration"
+                    )
+
+                    # Clear all claims and paths
+                    state.resource_claims.clear()
+                    NavigationStateManager.clear_cached_path(state.nav)
+
+                    # Clear dead-end markers
+                    state.nav.dead_end_positions.clear()
+
+                    # Force exploration for next 50 steps
+                    state.exploration_forced_until_step = state.step_count + 50
+
+                    # Reset stuck counter to avoid immediate re-trigger
+                    state.nav.total_steps_without_motion = 0
+                    NavigationStateManager.reset_failure_counters(state.nav)
 
             # After LEVEL_3 steps, try random walk as desperate recovery
             if state.nav.total_steps_without_motion > RecoveryThresholds.LEVEL_3_STEPS:

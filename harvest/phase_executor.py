@@ -122,8 +122,21 @@ class PhaseExecutor:
             state.nav.cached_path_target = None
             # Note: Position will be updated by triangulation in next observation processing
 
-        # NAV FAILURE RECOVERY: Delegate to centralized recovery manager
+        # NAV FAILURE RECOVERY: Smart recovery that uses discovered knowledge
         if state.nav.nav_failure_recovery_active:
+            # SMART RECOVERY: In GATHER phase, navigate to discovered extractors instead of random exploration
+            if state.phase == HarvestPhase.GATHER:
+                smart_action = self._try_smart_gather_recovery(state)
+                if smart_action:
+                    return smart_action
+
+            # SMART RECOVERY: In ASSEMBLE phase, navigate to assembler instead of random exploration
+            elif state.phase == HarvestPhase.ASSEMBLE:
+                smart_action = self._try_smart_assemble_recovery(state)
+                if smart_action:
+                    return smart_action
+
+            # Fall back to generic recovery
             recovery_action = self.recovery_manager.try_recovery_action(state)
             if recovery_action:
                 return recovery_action
@@ -212,20 +225,47 @@ class PhaseExecutor:
             )
             return "noop", "gather_complete_but_phase_not_updated"
 
-        # STUCK DETECTION: If agent has 3/4 resources but missing one for 30+ steps, force exploration
+        # STUCK DETECTION: If agent has 3/4 resources but missing one for extended period, force exploration
+        # IMPORTANT: Don't trigger if agent is actively working on a partial resource (e.g., Si:15/30)
         resources_complete = sum([not carbon_needed, not oxygen_needed, not germanium_needed, not silicon_needed])
         if resources_complete >= 3:
+            # Check if agent has a valid claim for the incomplete resource
+            # If so, agent is actively working on completion (multi-extraction) - don't interrupt!
+            has_valid_claim_for_partial = False
+            if carbon_needed:
+                missing_resource = "carbon"
+            elif oxygen_needed:
+                missing_resource = "oxygen"
+            elif germanium_needed:
+                missing_resource = "germanium"
+            else:  # silicon_needed
+                missing_resource = "silicon"
+
+            # Check if agent has a claim on an extractor for the missing resource
+            for claim in state.resource_claims.values():
+                if claim.agent_id == state.agent_id:
+                    claimed_resource = claim.resource_type.replace("_a", "")
+                    if claimed_resource == missing_resource:
+                        has_valid_claim_for_partial = True
+                        break
+
             if state.partial_resources_since_step == 0:
                 state.partial_resources_since_step = state.step_count
-            elif state.step_count - state.partial_resources_since_step > 30:
+            elif state.step_count - state.partial_resources_since_step > 100 and not has_valid_claim_for_partial:
+                # Only trigger if NO valid claim (agent isn't actively extracting) AND 100+ steps
+                # 100 steps allows for extractor cooldowns and multi-extraction resources
                 steps_stuck = state.step_count - state.partial_resources_since_step
                 self._logger.warning(
-                    f"  ⚠️ STUCK: Have 3/4 resources for {steps_stuck} steps! Forcing exploration for 100 steps."
+                    f"  ⚠️ STUCK: Have 3/4 resources for {steps_stuck} steps without active claim! "
+                    f"Forcing exploration for 100 steps."
                 )
                 state.resource_claims.clear()  # Release all claims
                 state.exploration_forced_until_step = state.step_count + 100  # Force exploration
                 state.waiting_for_extractors_since = None  # Stop waiting
                 state.partial_resources_since_step = state.step_count  # Reset to avoid spamming
+            elif has_valid_claim_for_partial:
+                # Agent is actively working on completing the partial resource - reset timer
+                state.partial_resources_since_step = state.step_count
         else:
             state.partial_resources_since_step = 0  # Reset when making progress
 
@@ -806,7 +846,14 @@ class PhaseExecutor:
             # Check distance to assembler
             manhattan_dist = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
 
-            # If we're adjacent (or at same position), try direct move into assembler
+            # CRITICAL: Handle case where we're ON the assembler (distance == 0)
+            # The game should craft when we move INTO the assembler, but if we're already on it,
+            # use noop to trigger the crafting protocol
+            if manhattan_dist == 0:
+                self._logger.info(f"  🔧 ON ASSEMBLER: At {assembler_pos}, using noop to craft")
+                return "noop", f"crafting_on_assembler_{assembler_pos}"
+
+            # If we're adjacent (distance == 1), try direct move into assembler
             if manhattan_dist == 1:
                 # VIBE COORDINATION: Check if we need teammates with matching vibes
                 # This is required for missions like vibe_check where protocols need ≥2 matching vibes
@@ -1183,6 +1230,182 @@ class PhaseExecutor:
                     return action.name, "exploring_for_charger"
             return "noop", "charger_not_found"
 
+    # Smart Recovery Methods
+
+    def _try_smart_gather_recovery(self, state: HarvestState) -> Optional[tuple[str, str]]:
+        """Smart recovery for GATHER phase: navigate to discovered extractors.
+
+        When stuck in nav recovery during GATHER phase, use our knowledge of
+        discovered extractors to navigate directly to them instead of random exploration.
+
+        Args:
+            state: Current harvest state
+
+        Returns:
+            Tuple of (action_name, reason) or None if no smart recovery possible
+        """
+        # DON'T USE SMART RECOVERY when belief confidence is too low
+        # Position estimate is unreliable, so navigation will fail
+        if state.belief.position.confidence < 0.3:
+            self._logger.debug(
+                f"  🧠 SMART GATHER RECOVERY: Skipping - belief_conf={state.belief.position.confidence:.2f} too low"
+            )
+            return None  # Let agent explore and re-localize
+
+        current_pos = (state.row, state.col)
+
+        # Check what resources we still need
+        recipe = state.discovery.heart_recipe or {"carbon": 1, "oxygen": 1, "germanium": 1, "silicon": 1}
+        needed_resources = []
+        if state.carbon < recipe.get("carbon", 1):
+            needed_resources.append("carbon")
+        if state.oxygen < recipe.get("oxygen", 1):
+            needed_resources.append("oxygen")
+        if state.germanium < recipe.get("germanium", 1):
+            needed_resources.append("germanium")
+        if state.silicon < recipe.get("silicon", 1):
+            needed_resources.append("silicon")
+
+        if not needed_resources:
+            return None  # All resources collected, let generic recovery handle
+
+        # Find discovered extractors for needed resources
+        candidate_extractors = []
+
+        for resource in needed_resources:
+            extractors = []
+            if resource == "carbon":
+                extractors = list(self.map_manager.carbon_extractors)
+            elif resource == "oxygen":
+                extractors = list(self.map_manager.oxygen_extractors)
+            elif resource == "germanium":
+                extractors = list(self.map_manager.germanium_extractors)
+            elif resource == "silicon":
+                extractors = list(self.map_manager.silicon_extractors)
+
+            for pos in extractors:
+                # Skip used/blocked extractors
+                if pos in state.discovery.used_extractors:
+                    continue
+                if pos in state.discovery.blocked_extractors:
+                    blocked_step = state.discovery.blocked_extractors[pos]
+                    if state.step_count - blocked_step < 100:
+                        continue
+
+                distance = abs(current_pos[0] - pos[0]) + abs(current_pos[1] - pos[1])
+                candidate_extractors.append((pos, resource, distance))
+
+        if not candidate_extractors:
+            return None  # No discovered extractors available
+
+        # Sort by distance and pick closest
+        candidate_extractors.sort(key=lambda x: x[2])
+        target_pos, resource_type, distance = candidate_extractors[0]
+
+        self._logger.info(
+            f"  🧠 SMART RECOVERY: Navigating to {resource_type} extractor at {target_pos} "
+            f"(distance={distance}, {len(candidate_extractors)} candidates)"
+        )
+
+        # Navigate to extractor (reach adjacent since you can't walk on extractors)
+        action = self.pathfinding_manager.navigate_to_position(state, target_pos, reach_adjacent=True)
+        if action:
+            # DON'T end recovery yet - let the agent actually move first
+            # Recovery will end naturally when agent makes progress
+            return action.name, f"smart_recovery_to_{resource_type}_at_{target_pos}"
+
+        # Navigation failed - try next closest extractor
+        if len(candidate_extractors) > 1:
+            for pos, resource_type, _ in candidate_extractors[1:4]:  # Try up to 3 more
+                action = self.pathfinding_manager.navigate_to_position(state, pos, reach_adjacent=True)
+                if action:
+                    self._logger.info(f"  🧠 SMART RECOVERY: Alternative path to {resource_type} at {pos}")
+                    return action.name, f"smart_recovery_alt_to_{resource_type}_at_{pos}"
+
+        # GREEDY MOVEMENT: When pathfinding fails (e.g., blocked by stations), try direct movement
+        # This helps escape dead-end corridors where the only exit is through a station
+        target_pos, resource_type, _ = candidate_extractors[0]
+        greedy_direction = self._get_greedy_direction_toward(state, target_pos)
+        if greedy_direction:
+            self._logger.info(
+                f"  🧠 SMART RECOVERY (GREEDY): Moving {greedy_direction} toward {resource_type} at {target_pos}"
+            )
+            return greedy_direction, f"smart_recovery_greedy_toward_{resource_type}"
+
+        return None  # Let generic recovery handle
+
+    def _try_smart_assemble_recovery(self, state: HarvestState) -> Optional[tuple[str, str]]:
+        """Smart recovery for ASSEMBLE phase: navigate to assembler.
+
+        When stuck in nav recovery during ASSEMBLE phase, use our knowledge of
+        discovered assembler to navigate directly there.
+
+        Args:
+            state: Current harvest state
+
+        Returns:
+            Tuple of (action_name, reason) or None if no smart recovery possible
+        """
+        # DON'T USE SMART RECOVERY when belief confidence is too low
+        # Position estimate is unreliable, so navigation will fail
+        if state.belief.position.confidence < 0.3:
+            self._logger.debug(
+                f"  🧠 SMART ASSEMBLE RECOVERY: Skipping - belief_conf={state.belief.position.confidence:.2f} too low"
+            )
+            return None  # Let agent explore and re-localize
+
+        assembler_pos = state.discovery.stations.assembler
+        if not assembler_pos:
+            return None  # Assembler not discovered
+
+        current_pos = (state.row, state.col)
+        manhattan_dist = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
+
+        # If we're ON the assembler, craft
+        if manhattan_dist == 0:
+            self._logger.info(f"  🧠 SMART ASSEMBLE RECOVERY: ON assembler at {assembler_pos}, crafting")
+            return "noop", f"smart_recovery_crafting_on_assembler_{assembler_pos}"
+
+        # If we're adjacent to assembler, move into it
+        if manhattan_dist == 1:
+            dr = assembler_pos[0] - current_pos[0]
+            dc = assembler_pos[1] - current_pos[1]
+
+            if dr == -1:
+                direction = "move_north"
+            elif dr == 1:
+                direction = "move_south"
+            elif dc == -1:
+                direction = "move_west"
+            else:
+                direction = "move_east"
+
+            self._logger.info(
+                f"  🧠 SMART ASSEMBLE RECOVERY: Adjacent to assembler at {assembler_pos}, "
+                f"moving {direction.replace('move_', '')}"
+            )
+            return direction, f"smart_recovery_crafting_at_assembler_{assembler_pos}"
+
+        # Navigate to assembler
+        self._logger.info(
+            f"  🧠 SMART ASSEMBLE RECOVERY: Navigating to assembler at {assembler_pos} "
+            f"(distance={manhattan_dist})"
+        )
+
+        action = self.pathfinding_manager.navigate_to_position(state, assembler_pos, reach_adjacent=False)
+        if action:
+            return action.name, f"smart_recovery_navigate_to_assembler_{assembler_pos}"
+
+        # Pathfinding failed - try greedy direction toward assembler
+        greedy_direction = self._get_greedy_direction_toward(state, assembler_pos)
+        if greedy_direction:
+            self._logger.info(
+                f"  🧠 SMART ASSEMBLE RECOVERY (GREEDY): Moving {greedy_direction} toward assembler"
+            )
+            return greedy_direction, f"smart_recovery_greedy_toward_assembler"
+
+        return None  # Let generic recovery handle
+
     # Intelligent Resource Selection
 
     def _select_intelligent_extractor(self, state: HarvestState, target_extractors: list, resource_priority: list[str]):
@@ -1319,6 +1542,58 @@ class PhaseExecutor:
         return best
 
     # Helper methods
+
+    def _get_greedy_direction_toward(self, state: HarvestState, target: tuple[int, int]) -> Optional[str]:
+        """Get greedy movement direction toward target, using reachable cells.
+
+        Unlike pathfinding, this uses is_reachable_adjacent() which allows
+        movement onto stations/extractors. This helps escape dead-end corridors
+        where the only exit is through a station.
+
+        Args:
+            state: Current harvest state
+            target: Target position
+
+        Returns:
+            Direction name ("north", "south", etc.) or None if no valid move
+        """
+        current_pos = (state.row, state.col)
+        dr = target[0] - current_pos[0]
+        dc = target[1] - current_pos[1]
+
+        # Sort directions by which reduces distance most
+        directions_by_priority = []
+        if dr > 0:
+            directions_by_priority.append(("south", abs(dr)))
+        elif dr < 0:
+            directions_by_priority.append(("north", abs(dr)))
+        if dc > 0:
+            directions_by_priority.append(("east", abs(dc)))
+        elif dc < 0:
+            directions_by_priority.append(("west", abs(dc)))
+
+        # Sort by distance improvement (larger delta = more improvement)
+        directions_by_priority.sort(key=lambda x: x[1], reverse=True)
+
+        # Try each direction in priority order
+        for direction, _ in directions_by_priority:
+            move_dr, move_dc = self.move_deltas.get(direction, (0, 0))
+            new_r = current_pos[0] + move_dr
+            new_c = current_pos[1] + move_dc
+
+            # Use is_reachable_adjacent which allows stations (more permissive)
+            if self.map_manager.is_reachable_adjacent(new_r, new_c):
+                return direction
+
+        # No good direction found - try any reachable direction as fallback
+        for direction in ["north", "south", "east", "west"]:
+            move_dr, move_dc = self.move_deltas.get(direction, (0, 0))
+            new_r = current_pos[0] + move_dr
+            new_c = current_pos[1] + move_dc
+            if self.map_manager.is_reachable_adjacent(new_r, new_c):
+                return direction
+
+        return None
 
     def _get_target_pos(self, pos: tuple[int, int], action_name: str) -> Optional[tuple[int, int]]:
         """Get the target position for a movement action.

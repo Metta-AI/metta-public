@@ -33,9 +33,15 @@ def main():
 
         # Print per-seed metrics
         for result in results:
-            if result.success and result.summary and result.summary.policy_summaries:
+            console.print(f"\n[bold]Seed {result.task.seed} Metrics:[/bold]")
+            if not result.success:
+                console.print(f"  [red]Run failed: {result.error}[/red]")
+            elif not result.summary:
+                console.print("  [yellow]No summary available[/yellow]")
+            elif not result.summary.policy_summaries:
+                console.print("  [yellow]No policy summaries available[/yellow]")
+            else:
                 metrics = result.summary.policy_summaries[0].avg_agent_metrics
-                console.print(f"\n[bold]Seed {result.task.seed} Metrics:[/bold]")
                 for key, value in sorted(metrics.items()):
                     console.print(f"  {key}: {value:.2f}")
 
