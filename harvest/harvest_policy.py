@@ -388,22 +388,50 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     new_col < 0 or new_col >= state.map_width
                 )
 
-                # CRITICAL: Always update position with bounds clamping
-                state.row = max(0, min(new_row, state.map_height - 1))
-                state.col = max(0, min(new_col, state.map_width - 1))
-
                 if hit_boundary:
-                    # Hit boundary - this is a wall! Mark it and DON'T trust the move
-                    # The out-of-bounds cell is a wall (map boundary)
-                    self._logger.debug(
-                        f"  BOUNDARY: Hit map boundary at ({old_row}, {old_col}), "
-                        f"attempted {direction} to ({new_row}, {new_col})"
-                    )
+                    # Hit boundary - REJECT the move to prevent getting stuck at boundaries
+                    # Position estimates can drift; clamping to boundaries causes permanent stuck states
+                    # Keep old position and mark as failed move
+
+                    # Track boundary collision count for recovery
+                    if not hasattr(state, 'boundary_collision_count'):
+                        state.boundary_collision_count = 0
+                    state.boundary_collision_count += 1
+
+                    # After 5 boundary collisions, force position reset to center of map
+                    # This indicates severe position drift that triangulation can't fix
+                    if state.boundary_collision_count >= 5:
+                        self._logger.error(
+                            f"  🚨 BOUNDARY RESET: {state.boundary_collision_count} boundary collisions! "
+                            f"Severe position drift - resetting to map center ({state.map_height//2}, {state.map_width//2})"
+                        )
+                        state.row = state.map_height // 2
+                        state.col = state.map_width // 2
+                        state.boundary_collision_count = 0
+                        # Clear discovered objects since positions were wrong
+                        state.extractors = {
+                            "carbon_extractors": set(),
+                            "oxygen_extractors": set(),
+                            "germanium_extractors": set(),
+                            "silicon_extractors": set()
+                        }
+                        state.stations = {"assembler": None, "chest": None, "charger": None}
+                    else:
+                        self._logger.warning(
+                            f"  BOUNDARY: Rejecting boundary move at ({old_row}, {old_col}), "
+                            f"attempted {direction} to ({new_row}, {new_col}). "
+                            f"Count: {state.boundary_collision_count}/5"
+                        )
                     # Don't reset failure tracking - this is a failed move
                 else:
-                    # Normal move within bounds - trust it succeeded
+                    # Normal move within bounds - update position
+                    state.row = new_row
+                    state.col = new_col
                     state.consecutive_failed_moves = 0
                     state.last_successful_move_step = state.step_count
+                    # Reset boundary collision counter on successful moves
+                    if hasattr(state, 'boundary_collision_count'):
+                        state.boundary_collision_count = 0
                     self._logger.debug(f"  POSITION: Dead reckoning to ({state.row}, {state.col})")
 
         # BREADCRUMB NAVIGATION: Drop breadcrumbs when moving away from base
