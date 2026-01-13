@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 
 import { Card } from '@/components/Card'
 import { CopyableUri } from '@/components/CopyableUri'
+import { JobsTable } from '@/components/JobsTable'
 import { StandardPageLayout } from '@/components/layouts/StandardPageLayout'
 import { LinkButton } from '@/components/LinkButton'
 import { Spinner } from '@/components/Spinner'
@@ -48,6 +49,10 @@ export default async function PolicyVersionPage(props: PageProps<'/policies/vers
       <Suspense fallback={<Spinner />}>
         <VersionEpisodesCard policyVersionId={policyVersionId} />
       </Suspense>
+
+      <Card title="Episode Jobs">
+        <JobsTable policyVersionId={policyVersionId} showFilters={false} pageSize={20} />
+      </Card>
 
       <Suspense fallback={<Spinner />}>
         <PolicyVersionTournamentMembershipsCard policyVersionId={policyVersionId} />
