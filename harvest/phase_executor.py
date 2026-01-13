@@ -381,6 +381,24 @@ class PhaseExecutor:
                 and state.discovery.stations.assembler is not None
                 and self._has_all_resources(state)
             ):
+                # CRITICAL FIX: When belief_conf is VERY low (<0.10), BOTH state.row/col AND
+                # stored assembler position are corrupted. Don't use blind navigation at all!
+                # Previous bug: Agent at (249,248) with assembler at (246,246), but corrupted
+                # state.row/col matched assembler position by chance, so blind nav used NOOP
+                # thinking it was at assembler - but was actually at oxygen extractor!
+                if state.belief.position.confidence < 0.10:
+                    self._logger.warning(
+                        f"  🚨 POSITION COMPLETELY LOST (conf={state.belief.position.confidence:.2f}), "
+                        "using ONLY observation-based navigation to find assembler!"
+                    )
+                    # ONLY use observation - stored coordinates are meaningless
+                    obs_nav_action = self._observation_driven_navigation(state, obs)
+                    if obs_nav_action:
+                        return obs_nav_action
+                    # Assembler not visible - explore to find it
+                    self._logger.warning("  🔍 Assembler not visible, exploring to find it")
+                    return self._immediate_observation_move(state, obs, "exploring_for_assembler")
+
                 assembler_r, assembler_c = state.discovery.stations.assembler
                 dr = assembler_r - state.row
                 dc = assembler_c - state.col
