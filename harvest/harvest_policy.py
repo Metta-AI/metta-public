@@ -766,24 +766,14 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         triangulated = False
         if should_triangulate:
             old_pos = (state.row, state.col)
-            triangulated = self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
+            triangulated = self.position_tracker.update_position_from_observation(
+                state, obs, self._tag_names, map_manager=self.map_manager
+            )
             if triangulated:
                 state.steps_since_last_triangulation = 0
 
-                # Check for severe drift and clear wall map if needed
-                new_pos = (state.row, state.col)
-                drift_distance = abs(new_pos[0] - old_pos[0]) + abs(new_pos[1] - old_pos[1])
-                if drift_distance > 10 and self.map_manager:
-                    self._logger.warning(
-                        f"  SEVERE DRIFT: Clearing wall map around ({state.row}, {state.col}) "
-                        f"due to {drift_distance} cell correction"
-                    )
-                    # Clear walls in 20x20 area centered on new position
-                    for dr in range(-10, 11):
-                        for dc in range(-10, 11):
-                            r, c = state.row + dr, state.col + dc
-                            if 0 <= r < state.map_height and 0 <= c < state.map_width:
-                                self.map_manager.grid[r][c] = MapCellType.UNKNOWN
+                # NOTE: Severe drift handling removed - now handled in position blending below
+                # The particle filter acts as a gatekeeper against bad triangulation jumps
         else:
             state.steps_since_last_triangulation += 1
 
@@ -792,39 +782,35 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             direction = state.last_action.name[5:]  # Remove "move_" prefix
             dr, dc = move_deltas.get(direction, (0, 0))
 
-            # PARTICLE FILTER: Prediction step (apply motion model)
-            if self.use_particle_filter and self.particle_filter.initialized:
-                self.particle_filter.predict(
-                    action_delta=(dr, dc),
-                    map_height=state.map_height,
-                    map_width=state.map_width,
-                    map_manager=self.map_manager,
-                )
-
             if triangulated:
-                # Triangulation succeeded - position already correct
+                # Triangulation succeeded - trust it as ground truth
+                # Particle filter provides smoothing but triangulation based on landmarks is authoritative
                 state.nav.consecutive_failed_moves = 0
                 state.nav.last_successful_move_step = state.step_count
 
-                # PARTICLE FILTER: Update step (incorporate triangulation observation)
+                # Update particle filter to stay in sync with triangulation
                 if self.use_particle_filter and self.particle_filter.initialized:
-                    landmarks = self._extract_triangulation_landmarks(state)
-                    if landmarks:
-                        self.particle_filter.update(landmarks)
-                        self.particle_filter.resample()
+                    # Predict the move first
+                    self.particle_filter.predict(
+                        action_delta=(dr, dc),
+                        map_height=state.map_height,
+                        map_width=state.map_width,
+                        map_manager=self.map_manager,
+                    )
 
-                        pf_pos = self.particle_filter.get_position_estimate()
-                        uncertainty = self.particle_filter.get_uncertainty()
+                    # Sync particle filter to triangulation position
+                    pf_pos = self.particle_filter.get_position_estimate()
+                    pf_distance = abs(state.row - pf_pos.row) + abs(state.col - pf_pos.col)
 
-                        if uncertainty < 10.0:  # Confident estimate
-                            old_pos = (state.row, state.col)
-                            state.row, state.col = pf_pos.row, pf_pos.col
-
-                            if (pf_pos.row, pf_pos.col) != old_pos:
-                                self._logger.debug(
-                                    f"  PARTICLE FILTER: Smooth correction {old_pos} → ({pf_pos.row}, {pf_pos.col}) "
-                                    f"(uncertainty={uncertainty:.1f})"
-                                )
+                    if pf_distance > 3:
+                        # PF has drifted - reset it to triangulation
+                        self.particle_filter.reset_to_position(state.row, state.col)
+                    else:
+                        # PF is close - update with landmark observations
+                        landmarks = self._extract_triangulation_landmarks(state)
+                        if landmarks:
+                            self.particle_filter.update(landmarks)
+                            self.particle_filter.resample()
             else:
                 # No triangulation - use particle filter or dead reckoning
                 if self.use_particle_filter and self.particle_filter.initialized:
@@ -844,34 +830,17 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                             f"(uncertainty={uncertainty:.1f})"
                         )
 
-                    state.nav.consecutive_failed_moves = 0
-                    state.nav.last_successful_move_step = state.step_count
+                    # DON'T clear consecutive_failed_moves - we haven't verified
+                    # the move succeeded, just used PF estimate (which may be stale)
                 else:
-                    # Pure dead reckoning fallback
-                    old_row, old_col = state.row, state.col
-                    new_row = state.row + dr
-                    new_col = state.col + dc
-
-                    hit_boundary = (
-                        new_row < 0 or new_row >= state.map_height or new_col < 0 or new_col >= state.map_width
+                    # NO dead reckoning - it causes drift when moves fail!
+                    # Stay at current position until triangulation can verify.
+                    # This prevents cumulative drift from failed moves hitting walls.
+                    self._logger.debug(
+                        f"  POSITION: Holding at ({state.row}, {state.col}) (no triangulation, no particle filter)"
                     )
-
-                    if hit_boundary:
-                        self._logger.warning(
-                            f"  DRIFT: Boundary collision at ({old_row}, {old_col}) → ({new_row}, {new_col}). "
-                            f"Forcing triangulation next step"
-                        )
-                        state.steps_since_last_triangulation = 999
-                    else:
-                        state.row = new_row
-                        state.col = new_col
-
-                        state.row = max(0, min(state.map_height - 1, state.row))
-                        state.col = max(0, min(state.map_width - 1, state.col))
-
-                        state.nav.consecutive_failed_moves = 0
-                        state.nav.last_successful_move_step = state.step_count
-                        self._logger.debug(f"  POSITION: Dead reckoning to ({state.row}, {state.col})")
+                    # Force triangulation next step to try to verify position
+                    state.steps_since_last_triangulation = 999
 
         return triangulated
 

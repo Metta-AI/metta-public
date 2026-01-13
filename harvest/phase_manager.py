@@ -74,6 +74,11 @@ class PhaseManager:
                 dist = abs(pos1[0] - pos2[0]) + abs(pos1[1] - pos2[1])  # Manhattan distance
                 max_station_distance = max(max_station_distance, dist)
 
+        # Calculate estimated total cells first
+        estimated_total_cells = state.map_height * state.map_width
+
+        # CRITICAL: Use ACTUAL map size, not just station distances
+        # Station distances can be misleading on large maps with clustered stations
         # Fallback to explored count if stations not yet discovered
         if max_station_distance == 0:
             explored_count = map_manager.get_explored_cell_count()
@@ -87,19 +92,18 @@ class PhaseManager:
             else:
                 map_size = "large"
         else:
-            # Classify based on station distances
-            # Small maps: stations within ~10 tiles
-            # Medium maps: stations ~10-40 tiles apart
-            # Large maps: stations >40 tiles apart
-            if max_station_distance <= 10:
+            # Classify based on BOTH station distance AND total map area
+            # This handles large maps with clustered stations (like machina_1)
+            if estimated_total_cells >= 100000:  # >= 316x316
+                map_size = "large"
+            elif estimated_total_cells >= 10000:  # >= 100x100
+                map_size = "medium"
+            elif max_station_distance <= 10:
                 map_size = "small"
             elif max_station_distance <= 40:
                 map_size = "medium"
             else:
                 map_size = "large"
-
-        # Calculate estimated total cells and station density
-        estimated_total_cells = state.map_height * state.map_width
         num_stations = len(station_positions)
         station_density = (num_stations / max(1, estimated_total_cells)) * 10000 if num_stations > 0 else 0.0
 
@@ -192,6 +196,35 @@ class PhaseManager:
 
         # Different logic when ALREADY in recharge vs need to enter
         if state.phase == HarvestPhase.RECHARGE:
+            # OPPORTUNISTIC DELIVERY: If stuck in recharge with hearts, prioritize delivery
+            steps_in_recharge = state.step_count - state.recharge_phase_start_step
+            if (
+                steps_in_recharge > 100
+                and state.hearts > 0
+                and state.energy > 5
+                and state.discovery.stations["chest"] is not None
+            ):
+                self._logger.info(
+                    f"  PHASE: Opportunistic delivery - stuck in RECHARGE for {steps_in_recharge} steps "
+                    f"with {state.hearts} hearts (energy={state.energy}). Transitioning to DELIVER."
+                )
+                return HarvestPhase.DELIVER
+
+            # OPPORTUNISTIC CRAFTING: If stuck in recharge for a long time with full resources,
+            # prioritize completing the mission over optimal energy management
+            if (
+                steps_in_recharge > 200
+                and self._has_crafting_resources(state)
+                and state.energy > 10
+                and state.discovery.stations["assembler"] is not None
+                and state.assembler_blocked_until_step <= state.step_count
+            ):
+                self._logger.info(
+                    f"  PHASE: Opportunistic crafting - stuck in RECHARGE for {steps_in_recharge} steps "
+                    f"with full resources (energy={state.energy}). Transitioning to ASSEMBLE."
+                )
+                return HarvestPhase.ASSEMBLE
+
             # Already recharging - stay until fully charged
             if not self.should_exit_recharge(state, mission_profile):
                 return HarvestPhase.RECHARGE

@@ -129,22 +129,40 @@ class ObjectDiscovery:
         if state.discovery.stations["assembler"] != pos:
             # CRITICAL: Detect position drift via conflicting station positions
             # If we discover the SAME station at a different position, our position
-            # estimate has drifted. Clear all landmarks to force clean rediscovery.
+            # estimate has drifted.
             if state.discovery.stations["assembler"] is not None:
                 old_pos = state.discovery.stations["assembler"]
                 distance = abs(pos[0] - old_pos[0]) + abs(pos[1] - old_pos[1])
 
                 # If "new" position is far from old, it's likely the SAME assembler
                 # seen from a drifted position. Only accept if within 2 cells
-                # (accounts for observation parallax)
+                # (accounts for observation parallax) OR if we've seen the new position
+                # multiple times (self-correction when original was wrong).
                 if distance > 2:
-                    self._logger.warning(
-                        f"  DRIFT DETECTED: Assembler position jumped from {old_pos} to {pos} "
-                        f"(distance={distance}). Likely position drift - ignoring rediscovery."
+                    # Track consecutive observations at this alternate position
+                    alt_obs = state.discovery.station_alternate_observations["assembler"]
+                    alt_obs[pos] = alt_obs.get(pos, 0) + 1
+                    obs_count = alt_obs[pos]
+
+                    # If we keep seeing it at this position, update (original was likely wrong)
+                    if obs_count >= 3:
+                        self._logger.warning(
+                            f"  POSITION CORRECTION: Updating assembler from {old_pos} to {pos} "
+                            f"(seen {obs_count}x at new position - original was likely wrong)"
+                        )
+                        state.discovery.station_alternate_observations["assembler"].clear()
+                        state.discovery.stations["assembler"] = pos
+                        return
+
+                    self._logger.debug(
+                        f"  DRIFT DETECTED: Assembler at {pos} vs {old_pos} "
+                        f"(distance={distance}, obs_count={obs_count}/3)"
                     )
-                    return  # Don't update - keep original position
+                    return  # Don't update yet - need more observations
 
             state.discovery.stations["assembler"] = pos
+            # Clear alternate tracking when we successfully discover/update
+            state.discovery.station_alternate_observations["assembler"].clear()
             self._logger.info(f"  DISCOVER: Found assembler at {pos}")
 
     def _discover_chest(self, state: HarvestState, row: int, col: int):
@@ -164,14 +182,31 @@ class ObjectDiscovery:
                 distance = abs(pos[0] - old_pos[0]) + abs(pos[1] - old_pos[1])
 
                 # Only accept new position if within 2 cells of old
+                # OR if we've seen the new position multiple times (self-correction)
                 if distance > 2:
-                    self._logger.warning(
-                        f"  DRIFT DETECTED: Chest position jumped from {old_pos} to {pos} "
-                        f"(distance={distance}). Likely position drift - ignoring rediscovery."
+                    # Track consecutive observations at this alternate position
+                    alt_obs = state.discovery.station_alternate_observations["chest"]
+                    alt_obs[pos] = alt_obs.get(pos, 0) + 1
+                    obs_count = alt_obs[pos]
+
+                    # If we keep seeing it at this position, update (original was likely wrong)
+                    if obs_count >= 3:
+                        self._logger.warning(
+                            f"  POSITION CORRECTION: Updating chest from {old_pos} to {pos} "
+                            f"(seen {obs_count}x at new position - original was likely wrong)"
+                        )
+                        state.discovery.station_alternate_observations["chest"].clear()
+                        state.discovery.stations["chest"] = pos
+                        return
+
+                    self._logger.debug(
+                        f"  DRIFT DETECTED: Chest at {pos} vs {old_pos} (distance={distance}, obs_count={obs_count}/3)"
                     )
-                    return  # Don't update - keep original position
+                    return  # Don't update yet - need more observations
 
             state.discovery.stations["chest"] = pos
+            # Clear alternate tracking when we successfully discover/update
+            state.discovery.station_alternate_observations["chest"].clear()
             self._logger.info(f"  DISCOVER: Found chest at {pos}")
 
     def _discover_extractor(

@@ -137,6 +137,32 @@ class ParticleFilterLocalizer:
             f"around {initial_pos} (radius={uncertainty_radius})"
         )
 
+    def reset_to_position(self, row: int, col: int, radius: int = 2) -> None:
+        """Reset particle cloud to cluster around a known position.
+
+        Use this when external localization (triangulation) gives a confident
+        position that disagrees with the particle filter. This prevents the
+        particle filter from drifting away from the true position.
+
+        Args:
+            row: Known row position
+            col: Known column position
+            radius: Spread particles within this radius (default 2 for tight clustering)
+        """
+        if not self.initialized or not self.particles:
+            return
+
+        # Re-cluster all particles around the known position
+        for particle in self.particles:
+            r_offset = random.randint(-radius, radius)
+            c_offset = random.randint(-radius, radius)
+
+            particle.row = row + r_offset
+            particle.col = col + c_offset
+            particle.weight = 1.0 / self.num_particles
+
+        self._update_statistics()
+
     def predict(
         self,
         action_delta: tuple[int, int],

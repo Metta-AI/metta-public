@@ -65,6 +65,45 @@ class PositionTracker:
         if not obs.tokens:
             return False
 
+        # CRITICAL: If agent has been stuck for too long, landmarks are likely wrong
+        # Clear everything to force re-discovery, even if triangulation is "succeeding"
+        if state.nav.total_steps_without_motion > 100:
+            self._logger.warning(
+                f"  STUCK RECOVERY: {state.nav.total_steps_without_motion} steps without motion! "
+                f"Clearing all landmarks and map - position tracking is broken!"
+            )
+            # Clear EVERYTHING
+            state.discovery.extractors = {
+                "carbon": [],
+                "oxygen": [],
+                "germanium": [],
+                "silicon": [],
+            }
+            state.discovery.stations = {"assembler": None, "chest": None, "charger": None}
+            state.discovery.discovered_chargers.clear()
+            state.discovery.charger_info.clear()
+            state.triangulation_failure_count = 0
+            state.nav.consecutive_failed_moves = 0
+            state.nav.total_steps_without_motion = 0
+
+            # Clear map if available
+            if map_manager is not None:
+                from .map import MapCellType
+
+                for r in range(len(map_manager.grid)):
+                    for c in range(len(map_manager.grid[r])):
+                        map_manager.grid[r][c] = MapCellType.UNKNOWN
+
+            # Clear navigation state
+            state.nav.cached_path = None
+            state.nav.cached_path_target = None
+            state.nav.dead_end_positions.clear()
+            state.nav.junction_positions.clear()
+            state.nav.failed_move_attempts.clear()
+            state.nav.temporarily_blocked_cells.clear()
+
+            return False  # Force rediscovery
+
         # Try to triangulate position from known landmarks
         triangulated_pos = self._triangulate_position_from_landmarks(state, obs, tag_names)
         if triangulated_pos:
@@ -127,7 +166,8 @@ class PositionTracker:
         state.triangulation_failure_count += 1
 
         # If triangulation keeps failing, the landmarks are at wrong positions
-        if state.triangulation_failure_count > 50:
+        # Use aggressive threshold (10 failures) to recover quickly
+        if state.triangulation_failure_count > 10:
             self._logger.warning(
                 f"  TRIANGULATION FAILURE: {state.triangulation_failure_count} consecutive failures!"
                 f" Clearing all landmarks and map - they were discovered with wrong positions!"
@@ -160,6 +200,9 @@ class PositionTracker:
             state.nav.junction_positions.clear()
             state.nav.failed_move_attempts.clear()
             state.nav.temporarily_blocked_cells.clear()
+
+            # Reset navigation failure counter to allow discovery
+            state.nav.consecutive_failed_moves = 0
 
         # Store landmarks and energy anyway for verification
         self._store_landmarks(state, obs, tag_names)
