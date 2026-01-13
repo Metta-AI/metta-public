@@ -55,7 +55,7 @@ proc render(currentStep: int, replayStep: string): RenderResponse =
     step = currentStep
     stepFloat = currentStep.float32
     previousStep = currentStep
-    requestPython = false>>>>>>> 5256678eb288d41fc3305f0609d9c4212b81062d
+    requestPython = false
 
     # If agents were just loaded for the first time, refit the world panel.
     if not hadAgentsBefore and common.replay.agents.len > 0:
