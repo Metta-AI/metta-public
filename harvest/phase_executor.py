@@ -932,18 +932,30 @@ class PhaseExecutor:
                         return alt_action, "navigate_to_assembler_avoiding_teammate"
                 return action_name, f"navigate_to_assembler_{assembler_pos}"
             else:
-                # CRITICAL: Pathfinding failed to this assembler
-                # Clear it immediately - it's at wrong position from drift
+                # CRITICAL: Pathfinding failed to assembler
+                # DON'T clear assembler - it's real! The map is corrupted, not the assembler position
                 steps_in_assemble = state.step_count - state.assemble_phase_start_step
 
-                # Clear immediately on first failure - don't waste time retrying wrong positions
+                # Clear map around assembler to allow re-pathfinding
                 if steps_in_assemble >= 1:
-                    self._logger.error(
-                        f"  🚫 UNREACHABLE: Assembler at {assembler_pos} unreachable, clearing"
+                    self._logger.warning(
+                        f"  🚫 PATH BLOCKED: Assembler at {assembler_pos} unreachable, clearing map around it"
                     )
-                    DiscoveryStateManager.clear_station(state.discovery, "assembler")
-                    state.assembler_blocked_until_step = state.step_count + 50
-                    return "noop", "assembler_unreachable_cleared"
+                    # Clear map in radius around assembler (corrupted by position drift)
+                    clear_radius = 5
+                    cleared_count = 0
+                    for dr in range(-clear_radius, clear_radius + 1):
+                        for dc in range(-clear_radius, clear_radius + 1):
+                            check_r, check_c = assembler_pos[0] + dr, assembler_pos[1] + dc
+                            if 0 <= check_r < state.map_height and 0 <= check_c < state.map_width:
+                                if self.map_manager.grid[check_r][check_c] == CellType.OBSTACLE:
+                                    self.map_manager.grid[check_r][check_c] = CellType.UNKNOWN
+                                    cleared_count += 1
+                    self._logger.warning(
+                        f"  🗺️  Cleared {cleared_count} corrupted cells around assembler"
+                    )
+                    # DON'T clear assembler position - keep trying
+                    return "noop", "assembler_path_blocked_clearing_map"
 
                 # EMERGENCY NAVIGATION: If pathfinding fails, try multiple recovery strategies
                 # This gives agent a chance to recover when normal pathfinding fails
