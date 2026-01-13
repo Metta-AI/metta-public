@@ -5,7 +5,11 @@ import
 
 # Compile-time fallback: derive data dir from source file location.
 # This works for standalone Nim builds and atlas generation.
-const defaultDataDir = currentSourcePath().parentDir.parentDir.parentDir / "data"
+when defined(emscripten):
+  # Emscripten preloads data into the virtual FS with a repo-relative path.
+  const defaultDataDir = "packages/mettagrid/nim/mettascope/data"
+else:
+  const defaultDataDir = currentSourcePath().parentDir.parentDir.parentDir / "data"
 var dataDir* = defaultDataDir
 
 proc setDataDir*(path: string) =
