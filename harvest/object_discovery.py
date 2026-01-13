@@ -134,6 +134,23 @@ class ObjectDiscovery:
         pos = (row, col)
 
         if state.stations["assembler"] != pos:
+            # CRITICAL: Detect position drift via conflicting station positions
+            # If we discover the SAME station at a different position, our position
+            # estimate has drifted. Clear all landmarks to force clean rediscovery.
+            if state.stations["assembler"] is not None:
+                old_pos = state.stations["assembler"]
+                distance = abs(pos[0] - old_pos[0]) + abs(pos[1] - old_pos[1])
+
+                # If "new" position is far from old, it's likely the SAME assembler
+                # seen from a drifted position. Only accept if within 2 cells
+                # (accounts for observation parallax)
+                if distance > 2:
+                    self._logger.warning(
+                        f"  DRIFT DETECTED: Assembler position jumped from {old_pos} to {pos} "
+                        f"(distance={distance}). Likely position drift - ignoring rediscovery."
+                    )
+                    return  # Don't update - keep original position
+
             state.stations["assembler"] = pos
             self._logger.info(f"  DISCOVER: Found assembler at {pos}")
 
@@ -148,6 +165,19 @@ class ObjectDiscovery:
         pos = (row, col)
 
         if state.stations["chest"] != pos:
+            # CRITICAL: Detect position drift via conflicting station positions
+            if state.stations["chest"] is not None:
+                old_pos = state.stations["chest"]
+                distance = abs(pos[0] - old_pos[0]) + abs(pos[1] - old_pos[1])
+
+                # Only accept new position if within 2 cells of old
+                if distance > 2:
+                    self._logger.warning(
+                        f"  DRIFT DETECTED: Chest position jumped from {old_pos} to {pos} "
+                        f"(distance={distance}). Likely position drift - ignoring rediscovery."
+                    )
+                    return  # Don't update - keep original position
+
             state.stations["chest"] = pos
             self._logger.info(f"  DISCOVER: Found chest at {pos}")
 
