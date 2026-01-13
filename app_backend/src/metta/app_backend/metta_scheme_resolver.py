@@ -10,11 +10,16 @@ from metta_alo.policy import parse_policy_identifier
 from metta.app_backend.clients.stats_client import StatsClient
 from metta.app_backend.metta_repo import PolicyVersionWithName
 from metta.common.util.constants import PROD_STATS_SERVER_URI
-from metta.rl.system_config import guess_data_dir
 from mettagrid.util.uri_resolvers.base import MettaParsedScheme, SchemeResolver
 from mettagrid.util.uri_resolvers.schemes import resolve_uri
 
 logger = logging.getLogger(__name__)
+
+
+def _guess_data_dir() -> Path:
+    if os.environ.get("DATA_DIR"):
+        return Path(os.environ["DATA_DIR"])
+    return Path("./train_dir")
 
 
 def _is_uuid(s: str) -> bool:
@@ -100,7 +105,7 @@ class MettaSchemeResolver(SchemeResolver):
             )
         if not _is_uuid(path_parts[1]):
             name, version = parse_policy_identifier(path_parts[1])
-            checkpoint_root = Path(guess_data_dir()).expanduser().resolve() / name / "checkpoints"
+            checkpoint_root = Path(_guess_data_dir()).expanduser().resolve() / name / "checkpoints"
             if checkpoint_root.exists():
                 candidate = checkpoint_root if version is None else checkpoint_root / f"{name}:v{version}"
                 if candidate.exists():
