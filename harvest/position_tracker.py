@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
+from .discovery_state_manager import DiscoveryStateManager
 from .nav_state_manager import NavigationStateManager
 
 if TYPE_CHECKING:
@@ -74,20 +75,10 @@ class PositionTracker:
                 f"  STUCK RECOVERY: {state.nav.total_steps_without_motion} steps without motion! "
                 f"Clearing all landmarks and map - position tracking is broken!"
             )
-            # Clear EVERYTHING
-            state.discovery.extractors = {
-                "carbon": [],
-                "oxygen": [],
-                "germanium": [],
-                "silicon": [],
-            }
-            state.discovery.stations.assembler = None
-            state.discovery.stations.chest = None
-            state.discovery.stations.charger = None
-            state.discovery.charger_info.clear()  # Single source of truth for chargers
+            # Clear EVERYTHING - use DiscoveryStateManager for atomic reset
+            DiscoveryStateManager.reset_on_drift(state.discovery)
             state.triangulation_failure_count = 0
-            state.nav.consecutive_failed_moves = 0
-            state.nav.total_steps_without_motion = 0
+            NavigationStateManager.reset_failure_counters(state.nav)
 
             # Clear map if available
             if map_manager is not None:
@@ -125,15 +116,7 @@ class PositionTracker:
                         f" Clearing all landmarks - they were discovered with wrong positions!"
                     )
                     # Clear EVERYTHING - all landmarks are suspect
-                    state.discovery.extractors = {
-                        "carbon": [],
-                        "oxygen": [],
-                        "germanium": [],
-                        "silicon": [],
-                    }
-                    state.discovery.stations.assembler = None
-                    state.discovery.stations.chest = None
-                    state.discovery.stations.charger = None
+                    DiscoveryStateManager.reset_on_drift(state.discovery)
                     state.triangulation_failure_count = 0
                     return False  # Force dead reckoning after clearing landmarks
             else:
@@ -151,12 +134,7 @@ class PositionTracker:
                 if distance > 10:
                     self._logger.warning(f"  TRIANGULATION: Severe drift ({distance} cells), clearing object database")
                     # Clear extractors (keep only known stations as they're usually near spawn)
-                    state.discovery.extractors = {
-                        "carbon": [],
-                        "oxygen": [],
-                        "germanium": [],
-                        "silicon": [],
-                    }
+                    DiscoveryStateManager.clear_all_extractors(state.discovery)
 
             # Store landmarks for next step's verification
             self._store_landmarks(state, obs, tag_names)
@@ -178,16 +156,7 @@ class PositionTracker:
                 f" Clearing all landmarks and map - they were discovered with wrong positions!"
             )
             # Clear EVERYTHING - all landmarks are suspect
-            state.discovery.extractors = {
-                "carbon": [],
-                "oxygen": [],
-                "germanium": [],
-                "silicon": [],
-            }
-            state.discovery.stations.assembler = None
-            state.discovery.stations.chest = None
-            state.discovery.stations.charger = None
-            state.discovery.charger_info.clear()  # Single source of truth for chargers
+            DiscoveryStateManager.reset_on_drift(state.discovery)
             state.triangulation_failure_count = 0
 
             # Also clear the map - it has wrong wall positions from drift

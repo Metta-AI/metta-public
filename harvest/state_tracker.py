@@ -7,10 +7,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .discovery_state_manager import DiscoveryStateManager
 from .nav_state_manager import NavigationStateManager
+from .state import ChargerInfo
 
 if TYPE_CHECKING:
-    from .state import ChargerInfo, HarvestState
+    from .state import HarvestState
 
 
 class StateTracker:
@@ -78,7 +80,9 @@ class StateTracker:
             # Discover chargers - charger_info is single source of truth
             if "charger" in tag_name:
                 if world_pos not in state.discovery.charger_info:
-                    state.discovery.charger_info[world_pos] = ChargerInfo(position=world_pos)
+                    DiscoveryStateManager.register_charger(
+                        state.discovery, world_pos, ChargerInfo(position=world_pos)
+                    )
                     self._logger.info(f"  ★ DISCOVERED charger at {world_pos}")
 
             # Note: Extractor discovery is handled by ObjectDiscovery.discover_objects_from_observation()
@@ -87,13 +91,13 @@ class StateTracker:
             # Discover assembler
             if "assembler" in tag_name:
                 if world_pos not in state.discovery.discovered_assemblers:
-                    state.discovery.discovered_assemblers.add(world_pos)
+                    DiscoveryStateManager.add_assembler_to_discovered(state.discovery, world_pos)
                     self._logger.info(f"  ★ DISCOVERED assembler at {world_pos}")
 
             # Discover chest
             if "chest" in tag_name:
                 if world_pos not in state.discovery.discovered_chests:
-                    state.discovery.discovered_chests.add(world_pos)
+                    DiscoveryStateManager.add_chest_to_discovered(state.discovery, world_pos)
                     self._logger.info(f"  ★ DISCOVERED chest at {world_pos}")
 
     def update_explored_cells(self, state: HarvestState):

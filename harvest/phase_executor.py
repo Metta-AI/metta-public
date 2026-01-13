@@ -315,6 +315,12 @@ class PhaseExecutor:
             # Calculate Manhattan distance to extractor
             distance = abs(current_pos[0] - extractor_pos[0]) + abs(current_pos[1] - extractor_pos[1])
 
+            # DEBUG: Log distance calculation to diagnose extraction bug
+            self._logger.debug(
+                f"  🔍 DISTANCE CHECK: current_pos={current_pos}, extractor_pos={extractor_pos}, "
+                f"distance={distance}, resource={my_claim.resource_type}"
+            )
+
             if distance == 0:
                 # We're ON the extractor - NOOP to continue extraction cycle
                 # INTELLIGENT EXTRACTION: Track attempts to detect exhausted extractors
