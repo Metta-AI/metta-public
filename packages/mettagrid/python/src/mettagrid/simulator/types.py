@@ -1,7 +1,4 @@
-from dataclasses import dataclass
+# Re-export Action from the root types module for backward compatibility
+from mettagrid.types import Action
 
-
-# Resolves circular dependency simulator <-> renderer
-@dataclass
-class Action:
-    name: str
+__all__ = ["Action"]
