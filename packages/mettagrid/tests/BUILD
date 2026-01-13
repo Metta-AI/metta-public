@@ -41,6 +41,7 @@ filegroup(
     srcs=[
         "//cpp:bindings/mettagrid_c.cpp",
         "//cpp:bindings/mettagrid_c.hpp",
+        "//cpp:bindings/mettagrid_py.cpp",
     ],
 )
 
@@ -119,8 +120,8 @@ cc_binary(
 )
 
 cc_binary(
-    name="test_activation_handler_bin",
-    srcs=["test_activation_handler.cpp"],
+    name="test_handler_bin",
+    srcs=["test_handler.cpp"],
     copts=COPTS + ["-Icpp/include/mettagrid", "-Itests"],
     linkstatic=True,
     deps=[
@@ -203,11 +204,11 @@ py_test(
 )
 
 py_test(
-    name="test_activation_handler",
+    name="test_handler",
     srcs=["run_test.py"],
     main="run_test.py",
-    args=["--bin=test_activation_handler_bin"],
-    data=[":test_activation_handler_bin"],
+    args=["--bin=test_handler_bin"],
+    data=[":test_handler_bin"],
     size="small",
 )
 
@@ -223,6 +224,6 @@ test_suite(
         ":test_has_inventory",
         ":test_collective",
         ":test_aoe",
-        ":test_activation_handler",
+        ":test_handler",
     ],
 )
