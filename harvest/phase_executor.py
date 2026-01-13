@@ -121,7 +121,13 @@ class PhaseExecutor:
         obs_center = 5
 
         # Find useful objects in observation
-        visible_extractors = {}  # resource_type -> (obs_row, obs_col)
+        # CRITICAL: Keep ALL visible extractors, not just last one - prevents oscillation!
+        visible_extractors_all = {
+            "carbon": [],
+            "oxygen": [],
+            "germanium": [],
+            "silicon": [],
+        }  # resource_type -> list of (obs_row, obs_col)
         visible_charger = None
         visible_assembler = None
         visible_chest = None
@@ -133,21 +139,29 @@ class PhaseExecutor:
             tag_name = self.tag_names.get(tok.value, "").lower()
             obs_r, obs_c = tok.location
 
-            # Check for extractors
+            # Check for extractors - keep ALL of them, not just last!
             if "carbon_extractor" in tag_name:
-                visible_extractors["carbon"] = (obs_r, obs_c)
+                visible_extractors_all["carbon"].append((obs_r, obs_c))
             elif "oxygen_extractor" in tag_name:
-                visible_extractors["oxygen"] = (obs_r, obs_c)
+                visible_extractors_all["oxygen"].append((obs_r, obs_c))
             elif "germanium_extractor" in tag_name:
-                visible_extractors["germanium"] = (obs_r, obs_c)
+                visible_extractors_all["germanium"].append((obs_r, obs_c))
             elif "silicon_extractor" in tag_name:
-                visible_extractors["silicon"] = (obs_r, obs_c)
+                visible_extractors_all["silicon"].append((obs_r, obs_c))
             elif "charger" in tag_name:
                 visible_charger = (obs_r, obs_c)
             elif "assembler" in tag_name:
                 visible_assembler = (obs_r, obs_c)
             elif "chest" in tag_name:
                 visible_chest = (obs_r, obs_c)
+
+        # Pick the CLOSEST extractor of each type (prevents oscillation between distant extractors)
+        visible_extractors = {}
+        for resource, positions in visible_extractors_all.items():
+            if positions:
+                # Pick closest by Manhattan distance from agent (obs_center)
+                closest = min(positions, key=lambda pos: abs(pos[0] - obs_center) + abs(pos[1] - obs_center))
+                visible_extractors[resource] = closest
 
         # Decide what to move toward based on phase and needs
         target = None
@@ -321,10 +335,12 @@ class PhaseExecutor:
         # Update teammate observations before executing phase
         self.team_coordinator.update_teammate_observations(state, obs)
 
-        # CRITICAL: When position tracking is COMPLETELY lost (conf=0.0), abandon all world-coordinate navigation
+        # CRITICAL: When position tracking is LOW, abandon world-coordinate navigation
         # Switch to observation-driven navigation that only uses what's VISIBLE
-        # Use strict threshold (0.01) to avoid interfering with normal navigation
-        if state.belief.position.confidence < 0.01:
+        # Raised threshold from 0.01 to 0.30: even with conf=0.10, position is wrong enough
+        # that pathfinding walks into walls repeatedly (82% move failure!)
+        # Observation-driven nav checks for walls and avoids them
+        if state.belief.position.confidence < 0.30:
             # SPECIAL CASE: In ASSEMBLE phase with all resources and known assembler,
             # try "blind navigation" toward assembler even with position lost
             # The stored position might be slightly wrong, but moving in the general direction
