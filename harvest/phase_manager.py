@@ -8,6 +8,7 @@ Manages transitions between different mission phases:
 
 Adapts behavior based on mission profile (map size, energy availability).
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -37,9 +38,7 @@ class PhaseManager:
         self._logger = logger
 
     def create_mission_profile(
-        self,
-        state: HarvestState,
-        map_manager
+        self, state: HarvestState, map_manager
     ) -> MissionProfile:
         """Create mission profile based on observed characteristics.
 
@@ -73,8 +72,10 @@ class PhaseManager:
 
         # Calculate max distance between any two stations
         for i, pos1 in enumerate(station_positions):
-            for pos2 in station_positions[i+1:]:
-                dist = abs(pos1[0] - pos2[0]) + abs(pos1[1] - pos2[1])  # Manhattan distance
+            for pos2 in station_positions[i + 1 :]:
+                dist = abs(pos1[0] - pos2[0]) + abs(
+                    pos1[1] - pos2[1]
+                )  # Manhattan distance
                 max_station_distance = max(max_station_distance, dist)
 
         # Fallback to explored count if stations not yet discovered
@@ -114,9 +115,7 @@ class PhaseManager:
         return profile
 
     def should_enter_recharge(
-        self,
-        state: HarvestState,
-        mission_profile: MissionProfile | None
+        self, state: HarvestState, mission_profile: MissionProfile | None
     ) -> bool:
         """Check if agent should enter RECHARGE phase.
 
@@ -128,7 +127,7 @@ class PhaseManager:
             True if should enter recharge
         """
         # Check if recharge is blacklisted (due to timeout/oscillation)
-        if hasattr(state, 'recharge_blocked_until_step'):
+        if hasattr(state, "recharge_blocked_until_step"):
             if state.step_count < state.recharge_blocked_until_step:
                 self._logger.debug(
                     f"  PHASE: RECHARGE blacklisted until step {state.recharge_blocked_until_step} "
@@ -159,9 +158,7 @@ class PhaseManager:
         return False
 
     def should_exit_recharge(
-        self,
-        state: HarvestState,
-        mission_profile: MissionProfile | None
+        self, state: HarvestState, mission_profile: MissionProfile | None
     ) -> bool:
         """Check if agent should exit RECHARGE phase.
 
@@ -178,17 +175,13 @@ class PhaseManager:
 
         # Stay in recharge until sufficiently charged
         if state.energy >= mission_profile.recharge_high:
-            self._logger.info(
-                f"  PHASE: Recharged to {state.energy}, exiting RECHARGE"
-            )
+            self._logger.info(f"  PHASE: Recharged to {state.energy}, exiting RECHARGE")
             return True
 
         return False
 
     def determine_next_phase(
-        self,
-        state: HarvestState,
-        mission_profile: MissionProfile | None
+        self, state: HarvestState, mission_profile: MissionProfile | None
     ) -> HarvestPhase:
         """Determine what phase to enter next.
 
@@ -260,10 +253,7 @@ class PhaseManager:
         return True
 
     def transition_phase(
-        self,
-        state: HarvestState,
-        new_phase: HarvestPhase,
-        reason: str = ""
+        self, state: HarvestState, new_phase: HarvestPhase, reason: str = ""
     ):
         """Transition to a new phase.
 
@@ -295,23 +285,19 @@ class PhaseManager:
         state.cached_path_target = None
 
         reason_str = f" ({reason})" if reason else ""
-        self._logger.info(
-            f"  PHASE: {old_phase.value} → {new_phase.value}{reason_str}"
-        )
+        self._logger.info(f"  PHASE: {old_phase.value} → {new_phase.value}{reason_str}")
 
-    def check_recharge_stuck(
-        self,
-        state: HarvestState,
-        stuck_threshold: int = 50
+    def check_recharge_timeout(
+        self, state: HarvestState, timeout_threshold: int = 50
     ) -> bool:
-        """Check if agent is stuck in RECHARGE phase.
+        """Check if agent is timing out in RECHARGE phase.
 
         Args:
             state: Agent state
-            stuck_threshold: Steps in recharge to trigger stuck
+            timeout_threshold: Steps in recharge to trigger timeout
 
         Returns:
-            True if stuck in recharge
+            True if timing out in recharge
         """
 
         if state.phase != HarvestPhase.RECHARGE:
@@ -319,9 +305,9 @@ class PhaseManager:
 
         steps_in_recharge = state.step_count - state.recharge_phase_start_step
 
-        if steps_in_recharge > stuck_threshold:
+        if steps_in_recharge > timeout_threshold:
             self._logger.warning(
-                f"  PHASE: Stuck in RECHARGE for {steps_in_recharge} steps! "
+                f"  PHASE: Timing out in RECHARGE for {steps_in_recharge} steps! "
                 f"Failed attempts: {state.recharge_failed_attempts}"
             )
             return True
@@ -342,23 +328,21 @@ class PhaseManager:
                 "Charger may be unreachable or broken."
             )
 
-    def check_assemble_stuck(
-        self,
-        state: HarvestState,
-        stuck_threshold: int = 100
+    def check_assemble_timeout(
+        self, state: HarvestState, timeout_threshold: int = 100
     ) -> bool:
-        """Check if agent is stuck in ASSEMBLE phase.
+        """Check if agent is timing out in ASSEMBLE phase.
 
         The ASSEMBLE phase should be quick - agent should navigate to assembler
-        and craft within ~50-100 steps. If stuck longer, assembler is likely
+        and craft within ~50-100 steps. If timing out longer, assembler is likely
         unreachable and agent should revert to GATHER phase.
 
         Args:
             state: Agent state
-            stuck_threshold: Steps in assemble to trigger stuck (default 100)
+            timeout_threshold: Steps in assemble to trigger timeout (default 100)
 
         Returns:
-            True if stuck in assemble
+            True if timing out in assemble
         """
 
         if state.phase != HarvestPhase.ASSEMBLE:
@@ -366,9 +350,9 @@ class PhaseManager:
 
         steps_in_assemble = state.step_count - state.assemble_phase_start_step
 
-        if steps_in_assemble > stuck_threshold:
+        if steps_in_assemble > timeout_threshold:
             self._logger.warning(
-                f"  PHASE: Stuck in ASSEMBLE for {steps_in_assemble} steps! "
+                f"  PHASE: Timing out in ASSEMBLE for {steps_in_assemble} steps! "
                 f"Assembler likely unreachable. Reverting to GATHER."
             )
             return True
@@ -426,10 +410,7 @@ class PhaseManager:
 
         return False
 
-    def get_next_resource_to_gather(
-        self,
-        state: HarvestState
-    ) -> str | None:
+    def get_next_resource_to_gather(self, state: HarvestState) -> str | None:
         """Determine which resource to gather next.
 
         Prioritizes resources we need for heart recipe.
@@ -462,11 +443,7 @@ class PhaseManager:
         # Have everything we need
         return None
 
-    def estimate_energy_for_task(
-        self,
-        state: HarvestState,
-        task_distance: int
-    ) -> int:
+    def estimate_energy_for_task(self, state: HarvestState, task_distance: int) -> int:
         """Estimate energy needed for a task.
 
         Args:
@@ -486,11 +463,7 @@ class PhaseManager:
 
         return total_estimate
 
-    def has_energy_for_task(
-        self,
-        state: HarvestState,
-        task_distance: int
-    ) -> bool:
+    def has_energy_for_task(self, state: HarvestState, task_distance: int) -> bool:
         """Check if agent has enough energy for a task.
 
         Args:

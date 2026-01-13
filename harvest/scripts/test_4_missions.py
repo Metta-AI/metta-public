@@ -21,7 +21,9 @@ def main():
 
     total_tasks = len(MISSIONS) * EPISODES
     console.print("[bold cyan]Testing 4 Key Harvest Missions (Parallel)[/bold cyan]")
-    console.print(f"[yellow]{len(MISSIONS)} missions × {EPISODES} episodes = {total_tasks} parallel tasks[/yellow]\n")
+    console.print(
+        f"[yellow]{len(MISSIONS)} missions × {EPISODES} episodes = {total_tasks} parallel tasks[/yellow]\n"
+    )
 
     # Run parallel evaluation with multiple seeds (simulating episodes)
     seeds = [SEED + i * 100 for i in range(EPISODES)]
@@ -34,11 +36,13 @@ def main():
     # Results table
     console.print("\n[bold cyan]Results:[/bold cyan]\n")
 
-    table = create_results_table([
-        ("Mission", "left", "cyan"),
-        ("Hearts", "right", "yellow"),
-        ("Status", "center", ""),
-    ])
+    table = create_results_table(
+        [
+            ("Mission", "left", "cyan"),
+            ("Hearts", "right", "yellow"),
+            ("Status", "center", ""),
+        ]
+    )
 
     for mission_name in MISSIONS:
         mission_stats = stats.get(mission_name)

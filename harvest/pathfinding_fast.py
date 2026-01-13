@@ -23,7 +23,9 @@ class PathCache:
         # Distance maps for each station: station_name -> (distances, came_from)
         # distances[r][c] = distance from station, or -1 if unreachable
         # came_from[(r,c)] = previous position for path reconstruction
-        self._station_maps: dict[str, tuple[list[list[int]], dict[tuple[int, int], tuple[int, int] | None]]] = {}
+        self._station_maps: dict[
+            str, tuple[list[list[int]], dict[tuple[int, int], tuple[int, int] | None]]
+        ] = {}
 
     def compute_distance_map(
         self,
@@ -61,7 +63,10 @@ class PathCache:
                 nr, nc = r + dr, c + dc
                 if 0 <= nr < self.height and 0 <= nc < self.width:
                     # Only expand through FREE cells (not through other STATION cells)
-                    if distances[nr][nc] == -1 and occupancy[nr][nc] == cell_type.FREE.value:
+                    if (
+                        distances[nr][nc] == -1
+                        and occupancy[nr][nc] == cell_type.FREE.value
+                    ):
                         distances[nr][nc] = distances[r][c] + 1
                         came_from[(nr, nc)] = (r, c)
                         queue.append((nr, nc))
@@ -136,7 +141,10 @@ class PathCache:
                 return True
             # Goals can be blocked or be STATION cells
             if (r, c) in goal_set:
-                return occupancy[r][c] in (cell_type.FREE.value, cell_type.STATION.value) or allow_goal_block
+                return (
+                    occupancy[r][c] in (cell_type.FREE.value, cell_type.STATION.value)
+                    or allow_goal_block
+                )
             if (r, c) in agent_occupancy:
                 return False
             # Regular cells: only FREE is walkable, not STATION (can't path through stations)
@@ -187,7 +195,10 @@ def compute_goal_cells_fast(
         nr, nc = target[0] + dr, target[1] + dc
         if 0 <= nr < map_height and 0 <= nc < map_width:
             # Check if traversable (free and no agent)
-            if occupancy[nr][nc] == cell_type.FREE.value and (nr, nc) not in agent_occupancy:
+            if (
+                occupancy[nr][nc] == cell_type.FREE.value
+                and (nr, nc) not in agent_occupancy
+            ):
                 goals.append((nr, nc))
 
     # If no adjacent traversable tiles are known yet, allow exploring toward unknown ones

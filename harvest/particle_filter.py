@@ -11,6 +11,7 @@ References:
 - Thrun et al., "Probabilistic Robotics" (2005)
 - Fox et al., "Monte Carlo Localization" (1999)
 """
+
 from __future__ import annotations
 
 import logging
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class Position:
     """Grid position with row and column coordinates."""
+
     row: int
     col: int
 
@@ -35,6 +37,7 @@ class Position:
 @dataclass(frozen=True)
 class LandmarkObservation:
     """Observation of a landmark with its position and distance."""
+
     landmark_pos: Position
     observed_distance: int
 
@@ -47,7 +50,8 @@ class Particle:
         col: Grid column position
         weight: Probability weight (likelihood of being correct position)
     """
-    __slots__ = ['row', 'col', 'weight']
+
+    __slots__ = ["row", "col", "weight"]
 
     def __init__(self, row: int, col: int, weight: float = 1.0):
         self.row = row
@@ -74,7 +78,7 @@ class ParticleFilterLocalizer:
         num_particles: int = 100,
         motion_noise_std: float = 0.3,
         sensor_noise_std: float = 2.0,
-        logger = None
+        logger=None,
     ):
         """Initialize particle filter.
 
@@ -87,21 +91,25 @@ class ParticleFilterLocalizer:
         self.num_particles = num_particles
         self.motion_noise_std = motion_noise_std
         self.sensor_noise_std = sensor_noise_std
-        self._logger = logger if logger is not None else logging.getLogger("ParticleFilterLocalizer")
+        self._logger = (
+            logger
+            if logger is not None
+            else logging.getLogger("ParticleFilterLocalizer")
+        )
 
         self.particles: list[Particle] = []
         self.initialized = False
 
         # Track convergence
         self.effective_particles: float = float(num_particles)
-        self.uncertainty = float('inf')
+        self.uncertainty = float("inf")
 
     def initialize(
         self,
         initial_pos: Position,
         map_height: int,
         map_width: int,
-        uncertainty_radius: int = 5
+        uncertainty_radius: int = 5,
     ) -> None:
         """Initialize particle cloud around initial position.
 
@@ -138,7 +146,7 @@ class ParticleFilterLocalizer:
         action_delta: tuple[int, int],
         map_height: int,
         map_width: int,
-        map_manager: MapManager | None = None
+        map_manager: MapManager | None = None,
     ) -> None:
         """Prediction step: move particles according to motion model.
 
@@ -204,9 +212,8 @@ class ParticleFilterLocalizer:
             # Compute likelihood for each landmark observation
             for obs in landmark_observations:
                 # Expected distance if particle is at correct position
-                expected_dist = (
-                    abs(particle.row - obs.landmark_pos.row) +
-                    abs(particle.col - obs.landmark_pos.col)
+                expected_dist = abs(particle.row - obs.landmark_pos.row) + abs(
+                    particle.col - obs.landmark_pos.col
                 )
 
                 # Error between expected and observed distance
@@ -214,9 +221,7 @@ class ParticleFilterLocalizer:
 
                 # Gaussian likelihood: exp(-error^2 / (2 * sigma^2))
                 # Small error → high likelihood, large error → low likelihood
-                obs_likelihood = math.exp(
-                    -error**2 / (2 * self.sensor_noise_std**2)
-                )
+                obs_likelihood = math.exp(-(error**2) / (2 * self.sensor_noise_std**2))
 
                 likelihood *= obs_likelihood
 
@@ -271,7 +276,9 @@ class ParticleFilterLocalizer:
                 # Copy this particle (sample with replacement)
                 old_particle = self.particles[particle_idx]
                 new_particles.append(
-                    Particle(old_particle.row, old_particle.col, 1.0 / self.num_particles)
+                    Particle(
+                        old_particle.row, old_particle.col, 1.0 / self.num_particles
+                    )
                 )
 
         self.particles = new_particles
@@ -347,7 +354,7 @@ class ParticleFilterLocalizer:
         # Compute uncertainty (standard deviation of particle cloud)
         est_pos = self.get_position_estimate()
         variance = sum(
-            ((p.row - est_pos.row)**2 + (p.col - est_pos.col)**2) * p.weight
+            ((p.row - est_pos.row) ** 2 + (p.col - est_pos.col) ** 2) * p.weight
             for p in self.particles
         )
         self.uncertainty = math.sqrt(variance)
@@ -355,4 +362,6 @@ class ParticleFilterLocalizer:
         # Compute effective particles: 1 / sum(w_i^2)
         # Measures how collapsed the distribution is
         sum_weights_squared = sum(p.weight**2 for p in self.particles)
-        self.effective_particles = 1.0 / sum_weights_squared if sum_weights_squared > 0 else 0.0
+        self.effective_particles = (
+            1.0 / sum_weights_squared if sum_weights_squared > 0 else 0.0
+        )

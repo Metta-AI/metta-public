@@ -19,7 +19,7 @@ def compute_goal_cells(
     state: Union["SimpleAgentState", "HarvestState"],
     target: tuple[int, int],
     reach_adjacent: bool,
-    cell_type: type[CellType]
+    cell_type: type[CellType],
 ) -> list[tuple[int, int]]:
     """
     Compute the set of goal cells for pathfinding.
@@ -37,7 +37,10 @@ def compute_goal_cells(
     if not goals:
         for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
             nr, nc = target[0] + dr, target[1] + dc
-            if is_within_bounds(state, nr, nc) and state.occupancy[nr][nc] != cell_type.OBSTACLE.value:
+            if (
+                is_within_bounds(state, nr, nc)
+                and state.occupancy[nr][nc] != cell_type.OBSTACLE.value
+            ):
                 goals.append((nr, nc))
     return goals
 
@@ -111,7 +114,9 @@ def reconstruct_path(
     return path
 
 
-def get_neighbors(state: Union["SimpleAgentState", "HarvestState"], pos: tuple[int, int]) -> list[tuple[int, int]]:
+def get_neighbors(
+    state: Union["SimpleAgentState", "HarvestState"], pos: tuple[int, int]
+) -> list[tuple[int, int]]:
     """
     Get valid neighboring positions (4-connected grid).
     """
@@ -120,14 +125,21 @@ def get_neighbors(state: Union["SimpleAgentState", "HarvestState"], pos: tuple[i
     return [(nr, nc) for nr, nc in candidates if is_within_bounds(state, nr, nc)]
 
 
-def is_within_bounds(state: Union["SimpleAgentState", "HarvestState"], r: int, c: int) -> bool:
+def is_within_bounds(
+    state: Union["SimpleAgentState", "HarvestState"], r: int, c: int
+) -> bool:
     """
     Check if position is within map bounds.
     """
     return 0 <= r < state.map_height and 0 <= c < state.map_width
 
 
-def is_passable(state: Union["SimpleAgentState", "HarvestState"], r: int, c: int, cell_type: type[CellType]) -> bool:
+def is_passable(
+    state: Union["SimpleAgentState", "HarvestState"],
+    r: int,
+    c: int,
+    cell_type: type[CellType],
+) -> bool:
     """
     Check if a cell is passable (not an obstacle).
     """
@@ -136,7 +148,12 @@ def is_passable(state: Union["SimpleAgentState", "HarvestState"], r: int, c: int
     return is_traversable(state, r, c, cell_type)
 
 
-def is_traversable(state: Union["SimpleAgentState", "HarvestState"], r: int, c: int, cell_type: type[CellType]) -> bool:
+def is_traversable(
+    state: Union["SimpleAgentState", "HarvestState"],
+    r: int,
+    c: int,
+    cell_type: type[CellType],
+) -> bool:
     """
     Check if a cell is traversable (free and no agent there).
     """

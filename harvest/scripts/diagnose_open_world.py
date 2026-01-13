@@ -46,12 +46,16 @@ def main():
 
     console.print("\n[bold]Heart Production:[/bold]")
     console.print(f"  Hearts gained: {policy_stats.get('heart.gained', 0):.1f}")
-    console.print(f"  Hearts deposited: {policy_stats.get('chest.heart.deposited_by_agent', 0):.1f}")
+    console.print(
+        f"  Hearts deposited: {policy_stats.get('chest.heart.deposited_by_agent', 0):.1f}"
+    )
 
     console.print("\n[bold]Movement:[/bold]")
     console.print(f"  Move success: {policy_stats.get('action.move.success', 0):.0f}")
     console.print(f"  Move failed: {policy_stats.get('action.move.failed', 0):.0f}")
-    console.print(f"  Max steps without motion: {policy_stats.get('status.max_steps_without_motion', 0):.0f}")
+    console.print(
+        f"  Max steps without motion: {policy_stats.get('status.max_steps_without_motion', 0):.0f}"
+    )
 
     # Get reward
     console.print(f"\n[bold]Final Reward: {result.avg_reward:.2f}[/bold]")

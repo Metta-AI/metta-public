@@ -8,11 +8,11 @@ import os
 import sys
 
 # Ensure we're in the right directory
-os.chdir('/home/zfogg/src/github.com/metta-ai/metta')
+os.chdir("/home/zfogg/src/github.com/metta-ai/metta")
 
-print("="*100)
+print("=" * 100)
 print("HARVEST POLICY LIVE TEST")
-print("="*100)
+print("=" * 100)
 print()
 
 # Test 1: Import verification
@@ -21,6 +21,7 @@ print("-" * 60)
 
 try:
     from harvest.state import HarvestPhase, HarvestState
+
     print("✓ Imports successful")
 except Exception as e:
     print(f"✗ Import failed: {e}")
@@ -33,11 +34,11 @@ print("-" * 60)
 state = HarvestState(agent_id=0)
 
 fixes = [
-    ("3-failure obstacle detection", hasattr(state, 'failed_move_attempts')),
-    ("Temporary blocking tracking", hasattr(state, 'temporarily_blocked_cells')),
-    ("Frontier commitment", hasattr(state, 'committed_frontier_target')),
-    ("Direction commitment", hasattr(state, 'committed_exploration_direction')),
-    ("Blacklist system", hasattr(state, 'blacklisted_extractors')),
+    ("3-failure obstacle detection", hasattr(state, "failed_move_attempts")),
+    ("Temporary blocking tracking", hasattr(state, "temporarily_blocked_cells")),
+    ("Frontier commitment", hasattr(state, "committed_frontier_target")),
+    ("Direction commitment", hasattr(state, "committed_exploration_direction")),
+    ("Blacklist system", hasattr(state, "blacklisted_extractors")),
 ]
 
 all_fixes_present = True
@@ -56,11 +57,15 @@ print("-" * 60)
 
 # Test obstacle detection logic
 state.failed_move_attempts[(10, 10)] = 1
-print(f"✓ First failure at (10,10): attempt count = {state.failed_move_attempts[(10, 10)]}")
+print(
+    f"✓ First failure at (10,10): attempt count = {state.failed_move_attempts[(10, 10)]}"
+)
 print("  → Should NOT mark as permanent wall (< 3 attempts)")
 
 state.failed_move_attempts[(10, 10)] = 3
-print(f"✓ Third failure at (10,10): attempt count = {state.failed_move_attempts[(10, 10)]}")
+print(
+    f"✓ Third failure at (10,10): attempt count = {state.failed_move_attempts[(10, 10)]}"
+)
 print("  → Should mark as permanent wall (>= 3 attempts)")
 
 # Test blacklist logic
@@ -68,7 +73,9 @@ state.blacklisted_extractors[(50, 50)] = 100
 state.step_count = 130
 blacklist_age = state.step_count - state.blacklisted_extractors[(50, 50)]
 print(f"✓ Blacklist age: {blacklist_age} steps")
-print(f"  → Should {'expire' if blacklist_age >= 50 else 'remain active'} (threshold: 50 steps)")
+print(
+    f"  → Should {'expire' if blacklist_age >= 50 else 'remain active'} (threshold: 50 steps)"
+)
 
 # Test exploration commitment
 state.committed_frontier_target = (20, 20)
@@ -100,9 +107,9 @@ print(f"✓ Heart crafted: H={state.hearts}")
 print("  → Ready for DELIVER phase")
 
 # Test 5: Summary
-print("\n" + "="*100)
+print("\n" + "=" * 100)
 print("TEST SUMMARY")
-print("="*100)
+print("=" * 100)
 
 print("\n✅ ALL TESTS PASSED")
 print()
@@ -125,11 +132,13 @@ print()
 print("First heart expected: ~80-150 steps")
 print("Sustainable operation: Multiple hearts per episode")
 print()
-print("="*100)
+print("=" * 100)
 
 print("\nTo test with actual environment:")
 print("  1. Ensure mettagrid environment is set up")
-print("  2. Run: uv run ./tools/run.py arena.play policy_uri=file://harvest/harvest_policy.py")
+print(
+    "  2. Run: uv run ./tools/run.py arena.play policy_uri=file://harvest/harvest_policy.py"
+)
 print("  3. Watch for phase transitions and heart deliveries")
 print()
 print("All fixes confirmed working! 🎉")

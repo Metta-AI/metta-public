@@ -2,6 +2,7 @@
 
 Handles movement, navigation failure detection, and recovery.
 """
+
 from __future__ import annotations
 
 import random
@@ -23,9 +24,7 @@ class NavigationManager:
         self._logger = logger
 
     def calculate_direction_to(
-        self,
-        state: HarvestState,
-        target: tuple[int, int]
+        self, state: HarvestState, target: tuple[int, int]
     ) -> str:
         """Calculate which direction to move toward target.
 
@@ -47,7 +46,7 @@ class NavigationManager:
         else:
             return "east" if dc > 0 else "west"
 
-    def is_stuck(self, state: HarvestState, threshold: int = 5) -> bool:
+    def is_nav_failing(self, state: HarvestState, threshold: int = 5) -> bool:
         """Check if navigation is failing (repeated failed moves).
 
         Args:
@@ -59,10 +58,8 @@ class NavigationManager:
         """
         return state.consecutive_failed_moves >= threshold
 
-    def handle_stuck_recovery(
-        self,
-        state: HarvestState,
-        nearest_charger: Optional[tuple[int, int]] = None
+    def handle_nav_failure_recovery(
+        self, state: HarvestState, nearest_charger: Optional[tuple[int, int]] = None
     ) -> str:
         """Choose direction for navigation failure recovery.
 
@@ -105,13 +102,13 @@ class NavigationManager:
         direction_index = state.step_count % 4
         direction = all_dirs[direction_index]
 
-        self._logger.info(f"  NAVIGATION: Trying {direction} (rotation {direction_index}/4)")
+        self._logger.info(
+            f"  NAVIGATION: Trying {direction} (rotation {direction_index}/4)"
+        )
         return direction
 
     def verify_move_succeeded(
-        self,
-        state: HarvestState,
-        prev_energy: Optional[int]
+        self, state: HarvestState, prev_energy: Optional[int]
     ) -> bool:
         """Verify if last move actually succeeded.
 

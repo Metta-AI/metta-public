@@ -25,17 +25,23 @@ class BaselineHyperparameters:
     recharge_threshold_low: int = 35  # Enter RECHARGE phase when energy < this
     recharge_threshold_high: int = 85  # Exit RECHARGE phase when energy >= this
 
-    # Stuck detection and escape
-    stuck_detection_enabled: bool = True  # Enable loop detection
-    stuck_escape_distance: int = 12  # Minimum distance for escape target
+    # Navigation failure detection and escape
+    nav_failure_detection_enabled: bool = True  # Enable loop detection
+    nav_failure_escape_distance: int = 12  # Minimum distance for escape target
 
     # Exploration parameters
     position_history_size: int = 30  # Size of position history buffer
-    exploration_area_check_window: int = 30  # Steps to check for stuck area
-    exploration_area_size_threshold: int = 7  # Max area size (height/width) to trigger escape
-    exploration_escape_duration: int = 10  # Steps to navigate to assembler when stuck
+    exploration_area_check_window: int = 30  # Steps to check for nav failure area
+    exploration_area_size_threshold: int = (
+        7  # Max area size (height/width) to trigger escape
+    )
+    exploration_escape_duration: int = (
+        10  # Steps to navigate to assembler when nav failing
+    )
     exploration_direction_persistence: int = 10  # Steps to persist in one direction
-    exploration_assembler_distance_threshold: int = 10  # Min distance from assembler to trigger escape
+    exploration_assembler_distance_threshold: int = (
+        10  # Min distance from assembler to trigger escape
+    )
 
 
 # Hyperparameter Presets for Ensemble Creation
@@ -43,8 +49,8 @@ BASELINE_HYPERPARAMETER_PRESETS = {
     "default": BaselineHyperparameters(
         recharge_threshold_low=35,  # Moderate energy management
         recharge_threshold_high=85,
-        stuck_detection_enabled=True,
-        stuck_escape_distance=12,
+        nav_failure_detection_enabled=True,
+        nav_failure_escape_distance=12,
         position_history_size=40,  # Thorough exploration: longer history
         exploration_area_check_window=35,  # Thorough exploration: longer check window
         exploration_area_size_threshold=9,  # Thorough exploration: larger area tolerance
@@ -55,8 +61,8 @@ BASELINE_HYPERPARAMETER_PRESETS = {
     "conservative": BaselineHyperparameters(
         recharge_threshold_low=50,  # Recharge early
         recharge_threshold_high=95,  # Stay charged
-        stuck_detection_enabled=True,
-        stuck_escape_distance=8,  # Shorter escape distance
+        nav_failure_detection_enabled=True,
+        nav_failure_escape_distance=8,  # Shorter escape distance
         position_history_size=30,
         exploration_area_check_window=30,
         exploration_area_size_threshold=7,
@@ -67,8 +73,8 @@ BASELINE_HYPERPARAMETER_PRESETS = {
     "aggressive": BaselineHyperparameters(
         recharge_threshold_low=20,  # Low energy tolerance
         recharge_threshold_high=80,  # Don't wait for full charge
-        stuck_detection_enabled=True,
-        stuck_escape_distance=15,  # Longer escape distance
+        nav_failure_detection_enabled=True,
+        nav_failure_escape_distance=15,  # Longer escape distance
         position_history_size=30,
         exploration_area_check_window=30,
         exploration_area_size_threshold=7,
@@ -85,8 +91,8 @@ class CellType(Enum):
     FREE = 1  # Passable (can walk through)
     OBSTACLE = 2  # Impassable (walls)
     STATION = 3  # Usable objects (extractors, assemblers, chests, chargers)
-                 # Can path TO them, but NOT THROUGH them
-                 # Move into them to use, but character stays adjacent
+    # Can path TO them, but NOT THROUGH them
+    # Move into them to use, but character stays adjacent
 
 
 class Phase(Enum):
@@ -131,7 +137,9 @@ class ObjectState:
     protocol_outputs: dict[str, int] = field(default_factory=dict)
 
     # Agent features (when object is another agent)
-    agent_id: int = -1  # Which agent (-1 if not an agent) - NOT in observations, kept for API
+    agent_id: int = (
+        -1
+    )  # Which agent (-1 if not an agent) - NOT in observations, kept for API
     agent_group: int = -1  # Team/group
     agent_frozen: int = 0  # Is frozen?
 
@@ -176,7 +184,12 @@ class SimpleAgentState:
 
     # Per-agent discovered extractors and stations (no shared state, each agent tracks independently)
     extractors: dict[str, list[ExtractorInfo]] = field(
-        default_factory=lambda: {"carbon": [], "oxygen": [], "germanium": [], "silicon": []}
+        default_factory=lambda: {
+            "carbon": [],
+            "oxygen": [],
+            "germanium": [],
+            "silicon": [],
+        }
     )
     stations: dict[str, tuple[int, int] | None] = field(
         default_factory=lambda: {"assembler": None, "chest": None, "charger": None}
@@ -200,7 +213,9 @@ class SimpleAgentState:
     # Map knowledge
     map_height: int = 0
     map_width: int = 0
-    occupancy: list[list[int]] = field(default_factory=list)  # 1=free, 2=obstacle (initialized in reset)
+    occupancy: list[list[int]] = field(
+        default_factory=list
+    )  # 1=free, 2=obstacle (initialized in reset)
 
     # Track last action for position updates
     last_action: Action = field(default_factory=lambda: Action(name="noop"))
@@ -218,23 +233,31 @@ class SimpleAgentState:
     pending_use_amount: int = 0
 
     # Directional exploration state
-    exploration_target: Optional[str] = None  # Current direction ("north", "south", "east", "west")
+    exploration_target: Optional[str] = (
+        None  # Current direction ("north", "south", "east", "west")
+    )
     exploration_target_step: int = 0  # When we set the direction
-    exploration_escape_until_step: int = 0  # If > 0, we're in escape mode until this step
+    exploration_escape_until_step: int = (
+        0  # If > 0, we're in escape mode until this step
+    )
 
     # Agent positions (for collision detection)
     agent_occupancy: set[tuple[int, int]] = field(default_factory=set)
 
-    # Stuck detection
-    position_history: list[tuple[int, int]] = field(default_factory=list)  # Last 30 positions
-    stuck_loop_detected: bool = False
-    stuck_escape_step: int = 0
+    # Navigation failure detection
+    position_history: list[tuple[int, int]] = field(
+        default_factory=list
+    )  # Last 30 positions
+    nav_failure_loop_detected: bool = False
+    nav_failure_escape_step: int = 0
 
     # Path caching for efficient navigation (per-agent)
     cached_path: Optional[list[tuple[int, int]]] = None
     cached_path_target: Optional[tuple[int, int]] = None
     cached_path_reach_adjacent: bool = False
-    using_object_this_step: bool = False  # Flag to prevent position update when using objects
+    using_object_this_step: bool = (
+        False  # Flag to prevent position update when using objects
+    )
 
     # Current observation (for collision detection and state updates)
     current_obs: Optional[AgentObservation] = None

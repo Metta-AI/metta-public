@@ -24,7 +24,9 @@ SEED = 42
 def main():
     console = Console()
 
-    console.print("[bold cyan]HarvestPolicy Quick ALB Evaluation (Parallel)[/bold cyan]")
+    console.print(
+        "[bold cyan]HarvestPolicy Quick ALB Evaluation (Parallel)[/bold cyan]"
+    )
     console.print(
         f"[yellow]Testing {len(KEY_MISSIONS)} missions × {EPISODES} episodes "
         f"= {len(KEY_MISSIONS) * EPISODES} parallel tasks[/yellow]\n"

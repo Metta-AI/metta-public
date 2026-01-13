@@ -57,9 +57,15 @@ def main():
 
     console.print("\nPerformance:")
     console.print(f"  Hearts gained:    {policy_stats.get('heart.gained', 0):.0f}")
-    console.print(f"  Hearts deposited: {policy_stats.get('chest.heart.deposited_by_agent', 0):.0f}")
-    console.print(f"  Move success:     {policy_stats.get('action.move.success', 0):.0f}")
-    console.print(f"  Move failed:      {policy_stats.get('action.move.failed', 0):.0f}")
+    console.print(
+        f"  Hearts deposited: {policy_stats.get('chest.heart.deposited_by_agent', 0):.0f}"
+    )
+    console.print(
+        f"  Move success:     {policy_stats.get('action.move.success', 0):.0f}"
+    )
+    console.print(
+        f"  Move failed:      {policy_stats.get('action.move.failed', 0):.0f}"
+    )
 
     console.print("=" * 60)
 

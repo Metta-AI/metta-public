@@ -3,6 +3,7 @@
 Tracks teammates, their intentions, capabilities, and coordinates collaborative
 heart crafting. The goal: be a good teammate!
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
 
 class TeamRole(Enum):
     """Roles agents can take in the team."""
+
     GATHERER_CARBON = "gatherer:carbon"
     GATHERER_OXYGEN = "gatherer:oxygen"
     GATHERER_GERMANIUM = "gatherer:germanium"
@@ -28,6 +30,7 @@ class TeamRole(Enum):
 
 class TeamState(Enum):
     """Team coordination state machine."""
+
     SOLO = "solo"  # No teammates visible
     COORDINATING = "coordinating"  # Negotiating roles
     LEADER = "leader"  # Directing team strategy
@@ -41,12 +44,15 @@ class TeammateState:
     Tracks position, movement, vibe (intent), inventory (capability),
     and inferred role to enable effective coordination.
     """
+
     agent_id: int
 
     # Position tracking
     last_seen_step: int
     last_seen_position: tuple[int, int]
-    position_history: list[tuple[int, int]] = field(default_factory=list)  # Last 10 positions
+    position_history: list[tuple[int, int]] = field(
+        default_factory=list
+    )  # Last 10 positions
 
     # Movement analysis
     heading_direction: Optional[str] = None  # Inferred from position history
@@ -64,18 +70,21 @@ class TeammateState:
 
     # Interaction tracking
     times_seen: int = 0
-    last_near_extractor: Optional[tuple[int, int]] = None  # Which extractor they're near
+    last_near_extractor: Optional[tuple[int, int]] = (
+        None  # Which extractor they're near
+    )
     last_near_station: Optional[str] = None  # "assembler", "chest", "charger"
 
     # Coordination state
     is_frozen: bool = False  # Haven't seen them move in a while
-    is_stuck: bool = False  # Same position for many steps
+    is_nav_failing: bool = False  # Same position for many steps (nav failure)
     needs_help: bool = False  # Low energy far from charger
 
 
 @dataclass
 class ResourceClaim:
     """Track who claimed which resource extractor."""
+
     agent_id: int
     extractor_position: tuple[int, int]
     resource_type: str
@@ -86,6 +95,7 @@ class ResourceClaim:
 @dataclass
 class CraftQueueEntry:
     """Entry in the heart crafting queue."""
+
     agent_id: int
     step_entered: int
     has_all_resources: bool
@@ -100,7 +110,7 @@ class TeamCoordinator:
     2. Understanding their intentions (vibe → intent mapping)
     3. Understanding their capabilities (inventory)
     4. Coordinating to avoid conflicts (resource claims, craft queue)
-    5. Helping when needed (stuck detection, energy warnings)
+    5. Helping when needed (nav failure detection, energy warnings)
     """
 
     def __init__(self, agent_id: int, logger):
@@ -195,10 +205,7 @@ class TeamCoordinator:
                 # Assuming obs is centered with obs_hr, obs_wr offsets
                 obs_hr = obs.height // 2
                 obs_wr = obs.width // 2
-                world_pos = (
-                    obs_r - obs_hr + state.row,
-                    obs_c - obs_wr + state.col
-                )
+                world_pos = (obs_r - obs_hr + state.row, obs_c - obs_wr + state.col)
 
                 agent_positions[world_pos] = agent_id
 
@@ -225,8 +232,18 @@ class TeamCoordinator:
                     teammate_data["vibe"] = self._glyph_id_to_name(tok.value)
                 elif tok.feature.name == "energy":
                     teammate_data["energy"] = tok.value
-                elif tok.feature.name in ["carbon", "oxygen", "germanium", "silicon", "hearts"]:
-                    resource_name = tok.feature.name[0].upper() if tok.feature.name != "hearts" else "H"
+                elif tok.feature.name in [
+                    "carbon",
+                    "oxygen",
+                    "germanium",
+                    "silicon",
+                    "hearts",
+                ]:
+                    resource_name = (
+                        tok.feature.name[0].upper()
+                        if tok.feature.name != "hearts"
+                        else "H"
+                    )
                     inventory[resource_name] = tok.value
 
             teammates.append(teammate_data)
@@ -240,10 +257,7 @@ class TeamCoordinator:
         return "default"
 
     def _update_position_tracking(
-        self,
-        teammate: TeammateState,
-        new_pos: tuple[int, int],
-        current_step: int
+        self, teammate: TeammateState, new_pos: tuple[int, int], current_step: int
     ) -> None:
         """Update position history and infer movement."""
         # Add to history
@@ -255,8 +269,9 @@ class TeamCoordinator:
         if len(teammate.position_history) >= 2:
             steps_elapsed = current_step - teammate.last_seen_step
             if steps_elapsed > 0:
-                dist = abs(new_pos[0] - teammate.last_seen_position[0]) + \
-                       abs(new_pos[1] - teammate.last_seen_position[1])
+                dist = abs(new_pos[0] - teammate.last_seen_position[0]) + abs(
+                    new_pos[1] - teammate.last_seen_position[1]
+                )
                 teammate.velocity = dist / steps_elapsed
 
         # Infer heading direction from recent movement
@@ -268,10 +283,10 @@ class TeamCoordinator:
             recent_positions = teammate.position_history[-3:]
             teammate.is_stationary = len(set(recent_positions)) == 1
 
-        # Check if stuck (same position for 5+ steps)
+        # Check if nav failing (same position for 5+ steps)
         if len(teammate.position_history) >= 5:
             recent_positions = teammate.position_history[-5:]
-            teammate.is_stuck = len(set(recent_positions)) == 1
+            teammate.is_nav_failing = len(set(recent_positions)) == 1
 
         # Update last seen
         teammate.last_seen_position = new_pos
@@ -300,7 +315,9 @@ class TeamCoordinator:
         else:
             return None
 
-    def _infer_teammate_role(self, state: HarvestState, teammate: TeammateState) -> None:
+    def _infer_teammate_role(
+        self, state: HarvestState, teammate: TeammateState
+    ) -> None:
         """Infer teammate's role from vibe and behavior."""
         # Start with vibe-based inference
         vibe_role = self._vibe_intents.get(teammate.last_seen_vibe, TeamRole.EXPLORER)
@@ -326,16 +343,19 @@ class TeamCoordinator:
         teammate.inferred_role = inferred_role
         teammate.role_confidence = confidence
 
-    def _check_if_needs_help(self, teammate: TeammateState, state: HarvestState) -> None:
+    def _check_if_needs_help(
+        self, teammate: TeammateState, state: HarvestState
+    ) -> None:
         """Check if teammate appears to need help."""
         # Low energy and not near charger
         if teammate.last_seen_energy and teammate.last_seen_energy < 10:
             # Check if near a charger
             near_charger = False
-            if hasattr(state, 'discovered_chargers'):
+            if hasattr(state, "discovered_chargers"):
                 for charger_pos in state.discovered_chargers:
-                    dist = abs(charger_pos[0] - teammate.last_seen_position[0]) + \
-                           abs(charger_pos[1] - teammate.last_seen_position[1])
+                    dist = abs(charger_pos[0] - teammate.last_seen_position[0]) + abs(
+                        charger_pos[1] - teammate.last_seen_position[1]
+                    )
                     if dist <= 2:
                         near_charger = True
                         break
@@ -365,7 +385,7 @@ class TeamCoordinator:
         state: HarvestState,
         extractor_pos: tuple[int, int],
         resource_type: str,
-        estimated_steps: int = 10
+        estimated_steps: int = 10,
     ) -> bool:
         """Claim an extractor for exclusive use.
 
@@ -373,7 +393,9 @@ class TeamCoordinator:
         """
         # SHORT BLACKLIST: Check if extractor is temporarily blacklisted
         if extractor_pos in state.blacklisted_extractors:
-            blacklist_age = state.step_count - state.blacklisted_extractors[extractor_pos]
+            blacklist_age = (
+                state.step_count - state.blacklisted_extractors[extractor_pos]
+            )
             # Short 20-step blacklist - just enough to try other extractors first
             # This encourages exploration while still allowing retries
             if blacklist_age < 20:
@@ -385,7 +407,9 @@ class TeamCoordinator:
             else:
                 # Blacklist expired, allow retry
                 del state.blacklisted_extractors[extractor_pos]
-                self._logger.debug(f"  ♻️  Blacklist expired for {extractor_pos}, allowing retry")
+                self._logger.debug(
+                    f"  ♻️  Blacklist expired for {extractor_pos}, allowing retry"
+                )
 
         # Check if already claimed by another agent
         if extractor_pos in state.resource_claims:
@@ -414,7 +438,9 @@ class TeamCoordinator:
         )
         return True
 
-    def release_extractor(self, state: HarvestState, extractor_pos: tuple[int, int]) -> None:
+    def release_extractor(
+        self, state: HarvestState, extractor_pos: tuple[int, int]
+    ) -> None:
         """Release a claimed extractor."""
         if extractor_pos in state.resource_claims:
             claim = state.resource_claims[extractor_pos]
@@ -423,10 +449,7 @@ class TeamCoordinator:
                 self._logger.info(f"  🔓 RELEASED: Extractor {extractor_pos}")
 
     def is_extractor_claimed(
-        self,
-        state: HarvestState,
-        extractor_pos: tuple[int, int],
-        by_other: bool = True
+        self, state: HarvestState, extractor_pos: tuple[int, int], by_other: bool = True
     ) -> bool:
         """Check if extractor is claimed.
 
@@ -450,23 +473,25 @@ class TeamCoordinator:
             return True
 
     def get_unclaimed_extractors(
-        self,
-        state: HarvestState,
-        resource_type: str
+        self, state: HarvestState, resource_type: str
     ) -> list[ExtractorInfo]:
         """Get list of extractors not claimed by teammates and not blacklisted."""
         extractors = state.extractors.get(resource_type, [])
         return [
-            extractor for extractor in extractors
+            extractor
+            for extractor in extractors
             if not self.is_extractor_claimed(state, extractor.position, by_other=True)
-            and extractor.position not in state.blacklisted_extractors  # Don't return blacklisted extractors
+            and extractor.position
+            not in state.blacklisted_extractors  # Don't return blacklisted extractors
         ]
 
     # ========================================================================
     # CRAFT QUEUE COORDINATION
     # ========================================================================
 
-    def enter_craft_queue(self, state: HarvestState, has_all_resources: bool = True) -> None:
+    def enter_craft_queue(
+        self, state: HarvestState, has_all_resources: bool = True
+    ) -> None:
         """Enter the heart crafting queue."""
         # Check if already in queue
         for entry in state.craft_queue:
@@ -475,8 +500,8 @@ class TeamCoordinator:
 
         # Calculate estimated steps to assembler
         estimated_steps = 10  # Placeholder
-        if hasattr(state, 'stations') and 'assembler' in state.stations:
-            assembler_pos = state.stations['assembler']
+        if hasattr(state, "stations") and "assembler" in state.stations:
+            assembler_pos = state.stations["assembler"]
             if assembler_pos is None:
                 self._logger.error("Assembler position is None")
                 return
@@ -512,8 +537,7 @@ class TeamCoordinator:
     def exit_craft_queue(self, state: HarvestState) -> None:
         """Exit the craft queue after crafting."""
         state.craft_queue = [
-            e for e in state.craft_queue
-            if e.agent_id != self._agent_id
+            e for e in state.craft_queue if e.agent_id != self._agent_id
         ]
         self._logger.info("  ✅ EXITED CRAFT QUEUE")
 
@@ -537,9 +561,7 @@ class TeamCoordinator:
     # ========================================================================
 
     def predict_teammate_positions(
-        self,
-        state: HarvestState,
-        steps_ahead: int = 3
+        self, state: HarvestState, steps_ahead: int = 3
     ) -> dict[int, list[tuple[int, int]]]:
         """Predict where teammates will be in next N steps.
 
@@ -577,16 +599,15 @@ class TeamCoordinator:
         return predictions
 
     def will_collide_with_teammate(
-        self,
-        state: HarvestState,
-        target_pos: tuple[int, int],
-        steps_to_target: int = 1
+        self, state: HarvestState, target_pos: tuple[int, int], steps_to_target: int = 1
     ) -> bool:
         """Check if moving to target will collide with a teammate."""
-        predictions = self.predict_teammate_positions(state, steps_ahead=steps_to_target + 2)
+        predictions = self.predict_teammate_positions(
+            state, steps_ahead=steps_to_target + 2
+        )
 
         for agent_id, future_positions in predictions.items():
-            if target_pos in future_positions[:steps_to_target + 1]:
+            if target_pos in future_positions[: steps_to_target + 1]:
                 self._logger.debug(
                     f"  ⚠️  COLLISION RISK: Agent {agent_id} predicted at {target_pos}"
                 )
@@ -625,10 +646,7 @@ class TeamCoordinator:
         return state.my_role
 
     def should_defer_to_teammate(
-        self,
-        state: HarvestState,
-        teammate: TeammateState,
-        target_pos: tuple[int, int]
+        self, state: HarvestState, teammate: TeammateState, target_pos: tuple[int, int]
     ) -> bool:
         """Check if we should defer to a teammate for a target.
 
@@ -638,8 +656,9 @@ class TeamCoordinator:
         - They have higher priority (lower agent_id or better position)
         """
         our_dist = abs(target_pos[0] - state.row) + abs(target_pos[1] - state.col)
-        their_dist = abs(target_pos[0] - teammate.last_seen_position[0]) + \
-                     abs(target_pos[1] - teammate.last_seen_position[1])
+        their_dist = abs(target_pos[0] - teammate.last_seen_position[0]) + abs(
+            target_pos[1] - teammate.last_seen_position[1]
+        )
 
         # They're closer
         if their_dist < our_dist:
@@ -656,7 +675,7 @@ class TeamCoordinator:
         state: HarvestState,
         target_pos: tuple[int, int],
         vibe: str,
-        radius: int = 2
+        radius: int = 2,
     ) -> int:
         """Count teammates with matching vibe within radius of target position.
 
@@ -684,9 +703,8 @@ class TeamCoordinator:
                 continue
 
             # Check if teammate is within radius
-            dist = (
-                abs(teammate.last_seen_position[0] - target_pos[0]) +
-                abs(teammate.last_seen_position[1] - target_pos[1])
+            dist = abs(teammate.last_seen_position[0] - target_pos[0]) + abs(
+                teammate.last_seen_position[1] - target_pos[1]
             )
             if dist <= radius:
                 count += 1

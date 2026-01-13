@@ -3,6 +3,7 @@
 Locates stations (chargers, assemblers, chests) and resource extractors
 in observations and on the map. Provides filtering and selection logic.
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
@@ -41,7 +42,7 @@ class StationFinder:
         obs: AgentObservation,
         tag_names: dict[int, str],
         object_type: str,
-        current_pos: tuple[int, int]
+        current_pos: tuple[int, int],
     ) -> Optional[tuple[int, int]]:
         """Find an object in current observation.
 
@@ -78,7 +79,7 @@ class StationFinder:
         self,
         state: HarvestState,
         current_pos: tuple[int, int],
-        prefer_reliable: bool = True
+        prefer_reliable: bool = True,
     ) -> Optional[tuple[int, int]]:
         """Find nearest charger, optionally filtering by reliability.
 
@@ -98,7 +99,8 @@ class StationFinder:
 
         if prefer_reliable:
             reliable_chargers = [
-                pos for pos in candidates
+                pos
+                for pos in candidates
                 if pos in state.charger_info and state.charger_info[pos].is_reliable
             ]
 
@@ -110,16 +112,13 @@ class StationFinder:
         nearest = min(
             candidates,
             key=lambda pos: abs(pos[0] - current_pos[0]) + abs(pos[1] - current_pos[1]),
-            default=None
+            default=None,
         )
 
         return nearest
 
     def find_best_extractor(
-        self,
-        state: HarvestState,
-        resource_type: str,
-        current_pos: tuple[int, int]
+        self, state: HarvestState, resource_type: str, current_pos: tuple[int, int]
     ) -> Optional[ExtractorInfo]:
         """Find best extractor for a resource type.
 
@@ -144,7 +143,8 @@ class StationFinder:
 
         # Filter out depleted extractors
         available = [
-            ext for ext in extractors
+            ext
+            for ext in extractors
             if not ext.clipped and ext.position not in state.used_extractors
         ]
 
@@ -160,16 +160,15 @@ class StationFinder:
         # Find nearest
         best = min(
             candidates,
-            key=lambda ext: abs(ext.position[0] - current_pos[0]) + abs(ext.position[1] - current_pos[1]),
-            default=None
+            key=lambda ext: abs(ext.position[0] - current_pos[0])
+            + abs(ext.position[1] - current_pos[1]),
+            default=None,
         )
 
         return best
 
     def count_available_extractors(
-        self,
-        state: HarvestState,
-        resource_type: str
+        self, state: HarvestState, resource_type: str
     ) -> int:
         """Count available (not depleted) extractors for a resource.
 
@@ -183,16 +182,15 @@ class StationFinder:
         extractors = state.extractors.get(resource_type, [])
 
         available = [
-            ext for ext in extractors
+            ext
+            for ext in extractors
             if not ext.clipped and ext.position not in state.used_extractors
         ]
 
         return len(available)
 
     def get_extractor_at_position(
-        self,
-        state: HarvestState,
-        position: tuple[int, int]
+        self, state: HarvestState, position: tuple[int, int]
     ) -> Optional[ExtractorInfo]:
         """Get extractor at a specific position.
 
@@ -229,10 +227,7 @@ class StationFinder:
             )
 
     def update_extractor_from_observation(
-        self,
-        state: HarvestState,
-        obs: AgentObservation,
-        tag_names: dict[int, str]
+        self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]
     ):
         """Update extractor states from current observation.
 
@@ -299,7 +294,7 @@ class StationFinder:
         self,
         obs: AgentObservation,
         tag_names: dict[int, str],
-        current_pos: tuple[int, int]
+        current_pos: tuple[int, int],
     ) -> Optional[tuple[int, int]]:
         """Find assembler in observation.
 
@@ -317,7 +312,7 @@ class StationFinder:
         self,
         obs: AgentObservation,
         tag_names: dict[int, str],
-        current_pos: tuple[int, int]
+        current_pos: tuple[int, int],
     ) -> Optional[tuple[int, int]]:
         """Find chest in observation.
 
@@ -335,7 +330,7 @@ class StationFinder:
         self,
         obs: AgentObservation,
         tag_names: dict[int, str],
-        current_pos: tuple[int, int]
+        current_pos: tuple[int, int],
     ) -> Optional[tuple[int, int]]:
         """Find charger in observation.
 
@@ -350,9 +345,7 @@ class StationFinder:
         return self.find_in_observation(obs, tag_names, "charger", current_pos)
 
     def is_adjacent_to_station(
-        self,
-        current_pos: tuple[int, int],
-        station_pos: tuple[int, int]
+        self, current_pos: tuple[int, int], station_pos: tuple[int, int]
     ) -> bool:
         """Check if current position is adjacent to a station.
 
@@ -370,9 +363,7 @@ class StationFinder:
         return dr + dc == 1
 
     def get_station_use_position(
-        self,
-        current_pos: tuple[int, int],
-        station_pos: tuple[int, int]
+        self, current_pos: tuple[int, int], station_pos: tuple[int, int]
     ) -> Optional[tuple[int, int]]:
         """Get position to use a station from.
 
@@ -392,9 +383,7 @@ class StationFinder:
         return None
 
     def select_charger_for_recharge(
-        self,
-        state: HarvestState,
-        current_pos: tuple[int, int]
+        self, state: HarvestState, current_pos: tuple[int, int]
     ) -> Optional[tuple[int, int]]:
         """Select charger for recharging.
 
@@ -414,6 +403,8 @@ class StationFinder:
 
         if charger is None:
             # Fall back to any charger
-            charger = self.find_nearest_charger(state, current_pos, prefer_reliable=False)
+            charger = self.find_nearest_charger(
+                state, current_pos, prefer_reliable=False
+            )
 
         return charger

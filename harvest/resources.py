@@ -2,6 +2,7 @@
 
 Handles resource tracking, deficit calculation, and extractor discovery.
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
@@ -71,9 +72,7 @@ class ResourceManager:
         return priority
 
     def find_extractor_positions(
-        self,
-        state: HarvestState,
-        resource_type: str
+        self, state: HarvestState, resource_type: str
     ) -> list[tuple[int, int]]:
         """Find all known extractors for a resource type.
 
@@ -90,10 +89,7 @@ class ResourceManager:
         all_extractors = state.discovered_extractors.get(extractor_key, set())
 
         # Filter out used extractors
-        available = [
-            pos for pos in all_extractors
-            if pos not in state.used_extractors
-        ]
+        available = [pos for pos in all_extractors if pos not in state.used_extractors]
 
         return available
 
@@ -125,10 +121,7 @@ class ResourceManager:
         return required.issubset(state.found_resource_types)
 
     def find_nearest_available_extractor(
-        self,
-        state: HarvestState,
-        resource_type: str,
-        map_manager: 'MapManager'
+        self, state: HarvestState, resource_type: str, map_manager: "MapManager"
     ) -> Optional[tuple[int, int]]:
         """Find nearest available extractor using MapManager.
 
@@ -142,9 +135,11 @@ class ResourceManager:
         """
         # Get extractor positions from MapManager
         extractor_attr = f"{resource_type}_extractors"
-        all_extractors: set[tuple[int, int]] = getattr(map_manager, extractor_attr, set())
+        all_extractors: set[tuple[int, int]] = getattr(
+            map_manager, extractor_attr, set()
+        )
 
-        map_instance = getattr(map_manager, '_instance_id', 'unknown')
+        map_instance = getattr(map_manager, "_instance_id", "unknown")
         self._logger.debug(
             f"Step {state.step_count}: EXTRACTOR SEARCH: {resource_type} - "
             f"found {len(all_extractors)} in MapManager instance {map_instance}, "
@@ -152,10 +147,7 @@ class ResourceManager:
         )
 
         # Filter out used extractors
-        available = [
-            pos for pos in all_extractors
-            if pos not in state.used_extractors
-        ]
+        available = [pos for pos in all_extractors if pos not in state.used_extractors]
 
         if not available:
             self._logger.debug(
@@ -168,7 +160,7 @@ class ResourceManager:
         current = (state.row, state.col)
         nearest = min(
             available,
-            key=lambda pos: abs(pos[0] - current[0]) + abs(pos[1] - current[1])
+            key=lambda pos: abs(pos[0] - current[0]) + abs(pos[1] - current[1]),
         )
         self._logger.debug(
             f"Step {state.step_count}: EXTRACTOR SEARCH: Found {len(available)} "

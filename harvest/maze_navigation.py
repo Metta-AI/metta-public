@@ -6,6 +6,7 @@ Implements:
 - Spiral exploration from anchor points (chargers)
 - Dead-end detection and backtracking
 """
+
 from __future__ import annotations
 
 from enum import Enum
@@ -21,8 +22,9 @@ if TYPE_CHECKING:
 
 class WallFollowMode(Enum):
     """Wall-following direction preference."""
+
     RIGHT_HAND = "right"  # Follow right wall
-    LEFT_HAND = "left"    # Follow left wall
+    LEFT_HAND = "left"  # Follow left wall
 
 
 class MazeNavigator:
@@ -33,7 +35,7 @@ class MazeNavigator:
         logger,
         obs_hr: Optional[int] = None,
         obs_wr: Optional[int] = None,
-        tag_names: Optional[dict] = None
+        tag_names: Optional[dict] = None,
     ):
         """Initialize maze navigator.
 
@@ -55,7 +57,7 @@ class MazeNavigator:
         self,
         state: HarvestState,
         map_manager: MapManager,
-        mode: WallFollowMode = WallFollowMode.RIGHT_HAND
+        mode: WallFollowMode = WallFollowMode.RIGHT_HAND,
     ) -> Optional[str]:
         """Use wall-following algorithm to navigate maze.
 
@@ -89,9 +91,11 @@ class MazeNavigator:
             next_r, next_c = state.row + dr, state.col + dc
 
             # Check if traversable in map
-            if (0 <= next_r < state.map_height and
-                0 <= next_c < state.map_width and
-                map_manager.is_traversable(next_r, next_c)):
+            if (
+                0 <= next_r < state.map_height
+                and 0 <= next_c < state.map_width
+                and map_manager.is_traversable(next_r, next_c)
+            ):
 
                 # Also check if clear in observation (avoid walking into agents)
                 if self._is_direction_clear_in_obs(state, direction):
@@ -103,7 +107,9 @@ class MazeNavigator:
                     return direction
 
         # Completely stuck - no valid moves
-        self._logger.warning(f"Step {state.step_count}: WALL-FOLLOW: No valid moves from {state.row},{state.col}")
+        self._logger.warning(
+            f"Step {state.step_count}: WALL-FOLLOW: No valid moves from {state.row},{state.col}"
+        )
         return None
 
     def _get_right_hand_order(self, facing: str) -> list[str]:
@@ -144,7 +150,7 @@ class MazeNavigator:
         self,
         state: HarvestState,
         map_manager: MapManager,
-        anchor_point: tuple[int, int]
+        anchor_point: tuple[int, int],
     ) -> Optional[tuple[int, int]]:
         """Find next unexplored cell using systematic wavefront expansion.
 
@@ -166,7 +172,9 @@ class MazeNavigator:
 
         for radius in range(1, max_radius + 1):
             # Check perimeter of square at this radius
-            targets = self._get_square_perimeter(anchor_point, radius, state.map_height, state.map_width)
+            targets = self._get_square_perimeter(
+                anchor_point, radius, state.map_height, state.map_width
+            )
 
             # Filter to unknown cells adjacent to explored cells (frontier)
             frontier_targets = []
@@ -178,9 +186,12 @@ class MazeNavigator:
                     # Check if adjacent to explored cell (this is the frontier)
                     for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
                         nr, nc = r + dr, c + dc
-                        if (0 <= nr < state.map_height and
-                            0 <= nc < state.map_width and
-                            map_manager.grid[nr][nc] not in (MapCellType.UNKNOWN, MapCellType.WALL)):
+                        if (
+                            0 <= nr < state.map_height
+                            and 0 <= nc < state.map_width
+                            and map_manager.grid[nr][nc]
+                            not in (MapCellType.UNKNOWN, MapCellType.WALL)
+                        ):
                             # Found explored cell adjacent to UNKNOWN
                             frontier_targets.append((nr, nc))
                             break
@@ -190,7 +201,7 @@ class MazeNavigator:
                 current = (state.row, state.col)
                 nearest = min(
                     frontier_targets,
-                    key=lambda pos: abs(pos[0] - current[0]) + abs(pos[1] - current[1])
+                    key=lambda pos: abs(pos[0] - current[0]) + abs(pos[1] - current[1]),
                 )
                 self._logger.debug(
                     f"Step {state.step_count}: WAVEFRONT: Found target at {nearest} "
@@ -199,15 +210,13 @@ class MazeNavigator:
                 return nearest
 
         # All areas explored up to max radius
-        self._logger.debug(f"Step {state.step_count}: WAVEFRONT: No unexplored areas found within radius {max_radius}")
+        self._logger.debug(
+            f"Step {state.step_count}: WAVEFRONT: No unexplored areas found within radius {max_radius}"
+        )
         return None
 
     def _get_square_perimeter(
-        self,
-        center: tuple[int, int],
-        radius: int,
-        map_height: int,
-        map_width: int
+        self, center: tuple[int, int], radius: int, map_height: int, map_width: int
     ) -> list[tuple[int, int]]:
         """Get cells on perimeter of square at given radius from center.
 
@@ -248,9 +257,7 @@ class MazeNavigator:
         return perimeter
 
     def find_largest_unexplored_region(
-        self,
-        state: HarvestState,
-        map_manager: MapManager
+        self, state: HarvestState, map_manager: MapManager
     ) -> Optional[tuple[int, int]]:
         """Find the center of the largest contiguous unexplored region.
 
@@ -277,7 +284,9 @@ class MazeNavigator:
 
                 if map_manager.grid[r][c] == MapCellType.UNKNOWN:
                     # Start flood-fill from this unknown cell
-                    region = self._flood_fill_region(map_manager, r, c, visited, state.map_height, state.map_width)
+                    region = self._flood_fill_region(
+                        map_manager, r, c, visited, state.map_height, state.map_width
+                    )
                     if region:
                         regions.append(region)
 
@@ -297,16 +306,19 @@ class MazeNavigator:
         for r, c in largest_region:
             for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
                 nr, nc = r + dr, c + dc
-                if (0 <= nr < state.map_height and
-                    0 <= nc < state.map_width and
-                    map_manager.grid[nr][nc] not in (MapCellType.UNKNOWN, MapCellType.WALL)):
+                if (
+                    0 <= nr < state.map_height
+                    and 0 <= nc < state.map_width
+                    and map_manager.grid[nr][nc]
+                    not in (MapCellType.UNKNOWN, MapCellType.WALL)
+                ):
                     frontier_cells.append((nr, nc))
 
         if frontier_cells:
             # Return frontier cell closest to region center
             target = min(
                 frontier_cells,
-                key=lambda pos: abs(pos[0] - avg_r) + abs(pos[1] - avg_c)
+                key=lambda pos: abs(pos[0] - avg_r) + abs(pos[1] - avg_c),
             )
             self._logger.info(
                 f"Step {state.step_count}: REGION-FINDER: Largest unexplored region "
@@ -323,7 +335,7 @@ class MazeNavigator:
         start_c: int,
         visited: set,
         map_height: int,
-        map_width: int
+        map_width: int,
     ) -> list[tuple[int, int]]:
         """Flood-fill to find contiguous unexplored region.
 

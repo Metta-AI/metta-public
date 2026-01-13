@@ -3,6 +3,7 @@
 Builds and maintains a complete map representation as the agent explores.
 Tracks all discovered objects (chargers, extractors, assemblers, chests, walls).
 """
+
 from __future__ import annotations
 
 from enum import Enum
@@ -14,17 +15,18 @@ if TYPE_CHECKING:
 
 class MapCellType(Enum):
     """Types of cells in the explored map."""
-    UNKNOWN = 0         # Not yet explored
-    FREE = 1           # Empty walkable space
-    WALL = 2           # Impassable wall
-    CHARGER = 3        # Energy charger station
-    ASSEMBLER = 4      # Heart crafting station
-    CHEST = 5          # Heart deposit location
-    CARBON_EXTRACTOR = 6     # Carbon resource extractor
-    OXYGEN_EXTRACTOR = 7     # Oxygen resource extractor
+
+    UNKNOWN = 0  # Not yet explored
+    FREE = 1  # Empty walkable space
+    WALL = 2  # Impassable wall
+    CHARGER = 3  # Energy charger station
+    ASSEMBLER = 4  # Heart crafting station
+    CHEST = 5  # Heart deposit location
+    CARBON_EXTRACTOR = 6  # Carbon resource extractor
+    OXYGEN_EXTRACTOR = 7  # Oxygen resource extractor
     GERMANIUM_EXTRACTOR = 8  # Germanium resource extractor
-    SILICON_EXTRACTOR = 9    # Silicon resource extractor
-    DEAD_END = 10      # Marked dead-end (explored but leads nowhere)
+    SILICON_EXTRACTOR = 9  # Silicon resource extractor
+    DEAD_END = 10  # Marked dead-end (explored but leads nowhere)
 
 
 class MapManager:
@@ -34,7 +36,15 @@ class MapManager:
     Updates map cells based on observations and tracks all discovered objects.
     """
 
-    def __init__(self, map_height: int, map_width: int, obs_hr: int, obs_wr: int, tag_names: dict, logger):
+    def __init__(
+        self,
+        map_height: int,
+        map_width: int,
+        obs_hr: int,
+        obs_wr: int,
+        tag_names: dict,
+        logger,
+    ):
         """Initialize map manager.
 
         Args:
@@ -58,8 +68,7 @@ class MapManager:
 
         # Initialize map grid - all cells start as UNKNOWN
         self.grid: list[list[MapCellType]] = [
-            [MapCellType.UNKNOWN for _ in range(map_width)]
-            for _ in range(map_height)
+            [MapCellType.UNKNOWN for _ in range(map_width)] for _ in range(map_height)
         ]
 
         # Track object positions by type (for quick lookup)
@@ -133,15 +142,19 @@ class MapManager:
         # This prevents extractors/stations from becoming unreachable due to map corruption
         if "wall" in tag_name:
             # Check if any adjacent cell is an extractor or station
-            for dr, dc in [(-1,0), (1,0), (0,-1), (0,1), (0,0)]:
+            for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1), (0, 0)]:
                 check_r, check_c = row + dr, col + dc
                 if self._is_valid_position(check_r, check_c):
                     cell_type = self.grid[check_r][check_c]
                     # Skip marking as wall if near important objects
                     if cell_type in (
-                        MapCellType.CHARGER, MapCellType.ASSEMBLER, MapCellType.CHEST,
-                        MapCellType.CARBON_EXTRACTOR, MapCellType.OXYGEN_EXTRACTOR,
-                        MapCellType.GERMANIUM_EXTRACTOR, MapCellType.SILICON_EXTRACTOR
+                        MapCellType.CHARGER,
+                        MapCellType.ASSEMBLER,
+                        MapCellType.CHEST,
+                        MapCellType.CARBON_EXTRACTOR,
+                        MapCellType.OXYGEN_EXTRACTOR,
+                        MapCellType.GERMANIUM_EXTRACTOR,
+                        MapCellType.SILICON_EXTRACTOR,
                     ):
                         return  # Don't mark as wall - too close to important object
 
@@ -223,7 +236,9 @@ class MapManager:
                 # If cell is UNKNOWN, mark as FREE (no objects seen there)
                 if self.grid[world_r][world_c] == MapCellType.UNKNOWN:
                     self.grid[world_r][world_c] = MapCellType.FREE
-                    self.updated_cells.add((world_r, world_c))  # Track for incremental sync
+                    self.updated_cells.add(
+                        (world_r, world_c)
+                    )  # Track for incremental sync
 
     def mark_dead_end(self, row: int, col: int):
         """Mark a position as a dead-end for pathfinding purposes.
@@ -264,7 +279,9 @@ class MapManager:
                 old_type = current_type.name
                 self.grid[row][col] = MapCellType.WALL
                 self.updated_cells.add((row, col))  # Track for incremental sync
-                self._logger.debug(f"  MAP: Marked ({row}, {col}) as WALL due to failed move (was {old_type})")
+                self._logger.debug(
+                    f"  MAP: Marked ({row}, {col}) as WALL due to failed move (was {old_type})"
+                )
 
     def is_traversable(self, row: int, col: int) -> bool:
         """Check if a cell is traversable for pathfinding.
@@ -291,20 +308,23 @@ class MapManager:
         # Non-traversable cells:
         # - UNKNOWN: Can't path through unexplored territory
         # - WALL: Physical obstacle
-        # - Stations/Extractors: Can interact from adjacent, but can't walk through them
+        # - Stations (assembler/chest/charger): Can only interact from ADJACENT
+        # - EXTRACTORS: Agent uses from ADJACENT cells (like stations)
         #
-        # DEAD_END is REMOVED - it's just a marker for pathfinding heuristics
+        # TRAVERSABLE cells include:
+        # - FREE: Regular walkable cells
+        # - DEAD_END: Just a marker, not a physical obstacle
         return cell_type not in (
             MapCellType.UNKNOWN,
             MapCellType.WALL,
             # MapCellType.DEAD_END,  # REMOVED - agent needs to walk back through marked dead-ends!
-            MapCellType.CHARGER,
-            MapCellType.ASSEMBLER,
-            MapCellType.CHEST,
-            MapCellType.CARBON_EXTRACTOR,
-            MapCellType.OXYGEN_EXTRACTOR,
-            MapCellType.GERMANIUM_EXTRACTOR,
-            MapCellType.SILICON_EXTRACTOR
+            MapCellType.CHARGER,           # Stand ADJACENT to use
+            MapCellType.ASSEMBLER,         # Stand ADJACENT to use
+            MapCellType.CHEST,             # Stand ADJACENT to use
+            MapCellType.CARBON_EXTRACTOR,  # Stand ADJACENT to use
+            MapCellType.OXYGEN_EXTRACTOR,  # Stand ADJACENT to use
+            MapCellType.GERMANIUM_EXTRACTOR,  # Stand ADJACENT to use
+            MapCellType.SILICON_EXTRACTOR  # Stand ADJACENT to use
         )
 
     def is_reachable_adjacent(self, row: int, col: int) -> bool:
@@ -336,15 +356,10 @@ class MapManager:
         # UNKNOWN cells ARE reachable (we can explore them)
         # Stations/extractors ARE reachable (you move TO them to use them)
         # FREE cells are obviously reachable
-        return cell_type not in (
-            MapCellType.WALL,
-            MapCellType.DEAD_END
-        )
+        return cell_type not in (MapCellType.WALL, MapCellType.DEAD_END)
 
     def get_nearest_object(
-        self,
-        current_pos: tuple[int, int],
-        object_type: str
+        self, current_pos: tuple[int, int], object_type: str
     ) -> Optional[tuple[int, int]]:
         """Find nearest object of specified type.
 
@@ -376,7 +391,7 @@ class MapManager:
         nearest = min(
             object_set,
             key=lambda pos: abs(pos[0] - current_pos[0]) + abs(pos[1] - current_pos[1]),
-            default=None
+            default=None,
         )
         return nearest
 

@@ -38,11 +38,13 @@ def main():
     # Build results table
     console.print("\n[bold cyan]RESULTS:[/bold cyan]")
 
-    table = create_results_table([
-        ("Map", "left", ""),
-        ("Hearts", "right", "yellow"),
-        ("Status", "center", ""),
-    ])
+    table = create_results_table(
+        [
+            ("Map", "left", ""),
+            ("Hearts", "right", "yellow"),
+            ("Status", "center", ""),
+        ]
+    )
 
     for mission_name in MAPS_TO_TEST:
         display_name = DISPLAY_NAMES.get(mission_name, mission_name)
@@ -50,7 +52,11 @@ def main():
 
         if mission_stats:
             hearts = f"{mission_stats.avg_hearts:.0f}"
-            status = "[green]✓ PASS[/green]" if mission_stats.avg_hearts > 0 else "[red]✗ FAIL[/red]"
+            status = (
+                "[green]✓ PASS[/green]"
+                if mission_stats.avg_hearts > 0
+                else "[red]✗ FAIL[/red]"
+            )
         else:
             hearts = "0"
             status = "[red]✗ FAIL[/red]"
@@ -62,10 +68,14 @@ def main():
     # Summary
     successes = sum(1 for s in stats.values() if s.avg_hearts > 0)
     pct = 100 * successes / len(MAPS_TO_TEST)
-    console.print(f"\n[bold]Success rate: {successes}/{len(MAPS_TO_TEST)} maps ({pct:.0f}%)[/bold]")
+    console.print(
+        f"\n[bold]Success rate: {successes}/{len(MAPS_TO_TEST)} maps ({pct:.0f}%)[/bold]"
+    )
 
     # Failure analysis
-    failing = [DISPLAY_NAMES.get(name, name) for name, s in stats.items() if s.avg_hearts == 0]
+    failing = [
+        DISPLAY_NAMES.get(name, name) for name, s in stats.items() if s.avg_hearts == 0
+    ]
     if failing:
         console.print("\n[bold cyan]FAILURE ANALYSIS:[/bold cyan]")
         console.print("[red]Maps that failed to score hearts:[/red]")

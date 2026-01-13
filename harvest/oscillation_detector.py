@@ -7,6 +7,7 @@ Detects when navigation/pathfinding is failing, causing agents to:
 
 Note: Agents CANNOT get physically stuck in cogames - moves into obstacles
 simply fail. What appears as "stuck" is actually repeated navigation failures."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -39,7 +40,7 @@ class OscillationDetector:
         """
         self._logger = logger
 
-    def detect_stuck_in_loop(self, state: HarvestState) -> bool:
+    def detect_nav_failure_loop(self, state: HarvestState) -> bool:
         """Detect if navigation is failing due to position oscillation.
 
         Checks if agent is revisiting the same small set of positions
@@ -91,10 +92,10 @@ class OscillationDetector:
 
         return False
 
-    def detect_stuck_in_small_area(
+    def detect_nav_failure_small_area(
         self,
         state: HarvestState,
-        check_window: int = 50  # Increased from 30 for large maps
+        check_window: int = 50,  # Increased from 30 for large maps
     ) -> bool:
         """Detect if navigation is failing due to small area constraint.
 
@@ -137,10 +138,7 @@ class OscillationDetector:
         return False
 
     def detect_no_exploration_progress(
-        self,
-        state: HarvestState,
-        map_manager,
-        steps_threshold: int = 50
+        self, state: HarvestState, map_manager, steps_threshold: int = 50
     ) -> bool:
         """Detect if navigation is failing to make exploration progress.
 
@@ -180,10 +178,8 @@ class OscillationDetector:
 
         return False
 
-    def detect_stuck_at_position(
-        self,
-        state: HarvestState,
-        steps_threshold: int = 10
+    def detect_nav_failure_stationary(
+        self, state: HarvestState, steps_threshold: int = 10
     ) -> bool:
         """Detect if navigation is failing to produce any movement.
 
@@ -259,10 +255,7 @@ class OscillationDetector:
 
         return hash((token_count, token_values))
 
-    def choose_escape_direction(
-        self,
-        state: HarvestState
-    ) -> str:
+    def choose_escape_direction(self, state: HarvestState) -> str:
         """Choose a direction to escape from navigation failure.
 
         Uses cyclic direction selection to systematically try all directions.
@@ -282,17 +275,19 @@ class OscillationDetector:
                 next_idx = (current_idx + 1) % 4
                 escape_direction = directions[next_idx]
             except ValueError:
-                escape_direction = directions[state.stuck_direction_idx % 4]
+                escape_direction = directions[state.nav_escape_direction_idx % 4]
         else:
-            # Use stuck direction index to cycle through directions
-            escape_direction = directions[state.stuck_direction_idx % 4]
+            # Use nav escape direction index to cycle through directions
+            escape_direction = directions[state.nav_escape_direction_idx % 4]
 
-        state.stuck_direction_idx = (state.stuck_direction_idx + 1) % 4
+        state.nav_escape_direction_idx = (state.nav_escape_direction_idx + 1) % 4
 
-        self._logger.info(f"  ESCAPE: Chose direction {escape_direction} to escape navigation failure")
+        self._logger.info(
+            f"  ESCAPE: Chose direction {escape_direction} to escape navigation failure"
+        )
         return escape_direction
 
-    def reset_stuck_detection(self, state: HarvestState):
+    def reset_nav_failure_detection(self, state: HarvestState):
         """Reset navigation failure detection counters.
 
         Call this when agent successfully completes navigation or reaches a goal.
@@ -302,14 +297,11 @@ class OscillationDetector:
         """
         state.consecutive_failed_moves = 0
         state.same_observation_count = 0
-        state.stuck_recovery_active = False
+        state.nav_failure_recovery_active = False
         state.forced_exploration_direction = None
 
     def mark_dead_end(
-        self,
-        state: HarvestState,
-        position: tuple[int, int],
-        map_manager
+        self, state: HarvestState, position: tuple[int, int], map_manager
     ):
         """Mark a position as a dead end to avoid returning.
 
@@ -324,7 +316,9 @@ class OscillationDetector:
         if position not in state.dead_end_positions:
             # Check if position has important objects
             if self._has_important_object(position, map_manager):
-                self._logger.info(f"  DEAD-END: NOT marking {position} as dead-end (has important object)")
+                self._logger.info(
+                    f"  DEAD-END: NOT marking {position} as dead-end (has important object)"
+                )
                 return
 
             state.dead_end_positions.add(position)
@@ -332,9 +326,7 @@ class OscillationDetector:
             self._logger.info(f"  DEAD-END: Marked {position} as dead end")
 
     def is_making_progress(
-        self,
-        state: HarvestState,
-        steps_threshold: int = 20
+        self, state: HarvestState, steps_threshold: int = 20
     ) -> bool:
         """Check if agent has moved recently.
 

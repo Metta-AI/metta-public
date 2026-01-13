@@ -38,7 +38,9 @@ def main():
     console = Console()
 
     total_tasks = len(MISSION_LIST) * EPISODES
-    console.print("[bold cyan]HarvestPolicy Comprehensive ALB Evaluation (Parallel)[/bold cyan]")
+    console.print(
+        "[bold cyan]HarvestPolicy Comprehensive ALB Evaluation (Parallel)[/bold cyan]"
+    )
     console.print(
         f"[yellow]Testing {len(MISSION_LIST)} missions × {EPISODES} episodes "
         f"= {total_tasks} parallel tasks[/yellow]\n"
@@ -67,12 +69,14 @@ def main():
     # Compute stats and build table
     console.print("\n[bold cyan]Results Summary:[/bold cyan]\n")
 
-    table = create_results_table([
-        ("Mission", "left", "cyan"),
-        ("Reward", "right", "green"),
-        ("Hearts", "right", "yellow"),
-        ("Success", "center", ""),
-    ])
+    table = create_results_table(
+        [
+            ("Mission", "left", "cyan"),
+            ("Reward", "right", "green"),
+            ("Hearts", "right", "yellow"),
+            ("Success", "center", ""),
+        ]
+    )
 
     all_stats = []
     total_reward = 0.0
@@ -108,11 +112,15 @@ def main():
 
     # Summary statistics
     avg_reward = total_reward / len(MISSION_LIST) if MISSION_LIST else 0
-    success_rate = (successful_missions / len(MISSION_LIST) * 100) if MISSION_LIST else 0
+    success_rate = (
+        (successful_missions / len(MISSION_LIST) * 100) if MISSION_LIST else 0
+    )
 
     console.print("\n[bold]Overall Performance:[/bold]")
     console.print(f"  Average Reward: {avg_reward:.2f}")
-    console.print(f"  Success Rate: {success_rate:.1f}% ({successful_missions}/{len(MISSION_LIST)} missions)")
+    console.print(
+        f"  Success Rate: {success_rate:.1f}% ({successful_missions}/{len(MISSION_LIST)} missions)"
+    )
 
     # Failure analysis
     print_failure_analysis(all_stats, console)

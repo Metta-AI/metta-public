@@ -20,7 +20,9 @@ def main():
     console = Console()
 
     console.print("[bold cyan]Quick Test - 4 Key Missions (Parallel)[/bold cyan]")
-    console.print(f"[yellow]{len(MISSIONS)} missions × 1 episode = {len(MISSIONS)} parallel tasks[/yellow]\n")
+    console.print(
+        f"[yellow]{len(MISSIONS)} missions × 1 episode = {len(MISSIONS)} parallel tasks[/yellow]\n"
+    )
 
     # Run parallel evaluation
     _, stats = quick_eval(
@@ -32,11 +34,13 @@ def main():
     # Results table
     console.print("\n[bold cyan]═══ RESULTS ═══[/bold cyan]\n")
 
-    table = create_results_table([
-        ("Mission", "left", "cyan"),
-        ("Hearts", "right", "yellow"),
-        ("Status", "center", ""),
-    ])
+    table = create_results_table(
+        [
+            ("Mission", "left", "cyan"),
+            ("Hearts", "right", "yellow"),
+            ("Status", "center", ""),
+        ]
+    )
 
     for mission_name in MISSIONS:
         mission_stats = stats.get(mission_name)

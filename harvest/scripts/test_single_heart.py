@@ -17,7 +17,9 @@ def main():
     console = Console()
 
     console.print("[bold cyan]Testing Heart Scoring (Parallel)[/bold cyan]")
-    console.print(f"[yellow]Testing {len(TEST_SEEDS)} seeds in parallel on {MISSION}[/yellow]\n")
+    console.print(
+        f"[yellow]Testing {len(TEST_SEEDS)} seeds in parallel on {MISSION}[/yellow]\n"
+    )
 
     # Run parallel evaluation across all seeds
     results, stats = quick_eval(
@@ -34,17 +36,20 @@ def main():
         successes = mission_stats.successful_seeds
         total = mission_stats.seeds_tested
 
-        console.print(f"  Success rate: {successes}/{total} ({100*successes/total:.0f}%)")
+        console.print(
+            f"  Success rate: {successes}/{total} ({100*successes/total:.0f}%)"
+        )
 
         # Find which seeds worked
         working_seeds = [
-            r.task.seed for r in results
-            if r.success and r.hearts_gained > 0
+            r.task.seed for r in results if r.success and r.hearts_gained > 0
         ]
 
         if working_seeds:
             console.print(f"  Working seeds: {working_seeds}")
-            console.print("\n[bold green]✓ Policy CAN score hearts on some randomized maps![/bold green]")
+            console.print(
+                "\n[bold green]✓ Policy CAN score hearts on some randomized maps![/bold green]"
+            )
         else:
             console.print("\n[bold red]✗ Policy failed on all tested seeds[/bold red]")
     else:

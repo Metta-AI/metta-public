@@ -3,6 +3,7 @@
 Scans observations to discover stations (chargers, assemblers, chests)
 and resource extractors, tracking their positions and states.
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -40,10 +41,7 @@ class ObjectDiscovery:
         self._logger = logger
 
     def discover_objects_from_observation(
-        self,
-        state: HarvestState,
-        obs: AgentObservation,
-        tag_names: dict[int, str]
+        self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]
     ):
         """Scan observation and discover all objects.
 
@@ -71,7 +69,12 @@ class ObjectDiscovery:
             # CRITICAL FIX: Reject objects with invalid positions (position drift detection)
             # If position has drifted, calculated world positions will be wrong
             # Don't discover objects with negative or out-of-bounds positions
-            if world_r < 0 or world_r >= state.map_height or world_c < 0 or world_c >= state.map_width:
+            if (
+                world_r < 0
+                or world_r >= state.map_height
+                or world_c < 0
+                or world_c >= state.map_width
+            ):
                 self._logger.debug(
                     f"  DRIFT: Rejecting {tag_name} at invalid position ({world_r}, {world_c})"
                 )
@@ -87,13 +90,21 @@ class ObjectDiscovery:
 
             # Discover extractors
             elif "carbon_extractor" in tag_name:
-                self._discover_extractor(state, world_r, world_c, "carbon", tok.location)
+                self._discover_extractor(
+                    state, world_r, world_c, "carbon", tok.location
+                )
             elif "oxygen_extractor" in tag_name:
-                self._discover_extractor(state, world_r, world_c, "oxygen", tok.location)
+                self._discover_extractor(
+                    state, world_r, world_c, "oxygen", tok.location
+                )
             elif "germanium_extractor" in tag_name:
-                self._discover_extractor(state, world_r, world_c, "germanium", tok.location)
+                self._discover_extractor(
+                    state, world_r, world_c, "germanium", tok.location
+                )
             elif "silicon_extractor" in tag_name:
-                self._discover_extractor(state, world_r, world_c, "silicon", tok.location)
+                self._discover_extractor(
+                    state, world_r, world_c, "silicon", tok.location
+                )
 
     def _discover_charger(self, state: HarvestState, row: int, col: int):
         """Discover a charger station.
@@ -187,7 +198,7 @@ class ObjectDiscovery:
         row: int,
         col: int,
         resource_type: str,
-        obs_location: tuple[int, int]
+        obs_location: tuple[int, int],
     ):
         """Discover a resource extractor.
 
@@ -207,19 +218,23 @@ class ObjectDiscovery:
             if extractor.position == pos:
                 # Update extractor state from observation
                 if state.current_obs is not None:
-                    self._update_extractor_state(extractor, state.current_obs, obs_location)
+                    self._update_extractor_state(
+                        extractor, state.current_obs, obs_location
+                    )
 
                 # INTELLIGENT MEMORY UPDATE: Refresh extractor metadata
                 cooldown_end_step = state.step_count + extractor.cooldown_remaining
                 if pos in state.extractor_memory:
                     # Update existing memory entry
-                    state.extractor_memory[pos].update({
-                        'cooldown_end_step': cooldown_end_step,
-                        'last_seen_step': state.step_count,
-                        'cooldown_remaining': extractor.cooldown_remaining,
-                        'clipped': extractor.clipped,
-                        'remaining_uses': extractor.remaining_uses
-                    })
+                    state.extractor_memory[pos].update(
+                        {
+                            "cooldown_end_step": cooldown_end_step,
+                            "last_seen_step": state.step_count,
+                            "cooldown_remaining": extractor.cooldown_remaining,
+                            "clipped": extractor.clipped,
+                            "remaining_uses": extractor.remaining_uses,
+                        }
+                    )
                 return
 
         # New extractor - discover it
@@ -227,7 +242,7 @@ class ObjectDiscovery:
             position=pos,
             resource_type=resource_type,
             last_seen_step=state.step_count,
-            times_used=0
+            times_used=0,
         )
 
         # Read extractor state from observation
@@ -240,13 +255,13 @@ class ObjectDiscovery:
         # INTELLIGENT MEMORY: Store extractor with full metadata for smart routing
         cooldown_end_step = state.step_count + extractor.cooldown_remaining
         state.extractor_memory[pos] = {
-            'resource_type': resource_type,
-            'cooldown_end_step': cooldown_end_step,
-            'last_seen_step': state.step_count,
-            'times_used': 0,
-            'cooldown_remaining': extractor.cooldown_remaining,
-            'clipped': extractor.clipped,
-            'remaining_uses': extractor.remaining_uses
+            "resource_type": resource_type,
+            "cooldown_end_step": cooldown_end_step,
+            "last_seen_step": state.step_count,
+            "times_used": 0,
+            "cooldown_remaining": extractor.cooldown_remaining,
+            "clipped": extractor.clipped,
+            "remaining_uses": extractor.remaining_uses,
         }
 
         # SCARCITY DETECTION: Update after discovering new extractor
@@ -263,7 +278,7 @@ class ObjectDiscovery:
         self,
         extractor: ExtractorInfo,
         obs: AgentObservation,
-        obs_location: tuple[int, int]
+        obs_location: tuple[int, int],
     ):
         """Update extractor state from observation tokens.
 
@@ -290,10 +305,7 @@ class ObjectDiscovery:
                 extractor.remaining_uses = tok.value
 
     def discover_heart_recipe(
-        self,
-        state: HarvestState,
-        obs: AgentObservation,
-        tag_names: dict[int, str]
+        self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]
     ):
         """Discover heart crafting recipe from assembler.
 
@@ -386,7 +398,7 @@ class ObjectDiscovery:
             "carbon": len(state.extractors.get("carbon", [])),
             "oxygen": len(state.extractors.get("oxygen", [])),
             "germanium": len(state.extractors.get("germanium", [])),
-            "silicon": len(state.extractors.get("silicon", []))
+            "silicon": len(state.extractors.get("silicon", [])),
         }
 
         # Mark resources with ≤2 extractors as scarce

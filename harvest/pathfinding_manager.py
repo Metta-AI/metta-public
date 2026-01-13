@@ -1,8 +1,9 @@
 """Pathfinding and navigation manager for harvest agents.
 
 Manages pathfinding, exploration, and navigation to goals.
-Handles path caching, frontier exploration, and stuck recovery.
+Handles path caching, frontier exploration, and nav failure recovery.
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
@@ -25,10 +26,15 @@ class PathfindingManager:
     - Find paths to goals using A* pathfinding
     - Manage path caching for efficiency
     - Execute frontier-based exploration
-    - Handle stuck recovery and alternative routes
+    - Handle nav failure recovery and alternative routes
     """
 
-    def __init__(self, logger, actions: dict[str, Action], move_deltas: dict[str, tuple[int, int]]):
+    def __init__(
+        self,
+        logger,
+        actions: dict[str, Action],
+        move_deltas: dict[str, tuple[int, int]],
+    ):
         """Initialize pathfinding manager.
 
         Args:
@@ -45,7 +51,7 @@ class PathfindingManager:
         state: HarvestState,
         goal: tuple[int, int],
         reach_adjacent: bool = False,
-        use_cache: bool = True
+        use_cache: bool = True,
     ) -> Optional[list[tuple[int, int]]]:
         """Find path to goal using A* pathfinding.
 
@@ -64,7 +70,9 @@ class PathfindingManager:
         if use_cache and self._is_path_cached(state, goal, reach_adjacent):
             path = state.cached_path
             if path and len(path) > 0:
-                self._logger.debug(f"  PATH: Using cached path to {goal} (len={len(path)})")
+                self._logger.debug(
+                    f"  PATH: Using cached path to {goal} (len={len(path)})"
+                )
                 return path
 
         # Import pathfinding functions
@@ -80,7 +88,7 @@ class PathfindingManager:
                 state.agent_occupancy,
                 goal,
                 reach_adjacent,
-                CellType
+                CellType,
             )
 
             if goal_cells:
@@ -91,7 +99,7 @@ class PathfindingManager:
                     state.occupancy,
                     CellType,
                     state.agent_occupancy,
-                    allow_goal_block=False
+                    allow_goal_block=False,
                 )
 
                 # Cache the path
@@ -117,7 +125,7 @@ class PathfindingManager:
                 current_pos,
                 goal_cells,
                 allow_goal_block=False,
-                cell_type=CellType
+                cell_type=CellType,
             )
 
             # Cache the path
@@ -129,10 +137,7 @@ class PathfindingManager:
         return None
 
     def _is_path_cached(
-        self,
-        state: HarvestState,
-        goal: tuple[int, int],
-        reach_adjacent: bool
+        self, state: HarvestState, goal: tuple[int, int], reach_adjacent: bool
     ) -> bool:
         """Check if we have a cached path to this goal.
 
@@ -170,7 +175,9 @@ class PathfindingManager:
 
         # Check if immediately adjacent to path start
         for path_pos in state.cached_path[:2]:  # Check first 2 steps of path only
-            manhattan = abs(path_pos[0] - current_pos[0]) + abs(path_pos[1] - current_pos[1])
+            manhattan = abs(path_pos[0] - current_pos[0]) + abs(
+                path_pos[1] - current_pos[1]
+            )
             if manhattan <= 1:  # Immediately adjacent only (tightened from 2)
                 return True
 
@@ -181,7 +188,7 @@ class PathfindingManager:
         state: HarvestState,
         goal: tuple[int, int],
         path: list[tuple[int, int]],
-        reach_adjacent: bool
+        reach_adjacent: bool,
     ):
         """Cache a path for reuse.
 
@@ -195,11 +202,8 @@ class PathfindingManager:
         state.cached_path_target = goal
         state.cached_path_reach_adjacent = reach_adjacent
 
-
     def get_next_move_from_path(
-        self,
-        state: HarvestState,
-        path: list[tuple[int, int]]
+        self, state: HarvestState, path: list[tuple[int, int]]
     ) -> Optional[Action]:
         """Get next move action from a path.
 
@@ -256,10 +260,7 @@ class PathfindingManager:
         return None
 
     def find_exploration_target(
-        self,
-        state: HarvestState,
-        map_manager,
-        exploration_manager
+        self, state: HarvestState, map_manager, exploration_manager
     ) -> Optional[tuple[int, int]]:
         """Find a good exploration target.
 
@@ -286,7 +287,9 @@ class PathfindingManager:
         if target:
             # Commit to this target for longer to avoid oscillation
             state.committed_frontier_target = target
-            state.frontier_target_commitment_steps = 30  # Increased from 10 to reduce direction changes
+            state.frontier_target_commitment_steps = (
+                30  # Increased from 10 to reduce direction changes
+            )
 
             self._logger.debug(f"  EXPLORE: New frontier target {target}")
             return target
@@ -294,10 +297,7 @@ class PathfindingManager:
         return None
 
     def explore_in_direction(
-        self,
-        state: HarvestState,
-        direction: str,
-        map_manager
+        self, state: HarvestState, direction: str, map_manager
     ) -> Optional[Action]:
         """Explore in a specific direction.
 
@@ -323,10 +323,7 @@ class PathfindingManager:
         return None
 
     def navigate_to_position(
-        self,
-        state: HarvestState,
-        target: tuple[int, int],
-        reach_adjacent: bool = False
+        self, state: HarvestState, target: tuple[int, int], reach_adjacent: bool = False
     ) -> Optional[Action]:
         """Navigate to a position.
 
@@ -349,10 +346,7 @@ class PathfindingManager:
         return None
 
     def is_at_position(
-        self,
-        state: HarvestState,
-        target: tuple[int, int],
-        reach_adjacent: bool = False
+        self, state: HarvestState, target: tuple[int, int], reach_adjacent: bool = False
     ) -> bool:
         """Check if at target position.
 
@@ -383,11 +377,7 @@ class PathfindingManager:
         state.cached_path_target = None
         state.cached_path_reach_adjacent = False
 
-    def estimate_distance(
-        self,
-        pos1: tuple[int, int],
-        pos2: tuple[int, int]
-    ) -> int:
+    def estimate_distance(self, pos1: tuple[int, int], pos2: tuple[int, int]) -> int:
         """Estimate distance between two positions (Manhattan distance).
 
         Args:
@@ -400,10 +390,7 @@ class PathfindingManager:
         return abs(pos1[0] - pos2[0]) + abs(pos1[1] - pos2[1])
 
     def choose_exploration_direction(
-        self,
-        state: HarvestState,
-        map_manager,
-        deadend_manager=None
+        self, state: HarvestState, map_manager, deadend_manager=None
     ) -> Optional[str]:
         """Choose a direction for exploration with comprehensive dead-end escape.
 
@@ -423,20 +410,28 @@ class PathfindingManager:
 
         # PHASE 2: Check if we need to backtrack to a junction
         if state.backtrack_target_junction and state.backtrack_path:
-            # Check if we're stuck oscillating - if so, abandon backtracking
+            # Check if we're oscillating (nav failure) - if so, abandon backtracking
             if len(state.position_history) >= 5:
                 recent_positions = state.position_history[-5:]
-                if len(set(recent_positions)) <= 2:  # Oscillating between 2 or fewer positions
-                    self._logger.warning("  🚫 BACKTRACK: Abandoned due to oscillation, clearing target")
+                if (
+                    len(set(recent_positions)) <= 2
+                ):  # Oscillating between 2 or fewer positions
+                    self._logger.warning(
+                        "  🚫 BACKTRACK: Abandoned due to oscillation, clearing target"
+                    )
                     state.backtrack_target_junction = None
                     state.backtrack_path = None
                     state.in_dead_end_corridor = False
                 else:
-                    self._logger.debug(f"  🔙 BACKTRACK MODE: Navigating to junction {state.backtrack_target_junction}")
+                    self._logger.debug(
+                        f"  🔙 BACKTRACK MODE: Navigating to junction {state.backtrack_target_junction}"
+                    )
                     action = (
                         deadend_manager.execute_backtrack(
                             state, state.backtrack_target_junction, state.backtrack_path
-                        ) if deadend_manager else None
+                        )
+                        if deadend_manager
+                        else None
                     )
                     if action:
                         return action.name.replace("move_", "")
@@ -446,12 +441,16 @@ class PathfindingManager:
         if deadend_manager:
             exits = deadend_manager._count_exits(current_pos, map_manager)
             if exits >= 3:
-                untried_dir = deadend_manager.choose_untried_direction_from_junction(state, map_manager)
+                untried_dir = deadend_manager.choose_untried_direction_from_junction(
+                    state, map_manager
+                )
                 if untried_dir:
                     return untried_dir
 
         # PHASE 4: Detect if we're in a dead-end corridor
-        if deadend_manager and deadend_manager.is_in_dead_end_corridor(state, map_manager):
+        if deadend_manager and deadend_manager.is_in_dead_end_corridor(
+            state, map_manager
+        ):
             self._logger.info(f"  🚨 DEAD-END CORRIDOR: Detected at {current_pos}")
             state.in_dead_end_corridor = True
 
@@ -491,12 +490,14 @@ class PathfindingManager:
 
         # Define opposite directions for anti-oscillation
         opposite_dirs = {
-            "north": "south", "south": "north",
-            "east": "west", "west": "east"
+            "north": "south",
+            "south": "north",
+            "east": "west",
+            "west": "east",
         }
 
         best_direction = None
-        best_score = -float('inf')
+        best_score = -float("inf")
 
         for direction, (dr, dc) in self._move_deltas.items():
             target_r = current_pos[0] + dr
@@ -529,19 +530,22 @@ class PathfindingManager:
                     look_r = target_r + look_dr
                     look_c = target_c + look_dc
 
-                    if 0 <= look_r < map_manager.map_height and 0 <= look_c < map_manager.map_width:
+                    if (
+                        0 <= look_r < map_manager.map_height
+                        and 0 <= look_c < map_manager.map_width
+                    ):
                         if map_manager.grid[look_r][look_c] == MapCellType.UNKNOWN:
                             score += 1
 
             # ANTI-OSCILLATION: Penalize direction reversal, but not too heavily
             # Check both last_exploration_direction (from exploration manager)
             # and committed_exploration_direction (from pathfinding manager)
-            last_dir = getattr(state, 'last_exploration_direction', None)
+            last_dir = getattr(state, "last_exploration_direction", None)
             if last_dir and direction == opposite_dirs.get(last_dir):
                 score -= 50  # Moderate penalty to discourage but not block reversal
 
             # Also check committed direction that just expired
-            committed_dir = getattr(state, 'committed_exploration_direction', None)
+            committed_dir = getattr(state, "committed_exploration_direction", None)
             if committed_dir and direction == opposite_dirs.get(committed_dir):
                 score -= 50  # Moderate penalty
 
@@ -561,7 +565,9 @@ class PathfindingManager:
 
         # DEAD END ESCAPE: If still no direction (completely trapped), backtrack
         if not best_direction and len(state.position_history) > 1:
-            self._logger.info(f"  🚪 DEAD END: All directions blocked at {current_pos}, backtracking...")
+            self._logger.info(
+                f"  🚪 DEAD END: All directions blocked at {current_pos}, backtracking..."
+            )
 
             # Don't mark positions with extractors/stations as dead-ends
             if not self._has_important_object(current_pos, map_manager):
@@ -569,7 +575,9 @@ class PathfindingManager:
                 map_manager.mark_dead_end(current_pos[0], current_pos[1])
                 state.dead_end_positions.add(current_pos)
             else:
-                self._logger.info(f"  🎯 DEAD END: NOT marking {current_pos} (has important object)")
+                self._logger.info(
+                    f"  🎯 DEAD END: NOT marking {current_pos} (has important object)"
+                )
 
             # Find the direction to the most recent position in history
             # that is NOT the current position and IS traversable
@@ -619,13 +627,22 @@ class PathfindingManager:
                 test_c = current_pos[1] + dc
 
                 # Check if position is valid
-                if 0 <= test_r < map_manager.map_height and 0 <= test_c < map_manager.map_width:
+                if (
+                    0 <= test_r < map_manager.map_height
+                    and 0 <= test_c < map_manager.map_width
+                ):
                     cell_type = map_manager.grid[test_r][test_c]
-                    cell_name = cell_type.name if hasattr(cell_type, 'name') else str(cell_type)
+                    cell_name = (
+                        cell_type.name if hasattr(cell_type, "name") else str(cell_type)
+                    )
                     is_reach = map_manager.is_reachable_adjacent(test_r, test_c)
-                    self._logger.info(f"    {direction} -> ({test_r},{test_c}): type={cell_name}, reachable={is_reach}")
+                    self._logger.info(
+                        f"    {direction} -> ({test_r},{test_c}): type={cell_name}, reachable={is_reach}"
+                    )
                 else:
-                    self._logger.info(f"    {direction} -> ({test_r},{test_c}): OUT OF BOUNDS")
+                    self._logger.info(
+                        f"    {direction} -> ({test_r},{test_c}): OUT OF BOUNDS"
+                    )
 
             # Debug: check what's blocking us
             for direction, (dr, dc) in self._move_deltas.items():
@@ -637,16 +654,24 @@ class PathfindingManager:
 
                 if is_reach:
                     best_direction = direction
-                    self._logger.info(f"  🎲 RANDOM MOVE: Going {best_direction} to ({test_r},{test_c})")
+                    self._logger.info(
+                        f"  🎲 RANDOM MOVE: Going {best_direction} to ({test_r},{test_c})"
+                    )
                     # Clear dead-end markers near this position to allow re-exploration
                     state.dead_end_positions.discard((test_r, test_c))
                     break
 
             if not best_direction:
-                self._logger.error(f"  💀 COMPLETELY TRAPPED: No reachable directions at {current_pos}!")
+                self._logger.error(
+                    f"  💀 COMPLETELY TRAPPED: No reachable directions at {current_pos}!"
+                )
                 # Additional diagnostic: check if we've been incorrectly marking cells as DEAD_END
-                self._logger.error(f"  Dead-end positions count: {len(state.dead_end_positions)}")
-                self._logger.error(f"  Recent position history: {state.position_history[-10:]}")
+                self._logger.error(
+                    f"  Dead-end positions count: {len(state.dead_end_positions)}"
+                )
+                self._logger.error(
+                    f"  Recent position history: {state.position_history[-10:]}"
+                )
 
                 # ESCAPE: When completely trapped, clear dead-end markers and try backtracking
                 if len(state.position_history) >= 3:
@@ -656,19 +681,28 @@ class PathfindingManager:
 
                     # Try to backtrack to a previous position
                     for i in range(min(5, len(state.position_history) - 1)):
-                        prev_pos = state.position_history[-(i + 2)]  # Skip current position
+                        prev_pos = state.position_history[
+                            -(i + 2)
+                        ]  # Skip current position
                         if prev_pos != current_pos:
                             # Calculate direction to previous position
                             dr = prev_pos[0] - current_pos[0]
                             dc = prev_pos[1] - current_pos[1]
 
                             # Find matching direction
-                            for direction, (delta_r, delta_c) in self._move_deltas.items():
+                            for direction, (
+                                delta_r,
+                                delta_c,
+                            ) in self._move_deltas.items():
                                 if delta_r == dr and delta_c == dc:
                                     # Check if we can actually move there
-                                    if map_manager.is_traversable(prev_pos[0], prev_pos[1]):
+                                    if map_manager.is_traversable(
+                                        prev_pos[0], prev_pos[1]
+                                    ):
                                         best_direction = direction
-                                        self._logger.warning(f"  🔙 ESCAPE: Backtracking to {prev_pos} via {direction}")
+                                        self._logger.warning(
+                                            f"  🔙 ESCAPE: Backtracking to {prev_pos} via {direction}"
+                                        )
                                         break
 
                             if best_direction:
@@ -676,16 +710,22 @@ class PathfindingManager:
 
                 # LAST RESORT: If still trapped, try ANY direction to force movement
                 if not best_direction:
-                    self._logger.warning("  ⚠️ LAST RESORT: Trying any direction to escape")
+                    self._logger.warning(
+                        "  ⚠️ LAST RESORT: Trying any direction to escape"
+                    )
                     for direction in ["north", "south", "east", "west"]:
                         best_direction = direction
-                        self._logger.warning(f"  🎲 DESPERATE MOVE: Attempting {direction}")
+                        self._logger.warning(
+                            f"  🎲 DESPERATE MOVE: Attempting {direction}"
+                        )
                         break
 
         if best_direction:
             # Commit to this direction to avoid oscillation, but not too long to avoid traps
             state.committed_exploration_direction = best_direction
-            state.committed_direction_steps = 5  # Short commitment to allow quick pivot from dead ends
+            state.committed_direction_steps = (
+                5  # Short commitment to allow quick pivot from dead ends
+            )
             # Track for anti-oscillation in future direction choices
             state.last_exploration_direction = best_direction
 

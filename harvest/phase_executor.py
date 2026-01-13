@@ -55,7 +55,7 @@ class PhaseExecutor:
         deadend_manager,  # DeadEndEscapeManager
         actions,  # PolicyEnvInterface.actions
         move_deltas: dict[str, tuple[int, int]],
-        logger = None,  # Logger instance (optional)
+        logger=None,  # Logger instance (optional)
     ):
         """Initialize the phase executor with manager dependencies.
 
@@ -80,9 +80,13 @@ class PhaseExecutor:
         self.deadend_manager = deadend_manager
         self.actions = actions
         self.move_deltas = move_deltas
-        self._logger = logger if logger is not None else logging.getLogger("PhaseExecutor")
+        self._logger = (
+            logger if logger is not None else logging.getLogger("PhaseExecutor")
+        )
 
-    def execute_phase(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
+    def execute_phase(
+        self, state: HarvestState, obs: "AgentObservation"
+    ) -> tuple[str, str]:
         """Execute the current phase and return the next action.
 
         This is the main dispatcher that delegates to phase-specific methods.
@@ -110,12 +114,14 @@ class PhaseExecutor:
             state.cached_path_target = None
             # Note: Position will be updated by triangulation in next observation processing
 
-        # STUCK RECOVERY: Escalating recovery with termination fallback
-        if state.stuck_recovery_active:
-            stuck_duration = state.step_count - state.stuck_recovery_start_step
+        # NAV FAILURE RECOVERY: Escalating recovery with termination fallback
+        if state.nav_failure_recovery_active:
+            nav_failure_duration = (
+                state.step_count - state.nav_failure_recovery_start_step
+            )
 
             # ESCALATION LEVEL 1 (0-50 steps): Try exploration directions
-            if stuck_duration <= 50:
+            if nav_failure_duration <= 50:
                 state.cached_path = None
                 state.cached_path_target = None
 
@@ -125,49 +131,69 @@ class PhaseExecutor:
                 )
                 if direction is not None:
                     # Found exploration direction - stay in recovery mode until we actually make progress
-                    # Don't exit recovery immediately or we'll toggle stuck detection every step
-                    return direction, f"stuck_recovery_L1_exploring_{stuck_duration}s"
+                    # Don't exit recovery immediately or we'll toggle nav failure detection every step
+                    return (
+                        direction,
+                        f"nav_failure_recovery_L1_exploring_{nav_failure_duration}s",
+                    )
 
             # ESCALATION LEVEL 2 (51-100 steps): Try random valid moves
-            elif stuck_duration <= 100:
+            elif nav_failure_duration <= 100:
                 import random
+
                 directions = ["north", "south", "east", "west"]
                 random.shuffle(directions)
 
                 for direction in directions:
-                    dr = -1 if direction == "north" else (1 if direction == "south" else 0)
-                    dc = -1 if direction == "west" else (1 if direction == "east" else 0)
+                    dr = (
+                        -1
+                        if direction == "north"
+                        else (1 if direction == "south" else 0)
+                    )
+                    dc = (
+                        -1 if direction == "west" else (1 if direction == "east" else 0)
+                    )
                     test_r, test_c = state.row + dr, state.col + dc
 
                     # Check if direction is valid and not blocked
-                    if (0 <= test_r < state.map_height and 0 <= test_c < state.map_width):
+                    if 0 <= test_r < state.map_height and 0 <= test_c < state.map_width:
                         cell = state.occupancy[test_r][test_c] if state.occupancy else 0
                         if cell != CellType.OBSTACLE.value:
                             self._logger.warning(
-                                f"  🎲 ESCALATION L2: Random move {direction} (stuck {stuck_duration} steps)"
+                                f"  🎲 ESCALATION L2: Random move {direction} "
+                                f"(nav failing {nav_failure_duration} steps)"
                             )
-                            return direction, f"stuck_recovery_random_{stuck_duration}"
+                            return (
+                                direction,
+                                f"nav_failure_recovery_random_{nav_failure_duration}",
+                            )
 
             # ESCALATION LEVEL 3 (101-150 steps): Try navigating back to assembler/charger
-            elif stuck_duration <= 150:
+            elif nav_failure_duration <= 150:
                 assembler_pos = state.stations.get("assembler")
                 charger_pos = state.stations.get("charger")
                 target = assembler_pos if assembler_pos else charger_pos
 
                 if target:
                     self._logger.error(
-                        f"  💀 ESCALATION L3: Attempting navigation to safe zone (stuck {stuck_duration} steps)"
+                        f"  💀 ESCALATION L3: Attempting navigation to safe zone "
+                        f"(nav failing {nav_failure_duration} steps)"
                     )
-                    action = self.pathfinding_manager.navigate_to_position(state, target, reach_adjacent=True)
+                    action = self.pathfinding_manager.navigate_to_position(
+                        state, target, reach_adjacent=True
+                    )
                     if action:
-                        return action.name, f"stuck_recovery_return_to_base_{stuck_duration}"
+                        return (
+                            action.name,
+                            f"nav_failure_recovery_return_to_base_{nav_failure_duration}",
+                        )
 
             # No premature termination - let episode timeout handle it naturally
             # Large maps like machina_1 need 100+ steps for legitimate navigation
-            if stuck_duration > 500:
-                if not getattr(state, 'termination_logged', False):
+            if nav_failure_duration > 500:
+                if not getattr(state, "termination_logged", False):
                     self._logger.warning(
-                        f"  ⚠️  LONG RECOVERY: Stuck for {stuck_duration} steps, still trying to recover..."
+                        f"  ⚠️  LONG RECOVERY: Stuck for {nav_failure_duration} steps, still trying to recover..."
                     )
                     state.termination_logged = True
 
@@ -183,14 +209,16 @@ class PhaseExecutor:
         else:
             return "noop", f"Unknown phase: {state.phase}"
 
-    def do_gather(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
+    def do_gather(
+        self, state: HarvestState, obs: "AgentObservation"
+    ) -> tuple[str, str]:
         """Execute GATHER phase: collect all resources (carbon, oxygen, germanium, silicon) from extractors.
 
         Strategy:
         1. Check if we have unclaimed extractors for needed resources
         2. Claim the closest unclaimed extractor for the highest priority needed resource
-        3. Navigate to claimed extractor
-        4. Move INTO extractor cell to extract resource
+        3. Navigate ADJACENT to claimed extractor
+        4. Use NOOP while adjacent to extract resource
         5. Coordinate with teammates to avoid claiming same extractor
 
         Args:
@@ -203,8 +231,12 @@ class PhaseExecutor:
         # Determine which resources we need (check ALL 4 resources)
         recipe_carbon = state.heart_recipe.get("carbon", 1) if state.heart_recipe else 1
         recipe_oxygen = state.heart_recipe.get("oxygen", 1) if state.heart_recipe else 1
-        recipe_germanium = state.heart_recipe.get("germanium", 1) if state.heart_recipe else 1
-        recipe_silicon = state.heart_recipe.get("silicon", 1) if state.heart_recipe else 1
+        recipe_germanium = (
+            state.heart_recipe.get("germanium", 1) if state.heart_recipe else 1
+        )
+        recipe_silicon = (
+            state.heart_recipe.get("silicon", 1) if state.heart_recipe else 1
+        )
 
         carbon_needed = state.carbon < recipe_carbon
         oxygen_needed = state.oxygen < recipe_oxygen
@@ -212,7 +244,12 @@ class PhaseExecutor:
         silicon_needed = state.silicon < recipe_silicon
 
         # Check if ALL resources are collected
-        if not carbon_needed and not oxygen_needed and not germanium_needed and not silicon_needed:
+        if (
+            not carbon_needed
+            and not oxygen_needed
+            and not germanium_needed
+            and not silicon_needed
+        ):
             # Should have already transitioned to ASSEMBLE phase
             return "noop", "gather_complete_but_phase_not_updated"
 
@@ -234,7 +271,9 @@ class PhaseExecutor:
         # Find unclaimed extractors for ALL needed resource types
         # Filter out recently blocked extractors (blocked within last 100 steps)
         for resource_type in resource_priority:
-            unclaimed = self.team_coordinator.get_unclaimed_extractors(state, resource_type)
+            unclaimed = self.team_coordinator.get_unclaimed_extractors(
+                state, resource_type
+            )
             for extractor in unclaimed:
                 if extractor.resource_type in (resource_type, f"{resource_type}_a"):
                     # Skip if this extractor was recently blocked
@@ -246,14 +285,21 @@ class PhaseExecutor:
                             # Unblock after 100 steps
                             del state.blocked_extractors[extractor.position]
 
-                    # Skip extractors on cooldown
-                    if hasattr(extractor, 'cooldown_remaining') and extractor.cooldown_remaining > 0:
+                    # CRITICAL FIX: Don't skip extractors with cooldown!
+                    # On machina_1, all extractors show cooldown=255 (likely initialization issue)
+                    # Instead of skipping, just deprioritize them
+                    # The environment will reject the use action if truly on cooldown
+                    # Note: We log cooldown for debugging but still try to use the extractor
+                    if (
+                        hasattr(extractor, "cooldown_remaining")
+                        and extractor.cooldown_remaining > 100
+                    ):
                         self._logger.debug(
-                            f"  ⏳ Skipping extractor at {extractor.position} (cooldown={extractor.cooldown_remaining})"
+                            f"  ⚠️  Extractor at {extractor.position} shows high "
+                            f"cooldown={extractor.cooldown_remaining}, will try anyway"
                         )
-                        continue
 
-                    # Extractors are traversable objects - agents stand ON them to use
+                    # Extractors are non-traversable - agents use them from ADJACENT cells
                     # Don't block extractors near walls, they're valid targets
 
                     target_extractors.append(extractor)
@@ -273,7 +319,9 @@ class PhaseExecutor:
             # Check if we still need this resource
             claimed_resource = my_claim.resource_type.replace("_a", "")  # Remove suffix
             current_amount = getattr(state, claimed_resource, 0)
-            needed_amount = state.heart_recipe.get(claimed_resource, 1) if state.heart_recipe else 1
+            needed_amount = (
+                state.heart_recipe.get(claimed_resource, 1) if state.heart_recipe else 1
+            )
 
             if current_amount >= needed_amount:
                 # We already have enough of this resource - release the claim
@@ -286,14 +334,20 @@ class PhaseExecutor:
             extractor_pos = my_claim.extractor_position
             current_pos = (state.row, state.col)
 
-            # Check if we're ON the extractor (already inside it)
-            if current_pos == extractor_pos:
-                # We're on the extractor - use NOOP to extract
-                return "noop", f"extracting_{my_claim.resource_type}_from_{extractor_pos}"
+            # Check if we're ADJACENT to the extractor
+            # Calculate Manhattan distance
+            distance = abs(current_pos[0] - extractor_pos[0]) + abs(current_pos[1] - extractor_pos[1])
+
+            if distance <= 1:
+                # We're adjacent (or on same spot) - use NOOP to extract
+                return (
+                    "noop",
+                    f"extracting_{my_claim.resource_type}_from_{extractor_pos}",
+                )
             else:
-                # Navigate INTO the extractor (reach_adjacent=False to move into it)
+                # Navigate ADJACENT to the extractor (agents use extractors from adjacent cells)
                 action = self.pathfinding_manager.navigate_to_position(
-                    state, extractor_pos, reach_adjacent=False
+                    state, extractor_pos, reach_adjacent=True
                 )
                 if action:
                     action_name = action.name
@@ -303,9 +357,14 @@ class PhaseExecutor:
                         state, target_pos, 1
                     ):
                         # Try alternative direction
-                        alt_action = self._get_alternative_direction(state, extractor_pos, action_name)
+                        alt_action = self._get_alternative_direction(
+                            state, extractor_pos, action_name
+                        )
                         if alt_action:
-                            return alt_action, "navigate_to_claimed_extractor_avoiding_teammate"
+                            return (
+                                alt_action,
+                                "navigate_to_claimed_extractor_avoiding_teammate",
+                            )
                     # Navigation succeeding - reset failure counter
                     state.current_claim_nav_failures = 0
                     state.last_claim_position = extractor_pos
@@ -314,18 +373,28 @@ class PhaseExecutor:
                     # Path blocked - track failures for THIS specific claim
                     # DEBUG: Log why pathfinding failed
                     import logging
+
                     logger = logging.getLogger("HarvestPolicy")
                     logger.info(
                         f"  ⚠️  PATH BLOCKED to {extractor_pos} from {current_pos}, "
                         f"distance={abs(extractor_pos[0] - current_pos[0]) + abs(extractor_pos[1] - current_pos[1])}"
                     )
                     # Check cells around target
-                    for dr, dc in [(-1,0), (1,0), (0,-1), (0,1)]:
+                    for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
                         check_r, check_c = extractor_pos[0] + dr, extractor_pos[1] + dc
-                        if 0 <= check_r < state.map_height and 0 <= check_c < state.map_width:
+                        if (
+                            0 <= check_r < state.map_height
+                            and 0 <= check_c < state.map_width
+                        ):
                             cell_type = self.map_manager.grid[check_r][check_c]
-                            cell_name = cell_type.name if hasattr(cell_type, 'name') else str(cell_type)
-                            logger.info(f"    Adjacent ({check_r},{check_c}): {cell_name}")
+                            cell_name = (
+                                cell_type.name
+                                if hasattr(cell_type, "name")
+                                else str(cell_type)
+                            )
+                            logger.info(
+                                f"    Adjacent ({check_r},{check_c}): {cell_name}"
+                            )
 
                     if state.last_claim_position != extractor_pos:
                         # New claim - reset counter
@@ -347,14 +416,19 @@ class PhaseExecutor:
                     else:
                         # Keep claim and retry pathfinding - don't release immediately
                         # The agent might just need to wait or position might correct via triangulation
-                        return "noop", f"path_blocked_attempt_{state.current_claim_nav_failures}/5_retrying"
+                        return (
+                            "noop",
+                            f"path_blocked_attempt_{state.current_claim_nav_failures}/5_retrying",
+                        )
 
         # No current claim - use intelligent selector to find best extractor
         if target_extractors:
             current_pos = (state.row, state.col)
 
             # INTELLIGENT SELECTION: Consider scarcity, cooldowns, routing, priority
-            closest = self._select_intelligent_extractor(state, target_extractors, resource_priority)
+            closest = self._select_intelligent_extractor(
+                state, target_extractors, resource_priority
+            )
 
             if closest is None:
                 # Intelligent selector returned None - either wait or explore
@@ -363,10 +437,14 @@ class PhaseExecutor:
                 pass  # Fall through to exploration logic
             else:
                 # We have a valid extractor - claim and navigate to it
-                distance = abs(closest.position[0] - current_pos[0]) + abs(closest.position[1] - current_pos[1])
+                distance = abs(closest.position[0] - current_pos[0]) + abs(
+                    closest.position[1] - current_pos[1]
+                )
                 # Account for pathfinding detours around obstacles + extraction time
                 # Manhattan distance underestimates actual path length by ~30-50%
-                estimated_steps = int(distance * 1.5) + 5  # 1.5x distance + 5 step buffer
+                estimated_steps = (
+                    int(distance * 1.5) + 5
+                )  # 1.5x distance + 5 step buffer
 
                 # Claim the extractor
                 if self.team_coordinator.claim_extractor(
@@ -376,17 +454,24 @@ class PhaseExecutor:
                     state.current_claim_nav_failures = 0
                     state.last_claim_position = closest.position
 
-                    # Check if we're already ON the extractor we just claimed
-                    if current_pos == closest.position:
-                        # Already on the extractor - use it immediately!
-                        return "noop", f"extracting_{closest.resource_type}_from_{closest.position}"
+                    # Check if we're already ADJACENT to the extractor we just claimed
+                    distance = abs(current_pos[0] - closest.position[0]) + abs(current_pos[1] - closest.position[1])
+                    if distance <= 1:
+                        # Already adjacent - use it immediately!
+                        return (
+                            "noop",
+                            f"extracting_{closest.resource_type}_from_{closest.position}",
+                        )
 
-                    # Navigate toward the claimed extractor
+                    # Navigate ADJACENT to the claimed extractor (agents use extractors from adjacent cells)
                     action = self.pathfinding_manager.navigate_to_position(
-                        state, closest.position, reach_adjacent=False  # Move ONTO it
+                        state, closest.position, reach_adjacent=True
                     )
                     if action:
-                        return action.name, f"claimed_and_navigating_to_{closest.resource_type}"
+                        return (
+                            action.name,
+                            f"claimed_and_navigating_to_{closest.resource_type}",
+                        )
                     else:
                         return "noop", "claimed_but_path_blocked"
                 else:
@@ -421,10 +506,15 @@ class PhaseExecutor:
 
         # COOLDOWN CHECK: If we recently forced exploration, don't allow waiting yet
         # This prevents the agent from immediately returning to wait state after timeout
-        if state.exploration_forced_until_step > 0 and state.step_count < state.exploration_forced_until_step:
+        if (
+            state.exploration_forced_until_step > 0
+            and state.step_count < state.exploration_forced_until_step
+        ):
             need_to_explore = True  # Still in cooldown - must explore
             remaining = state.exploration_forced_until_step - state.step_count
-            self._logger.debug(f"  COOLDOWN: Forced exploration active ({remaining} steps remaining)")
+            self._logger.debug(
+                f"  COOLDOWN: Forced exploration active ({remaining} steps remaining)"
+            )
 
         # If we have multiple extractors for all needed resources, wait instead of exploring
         if not need_to_explore:
@@ -437,18 +527,20 @@ class PhaseExecutor:
             # TIMEOUT: If we've been waiting for 10+ steps, give up and explore anyway
             # PERFORMANCE: Reduced from 30 to 10 to avoid wasting time in wait loops
             # This prevents infinite waiting loops when extractors never free up
-            # Also check if we're stuck (stationary) - if so, don't wait
-            is_stuck = (
-                state.stuck_recovery_active or
-                (state.last_motion_step > 0 and (state.step_count - state.last_motion_step) >= 10)
+            # Also check if nav is failing (stationary) - if so, don't wait
+            is_nav_failing = state.nav_failure_recovery_active or (
+                state.last_motion_step > 0
+                and (state.step_count - state.last_motion_step) >= 10
             )
 
-            if waiting_steps >= 10 or is_stuck:
+            if waiting_steps >= 10 or is_nav_failing:
                 self._logger.warning(
                     f"  TIMEOUT: Waited {waiting_steps} steps for extractors, forcing exploration for 50 steps"
                 )
                 state.waiting_for_extractors_since = None  # Reset waiting tracker
-                state.exploration_forced_until_step = state.step_count + 50  # Don't allow waiting for next 50 steps
+                state.exploration_forced_until_step = (
+                    state.step_count + 50
+                )  # Don't allow waiting for next 50 steps
                 need_to_explore = True  # Override - force exploration
             else:
                 # SAFETY CHECK: If we have breadcrumbs but are far from the last one, try to get back
@@ -456,11 +548,15 @@ class PhaseExecutor:
                 if state.breadcrumbs and len(state.breadcrumbs) > 0:
                     current_pos = (state.row, state.col)
                     last_crumb = state.breadcrumbs[-1]
-                    dist_from_last_crumb = abs(current_pos[0] - last_crumb[0]) + abs(current_pos[1] - last_crumb[1])
+                    dist_from_last_crumb = abs(current_pos[0] - last_crumb[0]) + abs(
+                        current_pos[1] - last_crumb[1]
+                    )
 
                     # If we're more than 10 cells from our last known good position, try to return
                     if dist_from_last_crumb > 10:
-                        action = self.pathfinding_manager.navigate_to_position(state, last_crumb)
+                        action = self.pathfinding_manager.navigate_to_position(
+                            state, last_crumb
+                        )
                         if action:
                             self._logger.warning(
                                 f"  LOST NAV: Returning to breadcrumb {last_crumb} (dist={dist_from_last_crumb})"
@@ -472,7 +568,9 @@ class PhaseExecutor:
                 if state.energy < 150 and state.stations["charger"]:
                     # Navigate to charger to recharge while waiting
                     charger_pos = state.stations["charger"]
-                    action = self.pathfinding_manager.navigate_to_position(state, charger_pos)
+                    action = self.pathfinding_manager.navigate_to_position(
+                        state, charger_pos
+                    )
                     if action:
                         return action.name, "recharging_while_waiting_for_extractors"
 
@@ -482,21 +580,29 @@ class PhaseExecutor:
             # If we're exploring, reset the waiting tracker
             state.waiting_for_extractors_since = None
 
-        # When stuck, use forced direction consistently to avoid oscillation
-        if state.stuck_recovery_active and state.forced_exploration_direction:
+        # When nav failing, use forced direction consistently to avoid oscillation
+        if state.nav_failure_recovery_active and state.forced_exploration_direction:
             # Stick with forced direction for at least 10 steps
             steps_in_recovery = state.step_count - state.last_motion_step
             if steps_in_recovery < 10:
-                return state.forced_exploration_direction, "stuck_recovery_forced_direction"
+                return (
+                    state.forced_exploration_direction,
+                    "nav_failure_recovery_forced_direction",
+                )
             else:
                 # After 10 steps, try a new direction
                 directions = ["north", "south", "east", "west"]
                 try:
                     current_idx = directions.index(state.forced_exploration_direction)
-                    state.forced_exploration_direction = directions[(current_idx + 1) % 4]
+                    state.forced_exploration_direction = directions[
+                        (current_idx + 1) % 4
+                    ]
                 except ValueError:
                     state.forced_exploration_direction = directions[0]
-                return state.forced_exploration_direction, "stuck_recovery_new_direction"
+                return (
+                    state.forced_exploration_direction,
+                    "nav_failure_recovery_new_direction",
+                )
 
         # OSCILLATION FIX: Check committed exploration strategy FIRST
         # before trying to find new frontier targets. This prevents rapid
@@ -511,22 +617,32 @@ class PhaseExecutor:
                 state.frontier_target_commitment_steps += 1
                 # Clear commitment after 10 steps or if we reached it (reduced from 20 for faster response)
                 current_pos = (state.row, state.col)
-                if (state.frontier_target_commitment_steps >= 10 or
-                    current_pos == state.committed_frontier_target):
+                if (
+                    state.frontier_target_commitment_steps >= 10
+                    or current_pos == state.committed_frontier_target
+                ):
                     state.committed_frontier_target = None
                     state.frontier_target_commitment_steps = 0
-                return action.name, f"committed_frontier_step_{state.frontier_target_commitment_steps}"
+                return (
+                    action.name,
+                    f"committed_frontier_step_{state.frontier_target_commitment_steps}",
+                )
             else:
                 # Path blocked, clear commitment
                 state.committed_frontier_target = None
                 state.frontier_target_commitment_steps = 0
 
         # 2. If we have a committed random direction, continue with it
-        if (state.committed_exploration_direction is not None and
-            state.committed_direction_steps > 0):
+        if (
+            state.committed_exploration_direction is not None
+            and state.committed_direction_steps > 0
+        ):
             direction = state.committed_exploration_direction
             state.committed_direction_steps -= 1
-            return direction, f"committed_direction_step_{8 - state.committed_direction_steps}/8"
+            return (
+                direction,
+                f"committed_direction_step_{8 - state.committed_direction_steps}/8",
+            )
 
         # 3. No active commitment - choose a NEW strategy and commit to it
         # Try frontier-based exploration first
@@ -561,7 +677,9 @@ class PhaseExecutor:
         # 6. Absolute last resort: nothing to do
         return "noop", "no_exploration_options_available"
 
-    def do_assemble(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
+    def do_assemble(
+        self, state: HarvestState, obs: "AgentObservation"
+    ) -> tuple[str, str]:
         """Execute ASSEMBLE phase: craft hearts at the assembler.
 
         Strategy:
@@ -583,11 +701,14 @@ class PhaseExecutor:
 
         if not in_queue:
             # Enter the queue
-            recipe_carbon = state.heart_recipe.get("carbon", 1) if state.heart_recipe else 1
-            recipe_oxygen = state.heart_recipe.get("oxygen", 1) if state.heart_recipe else 1
+            recipe_carbon = (
+                state.heart_recipe.get("carbon", 1) if state.heart_recipe else 1
+            )
+            recipe_oxygen = (
+                state.heart_recipe.get("oxygen", 1) if state.heart_recipe else 1
+            )
             has_all_resources = (
-                state.carbon >= recipe_carbon and
-                state.oxygen >= recipe_oxygen
+                state.carbon >= recipe_carbon and state.oxygen >= recipe_oxygen
             )
             self.team_coordinator.enter_craft_queue(state, has_all_resources)
 
@@ -603,7 +724,9 @@ class PhaseExecutor:
 
             if assembler_pos:
                 # Stay near but not blocking the assembler
-                distance = abs(assembler_pos[0] - current_pos[0]) + abs(assembler_pos[1] - current_pos[1])
+                distance = abs(assembler_pos[0] - current_pos[0]) + abs(
+                    assembler_pos[1] - current_pos[1]
+                )
                 if distance > 3:
                     # Move closer to assembler area
                     action = self.pathfinding_manager.navigate_to_position(
@@ -612,14 +735,19 @@ class PhaseExecutor:
                     if action:
                         return action.name, "waiting_in_queue_moving_closer"
 
-                return "noop", f"waiting_in_queue_position_{self._get_queue_position(state)}"
+                return (
+                    "noop",
+                    f"waiting_in_queue_position_{self._get_queue_position(state)}",
+                )
             else:
                 # Can't find assembler - explore
                 target = self.pathfinding_manager.find_exploration_target(
                     state, self.map_manager, self.exploration_manager
                 )
                 if target:
-                    action = self.pathfinding_manager.navigate_to_position(state, target)
+                    action = self.pathfinding_manager.navigate_to_position(
+                        state, target
+                    )
                     if action:
                         return action.name, "exploring_for_assembler"
                 return "noop", "waiting_in_queue_no_assembler"
@@ -630,7 +758,9 @@ class PhaseExecutor:
         # Use discovered assembler position from state.stations (more reliable than observation)
         assembler_pos = state.stations.get("assembler")
 
-        self._logger.debug(f"  ASSEMBLER DEBUG: state.stations['assembler'] = {assembler_pos}")
+        self._logger.debug(
+            f"  ASSEMBLER DEBUG: state.stations['assembler'] = {assembler_pos}"
+        )
 
         # Only use observation if we haven't discovered any assembler yet
         if not assembler_pos:
@@ -638,11 +768,15 @@ class PhaseExecutor:
                 obs, self.tag_names, current_pos
             )
             if assembler_pos:
-                self._logger.debug(f"  ASSEMBLER DEBUG: Using observation position: {assembler_pos}")
+                self._logger.debug(
+                    f"  ASSEMBLER DEBUG: Using observation position: {assembler_pos}"
+                )
 
         if assembler_pos:
             # Check distance to assembler
-            manhattan_dist = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
+            manhattan_dist = abs(current_pos[0] - assembler_pos[0]) + abs(
+                current_pos[1] - assembler_pos[1]
+            )
 
             # If we're adjacent (or at same position), try direct move into assembler
             if manhattan_dist == 1:
@@ -653,8 +787,10 @@ class PhaseExecutor:
                 has_teammates = len(state.teammates) > 0
 
                 if current_vibe == "heart_a" and has_teammates:
-                    teammates_with_vibe = self.team_coordinator.count_teammates_with_vibe_near(
-                        state, assembler_pos, current_vibe, radius=2
+                    teammates_with_vibe = (
+                        self.team_coordinator.count_teammates_with_vibe_near(
+                            state, assembler_pos, current_vibe, radius=2
+                        )
                     )
                     total_with_vibe = 1 + teammates_with_vibe  # Self + teammates
 
@@ -664,7 +800,9 @@ class PhaseExecutor:
                         if state.vibe_coordination_wait_start == 0:
                             state.vibe_coordination_wait_start = state.step_count
 
-                        wait_duration = state.step_count - state.vibe_coordination_wait_start
+                        wait_duration = (
+                            state.step_count - state.vibe_coordination_wait_start
+                        )
 
                         # TIMEOUT: If we've waited 20+ steps, give up and try crafting alone
                         # Teammates might not be ready, interested, or able to coordinate
@@ -673,7 +811,9 @@ class PhaseExecutor:
                                 f"  ⏰ VIBE COORDINATION TIMEOUT: Waited {wait_duration} steps, "
                                 f"proceeding without coordination"
                             )
-                            state.vibe_coordination_wait_start = 0  # Reset for next time
+                            state.vibe_coordination_wait_start = (
+                                0  # Reset for next time
+                            )
                             # Continue to crafting (don't return, fall through to move into assembler)
                         else:
                             # Not enough teammates with matching vibe - wait for them
@@ -681,7 +821,10 @@ class PhaseExecutor:
                                 f"  🤝 VIBE COORDINATION: Waiting for teammates with {current_vibe} vibe "
                                 f"(have {total_with_vibe}, need 2+, waited {wait_duration}/20 steps)"
                             )
-                            return "noop", f"waiting_for_vibe_coordination_{total_with_vibe}_of_2"
+                            return (
+                                "noop",
+                                f"waiting_for_vibe_coordination_{total_with_vibe}_of_2",
+                            )
                     else:
                         # Success! We have enough teammates
                         self._logger.info(
@@ -715,37 +858,52 @@ class PhaseExecutor:
                 if target_pos and self.team_coordinator.will_collide_with_teammate(
                     state, target_pos, 1
                 ):
-                    alt_action = self._get_alternative_direction(state, assembler_pos, action_name)
+                    alt_action = self._get_alternative_direction(
+                        state, assembler_pos, action_name
+                    )
                     if alt_action:
                         return alt_action, "navigate_to_assembler_avoiding_teammate"
                 return action_name, f"navigate_to_assembler_{assembler_pos}"
             else:
                 # EMERGENCY NAVIGATION: If pathfinding fails, try multiple recovery strategies
-                # This gives agent a chance to unstuck when normal pathfinding fails
+                # This gives agent a chance to recover when normal pathfinding fails
                 steps_in_assemble = state.step_count - state.assemble_phase_start_step
 
                 # STRATEGY 1: Use breadcrumbs to retrace path back toward base (preferred)
                 if steps_in_assemble >= 30 and state.breadcrumbs:
                     # Find closest breadcrumb and navigate toward it
                     closest_crumb = None
-                    min_dist = float('inf')
+                    min_dist = float("inf")
                     for crumb in state.breadcrumbs:
-                        dist = abs(crumb[0] - current_pos[0]) + abs(crumb[1] - current_pos[1])
-                        if dist < min_dist and dist > 0:  # Don't target current position
+                        dist = abs(crumb[0] - current_pos[0]) + abs(
+                            crumb[1] - current_pos[1]
+                        )
+                        if (
+                            dist < min_dist and dist > 0
+                        ):  # Don't target current position
                             min_dist = dist
                             closest_crumb = crumb
 
-                    if closest_crumb and min_dist <= 20:  # Only if breadcrumb is reasonably close
+                    if (
+                        closest_crumb and min_dist <= 20
+                    ):  # Only if breadcrumb is reasonably close
                         # Try to navigate to this breadcrumb
-                        action = self.pathfinding_manager.navigate_to_position(state, closest_crumb)
+                        action = self.pathfinding_manager.navigate_to_position(
+                            state, closest_crumb
+                        )
                         if action:
                             self._logger.info(
                                 f"  BREADCRUMB NAV: Following breadcrumb to {closest_crumb} (dist={min_dist})"
                             )
-                            return action.name, f"breadcrumb_navigation_to_{closest_crumb}"
+                            return (
+                                action.name,
+                                f"breadcrumb_navigation_to_{closest_crumb}",
+                            )
 
                 # STRATEGY 2: Greedy movement toward assembler (fallback)
-                if steps_in_assemble >= 50:  # After 50 steps stuck, try greedy movement
+                if (
+                    steps_in_assemble >= 50
+                ):  # After 50 steps of nav failure, try greedy movement
                     # Calculate direction toward assembler (simple heuristic)
                     dr = assembler_pos[0] - current_pos[0]
                     dc = assembler_pos[1] - current_pos[1]
@@ -780,7 +938,9 @@ class PhaseExecutor:
                     return action.name, "exploring_for_assembler"
             return "noop", "assembler_not_found"
 
-    def do_deliver(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
+    def do_deliver(
+        self, state: HarvestState, obs: "AgentObservation"
+    ) -> tuple[str, str]:
         """Execute DELIVER phase: deposit hearts in the chest.
 
         Strategy:
@@ -809,7 +969,9 @@ class PhaseExecutor:
 
         if chest_pos:
             # Calculate distance to chest
-            manhattan_dist = abs(current_pos[0] - chest_pos[0]) + abs(current_pos[1] - chest_pos[1])
+            manhattan_dist = abs(current_pos[0] - chest_pos[0]) + abs(
+                current_pos[1] - chest_pos[1]
+            )
             is_on_chest = current_pos == chest_pos
             is_adjacent = manhattan_dist == 1
 
@@ -834,10 +996,10 @@ class PhaseExecutor:
             if is_on_chest:
                 # Already on chest (traversable chest in Training Facility)
                 # Count hearts being deposited (before they're cleared from inventory)
-                hearts_in_inventory = state.inventory.get('heart', 0)
+                hearts_in_inventory = state.inventory.get("heart", 0)
 
                 # Reset delivery failure counter on success
-                if hasattr(state, 'delivery_path_failures'):
+                if hasattr(state, "delivery_path_failures"):
                     state.delivery_path_failures = 0
 
                 # Update hearts counter BEFORE deposit (inventory will be cleared after noop)
@@ -862,21 +1024,25 @@ class PhaseExecutor:
                     if target_pos and self.team_coordinator.will_collide_with_teammate(
                         state, target_pos, 1
                     ):
-                        alt_action = self._get_alternative_direction(state, chest_pos, action_name)
+                        alt_action = self._get_alternative_direction(
+                            state, chest_pos, action_name
+                        )
                         if alt_action:
                             return alt_action, "navigate_to_chest_avoiding_teammate"
                     return action_name, f"navigate_to_chest_{chest_pos}"
                 else:
                     # DELIVERY STUCK RECOVERY: Track failures and clear obstacles
                     # Initialize counter if not present
-                    if not hasattr(state, 'delivery_path_failures'):
+                    if not hasattr(state, "delivery_path_failures"):
                         state.delivery_path_failures = 0
 
                     state.delivery_path_failures += 1
 
                     # After 5 failures, clear dead-ends near chest to enable re-exploration
                     if state.delivery_path_failures == 5:
-                        self._logger.warning(f"  🚨 DELIVERY STUCK: Clearing dead-ends near chest {chest_pos}")
+                        self._logger.warning(
+                            f"  🚨 DELIVERY STUCK: Clearing dead-ends near chest {chest_pos}"
+                        )
                         # Clear dead-ends in 10-cell radius around chest
                         for dr in range(-10, 11):
                             for dc in range(-10, 11):
@@ -891,9 +1057,12 @@ class PhaseExecutor:
                         )
                         directions = ["north", "south", "east", "west"]
                         random.shuffle(directions)
-                        return directions[0], "delivery_stuck_random_walk"
+                        return directions[0], "delivery_nav_failure_random_walk"
 
-                    return "noop", f"path_to_chest_blocked_attempt_{state.delivery_path_failures}"
+                    return (
+                        "noop",
+                        f"path_to_chest_blocked_attempt_{state.delivery_path_failures}",
+                    )
         else:
             # Can't find chest - explore
             target = self.pathfinding_manager.find_exploration_target(
@@ -905,7 +1074,9 @@ class PhaseExecutor:
                     return action.name, "exploring_for_chest"
             return "noop", "chest_not_found"
 
-    def do_recharge(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
+    def do_recharge(
+        self, state: HarvestState, obs: "AgentObservation"
+    ) -> tuple[str, str]:
         """Execute RECHARGE phase: restore energy at chargers.
 
         Strategy:
@@ -935,7 +1106,8 @@ class PhaseExecutor:
                 # Pick closest discovered charger
                 chargers = list(state.discovered_chargers)
                 chargers.sort(
-                    key=lambda c: abs(c[0] - current_pos[0]) + abs(c[1] - current_pos[1])
+                    key=lambda c: abs(c[0] - current_pos[0])
+                    + abs(c[1] - current_pos[1])
                 )
                 charger_pos = chargers[0]
                 state.current_recharge_target = charger_pos
@@ -958,7 +1130,9 @@ class PhaseExecutor:
                     if target_pos and self.team_coordinator.will_collide_with_teammate(
                         state, target_pos, 1
                     ):
-                        alt_action = self._get_alternative_direction(state, charger_pos, action_name)
+                        alt_action = self._get_alternative_direction(
+                            state, charger_pos, action_name
+                        )
                         if alt_action:
                             return alt_action, "navigate_to_charger_avoiding_teammate"
                     return action_name, f"navigate_to_charger_{charger_pos}"
@@ -980,10 +1154,7 @@ class PhaseExecutor:
     # Intelligent Resource Selection
 
     def _select_intelligent_extractor(
-        self,
-        state: HarvestState,
-        target_extractors: list,
-        resource_priority: list[str]
+        self, state: HarvestState, target_extractors: list, resource_priority: list[str]
     ):
         """Select best extractor using intelligent memory and scarcity awareness.
 
@@ -1025,20 +1196,26 @@ class PhaseExecutor:
         unavailable_for_revisit = []
 
         for extractor in scarce_extractors:
-            if hasattr(extractor, 'cooldown_remaining') and extractor.cooldown_remaining > 0:
+            if (
+                hasattr(extractor, "cooldown_remaining")
+                and extractor.cooldown_remaining > 0
+            ):
                 # Scarce resource on cooldown - schedule revisit
                 revisit_step = state.step_count + extractor.cooldown_remaining
                 state.extractors_to_revisit[extractor.position] = ExtractorRevisit(
                     position=extractor.position,
                     resource_type=extractor.resource_type,
-                    revisit_after_step=revisit_step
+                    revisit_after_step=revisit_step,
                 )
                 unavailable_for_revisit.append(extractor)
             else:
                 available_scarce.append(extractor)
 
         for extractor in abundant_extractors:
-            if not (hasattr(extractor, 'cooldown_remaining') and extractor.cooldown_remaining > 0):
+            if not (
+                hasattr(extractor, "cooldown_remaining")
+                and extractor.cooldown_remaining > 0
+            ):
                 available_abundant.append(extractor)
 
         # Log revisit scheduling
@@ -1057,7 +1234,9 @@ class PhaseExecutor:
             # No extractors available now - check if we should wait for scarce resource
             if unavailable_for_revisit:
                 # We have scarce resources coming off cooldown - decide wait vs explore
-                min_cooldown = min(ext.cooldown_remaining for ext in unavailable_for_revisit)
+                min_cooldown = min(
+                    ext.cooldown_remaining for ext in unavailable_for_revisit
+                )
                 if min_cooldown <= 20:  # Worth waiting if <20 steps
                     self._logger.info(
                         f"  ⏳ WAITING: Scarce resource available in {min_cooldown} steps"
@@ -1090,12 +1269,16 @@ class PhaseExecutor:
                 pass
 
             # Distance from current position (prefer closer for faster collection)
-            dist_from_pos = abs(ext.position[0] - current_pos[0]) + abs(ext.position[1] - current_pos[1])
+            dist_from_pos = abs(ext.position[0] - current_pos[0]) + abs(
+                ext.position[1] - current_pos[1]
+            )
             score -= dist_from_pos * 1.0
 
             # Distance to assembler (prefer closer to reduce return trip)
             if assembler_pos:
-                dist_to_assembler = abs(ext.position[0] - assembler_pos[0]) + abs(ext.position[1] - assembler_pos[1])
+                dist_to_assembler = abs(ext.position[0] - assembler_pos[0]) + abs(
+                    ext.position[1] - assembler_pos[1]
+                )
                 score -= dist_to_assembler * 0.5
 
             return score
@@ -1105,9 +1288,14 @@ class PhaseExecutor:
         best = candidates[0]
 
         # Log selection rationale if scarce
-        if self._logger and best.resource_type.replace("_a", "") in state.scarce_resources:
+        if (
+            self._logger
+            and best.resource_type.replace("_a", "") in state.scarce_resources
+        ):
             resource = best.resource_type.replace("_a", "")
-            dist_pos = abs(best.position[0] - current_pos[0]) + abs(best.position[1] - current_pos[1])
+            dist_pos = abs(best.position[0] - current_pos[0]) + abs(
+                best.position[1] - current_pos[1]
+            )
             self._logger.info(
                 f"  🎯 PRIORITY: Claiming SCARCE {resource} at {best.position} "
                 f"(dist={dist_pos}, total_scarce={len(available_scarce)})"
@@ -1117,7 +1305,9 @@ class PhaseExecutor:
 
     # Helper methods
 
-    def _get_target_pos(self, pos: tuple[int, int], action_name: str) -> Optional[tuple[int, int]]:
+    def _get_target_pos(
+        self, pos: tuple[int, int], action_name: str
+    ) -> Optional[tuple[int, int]]:
         """Get the target position for a movement action.
 
         Args:
@@ -1177,10 +1367,15 @@ class PhaseExecutor:
             if target_pos:
                 # Check if it's walkable
                 r, c = target_pos
-                if (0 <= r < state.map_height and 0 <= c < state.map_width and
-                    state.occupancy[r][c] == CellType.FREE.value):
+                if (
+                    0 <= r < state.map_height
+                    and 0 <= c < state.map_width
+                    and state.occupancy[r][c] == CellType.FREE.value
+                ):
                     # Check if teammate is there
-                    if not self.team_coordinator.will_collide_with_teammate(state, target_pos, 1):
+                    if not self.team_coordinator.will_collide_with_teammate(
+                        state, target_pos, 1
+                    ):
                         # Convert to full action name format if needed
                         if not action_name.startswith("move_"):
                             action_name = f"move_{action_name}"

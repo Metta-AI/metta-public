@@ -3,6 +3,7 @@
 Manages position updates, landmark-based verification, and drift detection.
 Ensures the agent's internal position estimate stays synchronized with reality.
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
@@ -39,10 +40,7 @@ class PositionTracker:
         self._logger = logger
 
     def update_position_from_observation(
-        self,
-        state: HarvestState,
-        obs: AgentObservation,
-        tag_names: dict[int, str]
+        self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]
     ) -> bool:
         """Update agent position from observation data.
 
@@ -62,39 +60,52 @@ class PositionTracker:
             return False
 
         # Try to triangulate position from known landmarks
-        triangulated_pos = self._triangulate_position_from_landmarks(state, obs, tag_names)
+        triangulated_pos = self._triangulate_position_from_landmarks(
+            state, obs, tag_names
+        )
         if triangulated_pos:
             old_pos = (state.row, state.col)
             state.row, state.col = triangulated_pos
 
             # Detect if triangulation keeps pulling us back to same spot (wrong landmarks)
-            if old_pos == triangulated_pos and hasattr(state, 'triangulation_stuck_count'):
-                state.triangulation_stuck_count += 1
-                if state.triangulation_stuck_count > 20:
+            if old_pos == triangulated_pos and hasattr(
+                state, "triangulation_failure_count"
+            ):
+                state.triangulation_failure_count += 1
+                if state.triangulation_failure_count > 20:
                     self._logger.error(
-                        f"  TRIANGULATION STUCK: Same position {triangulated_pos} for 20+ triangulations!"
+                        f"  TRIANGULATION FAILURE: Same position {triangulated_pos} for 20+ triangulations!"
                         f" Clearing all landmarks - they were discovered with wrong positions!"
                     )
                     # Clear EVERYTHING - all landmarks are suspect
-                    state.extractors = {"carbon": [], "oxygen": [], "germanium": [], "silicon": []}
+                    state.extractors = {
+                        "carbon": [],
+                        "oxygen": [],
+                        "germanium": [],
+                        "silicon": [],
+                    }
                     state.discovered_extractors = {
                         "carbon_extractors": set(),
                         "oxygen_extractors": set(),
                         "germanium_extractors": set(),
-                        "silicon_extractors": set()
+                        "silicon_extractors": set(),
                     }
                     state.stations = {"assembler": None, "chest": None, "charger": None}
-                    state.triangulation_stuck_count = 0
+                    state.triangulation_failure_count = 0
                     return False  # Force dead reckoning after clearing landmarks
             elif old_pos != triangulated_pos:
-                state.triangulation_stuck_count = 0  # Reset counter on successful movement
+                state.triangulation_failure_count = (
+                    0  # Reset counter on successful movement
+                )
 
-            if not hasattr(state, 'triangulation_stuck_count'):
-                state.triangulation_stuck_count = 0
+            if not hasattr(state, "triangulation_failure_count"):
+                state.triangulation_failure_count = 0
 
             # Log significant position corrections
             if old_pos != triangulated_pos:
-                distance = abs(old_pos[0] - triangulated_pos[0]) + abs(old_pos[1] - triangulated_pos[1])
+                distance = abs(old_pos[0] - triangulated_pos[0]) + abs(
+                    old_pos[1] - triangulated_pos[1]
+                )
                 if distance > 1:  # Only log if drift > 1 cell
                     self._logger.debug(
                         f"  TRIANGULATION: Corrected position {old_pos} → {triangulated_pos} "
@@ -107,12 +118,17 @@ class PositionTracker:
                         f"  TRIANGULATION: Severe drift ({distance} cells), clearing object database"
                     )
                     # Clear extractors (keep only known stations as they're usually near spawn)
-                    state.extractors = {"carbon": [], "oxygen": [], "germanium": [], "silicon": []}
+                    state.extractors = {
+                        "carbon": [],
+                        "oxygen": [],
+                        "germanium": [],
+                        "silicon": [],
+                    }
                     state.discovered_extractors = {
                         "carbon_extractors": set(),
                         "oxygen_extractors": set(),
                         "germanium_extractors": set(),
-                        "silicon_extractors": set()
+                        "silicon_extractors": set(),
                     }
 
             # Store landmarks for next step's verification
@@ -133,7 +149,7 @@ class PositionTracker:
         self,
         state: HarvestState,
         intended_direction: str,
-        move_deltas: dict[str, tuple[int, int]]
+        move_deltas: dict[str, tuple[int, int]],
     ) -> bool:
         """Verify that a move actually happened.
 
@@ -181,7 +197,7 @@ class PositionTracker:
         self,
         state: HarvestState,
         intended_direction: str,
-        move_deltas: dict[str, tuple[int, int]]
+        move_deltas: dict[str, tuple[int, int]],
     ) -> bool:
         """Verify move using landmark positions with contradiction detection.
 
@@ -200,14 +216,19 @@ class PositionTracker:
             True if landmarks confirm the move happened and no contradictions found
         """
         if not state.prev_landmarks:
-            self._logger.debug("  LANDMARKS: No prev_landmarks available for verification")
+            self._logger.debug(
+                "  LANDMARKS: No prev_landmarks available for verification"
+            )
             # FIXED: Trust the game when we have no evidence
             # Returning False here causes position to freeze when agent moves to open areas
             return True  # Assume move succeeded in absence of evidence
 
         # Expected delta from the move
         expected_dr, expected_dc = move_deltas.get(intended_direction, (0, 0))
-        expected_landmark_delta = (-expected_dr, -expected_dc)  # Landmarks shift opposite
+        expected_landmark_delta = (
+            -expected_dr,
+            -expected_dc,
+        )  # Landmarks shift opposite
 
         self._logger.debug(
             f"  LANDMARKS: Verifying {len(state.prev_landmarks)} landmarks for {intended_direction} move "
@@ -295,12 +316,16 @@ class PositionTracker:
 
         # Normal move costs 1 energy
         if energy_delta == 1:
-            self._logger.debug(f"  POSITION: Move VERIFIED by energy delta ({energy_delta})")
+            self._logger.debug(
+                f"  POSITION: Move VERIFIED by energy delta ({energy_delta})"
+            )
             return True
 
         # Accept 0-2 range for edge cases (regeneration, varying costs)
         if 0 < energy_delta <= 2:
-            self._logger.debug(f"  POSITION: Move VERIFIED by energy delta ({energy_delta})")
+            self._logger.debug(
+                f"  POSITION: Move VERIFIED by energy delta ({energy_delta})"
+            )
             return True
 
         # If energy delta is 0, could mean:
@@ -311,10 +336,7 @@ class PositionTracker:
         return False
 
     def _store_landmarks(
-        self,
-        state: HarvestState,
-        obs: AgentObservation,
-        tag_names: dict[int, str]
+        self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]
     ):
         """Store observable landmarks for next step's verification.
 
@@ -336,11 +358,19 @@ class PositionTracker:
             tag_name = tag_names.get(tok.value, "").lower()
 
             # Good landmarks: walls, stations, extractors (stable objects)
-            if any(keyword in tag_name for keyword in [
-                "wall", "charger", "assembler", "chest",
-                "carbon_extractor", "oxygen_extractor",
-                "germanium_extractor", "silicon_extractor"
-            ]):
+            if any(
+                keyword in tag_name
+                for keyword in [
+                    "wall",
+                    "charger",
+                    "assembler",
+                    "chest",
+                    "carbon_extractor",
+                    "oxygen_extractor",
+                    "germanium_extractor",
+                    "silicon_extractor",
+                ]
+            ):
                 obs_r, obs_c = tok.location
 
                 # Calculate Manhattan distance from observation center
@@ -397,10 +427,7 @@ class PositionTracker:
         return prev_pos != curr_pos
 
     def _triangulate_position_from_landmarks(
-        self,
-        state: HarvestState,
-        obs: "AgentObservation",
-        tag_names: dict[int, str]
+        self, state: HarvestState, obs: "AgentObservation", tag_names: dict[int, str]
     ) -> Optional[tuple[int, int]]:
         """Calculate actual agent position from known landmark positions.
 
@@ -421,6 +448,7 @@ class PositionTracker:
             Triangulated position (row, col) or None if insufficient landmarks
         """
         from typing import TYPE_CHECKING
+
         if TYPE_CHECKING:
             pass
 
@@ -436,7 +464,7 @@ class PositionTracker:
         for resource_type, extractor_list in state.extractors.items():
             for extractor_info in extractor_list:
                 # ExtractorInfo object has .position attribute
-                if hasattr(extractor_info, 'position'):
+                if hasattr(extractor_info, "position"):
                     extractor_pos = extractor_info.position
                     if isinstance(extractor_pos, tuple) and len(extractor_pos) == 2:
                         known_landmarks[extractor_pos] = f"{resource_type}_extractor"
@@ -495,7 +523,9 @@ class PositionTracker:
         if len(position_votes) == 1:
             proposed_pos = position_votes[0]
             current_pos = (state.row, state.col)
-            distance = abs(proposed_pos[0] - current_pos[0]) + abs(proposed_pos[1] - current_pos[1])
+            distance = abs(proposed_pos[0] - current_pos[0]) + abs(
+                proposed_pos[1] - current_pos[1]
+            )
 
             # Only accept if within reasonable range (100 cells) to avoid bad landmark matches
             if distance > 100:
@@ -519,5 +549,7 @@ class PositionTracker:
         median_c = cols[len(cols) // 2]
 
         result = (median_r, median_c)
-        self._logger.debug(f"  TRIANGULATION: {len(position_votes)} landmarks → position {result}")
+        self._logger.debug(
+            f"  TRIANGULATION: {len(position_votes)} landmarks → position {result}"
+        )
         return result

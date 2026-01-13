@@ -15,7 +15,13 @@ if TYPE_CHECKING:
     from mettagrid.simulator import Action
     from mettagrid.simulator.interface import AgentObservation
 
-from .team_coordinator import CraftQueueEntry, ResourceClaim, TeammateState, TeamRole, TeamState
+from .team_coordinator import (
+    CraftQueueEntry,
+    ResourceClaim,
+    TeammateState,
+    TeamRole,
+    TeamState,
+)
 
 # Type aliases for common position-based types
 Position = tuple[int, int]  # (row, col) position on the map
@@ -33,6 +39,7 @@ class HarvestPhase(Enum):
 @dataclass
 class LandmarkObservation:
     """A landmark observation for position tracking and verification."""
+
     observed_position: Position  # Position in observation window
     tag_id: int  # Unique identifier for this landmark
 
@@ -40,6 +47,7 @@ class LandmarkObservation:
 @dataclass
 class ExtractorRevisit:
     """Schedule for revisiting an extractor after cooldown."""
+
     position: Position
     resource_type: str  # e.g., "carbon", "oxygen", "germanium", "silicon"
     revisit_after_step: int  # Step number when extractor should be ready
@@ -48,6 +56,7 @@ class ExtractorRevisit:
 @dataclass
 class ChargerInfo:
     """Track quality/reliability of a charger."""
+
     position: Position
     times_approached: int = 0
     times_successfully_used: int = 0
@@ -105,9 +114,9 @@ class MissionProfile:
             return 60  # Small maps: quick recharge then back to work
 
     @property
-    def stuck_threshold(self) -> int:
-        """Steps stuck before triggering recovery."""
-        # Larger maps tolerate longer stuck periods (pathfinding takes longer)
+    def nav_failure_threshold(self) -> int:
+        """Steps of navigation failure before triggering recovery."""
+        # Larger maps tolerate longer nav failure periods (pathfinding takes longer)
         if self.map_size == "large":
             return 50
         return 30
@@ -141,7 +150,12 @@ class HarvestState:
 
     # Discovered objects
     extractors: dict[str, list] = field(
-        default_factory=lambda: {"carbon": [], "oxygen": [], "germanium": [], "silicon": []}
+        default_factory=lambda: {
+            "carbon": [],
+            "oxygen": [],
+            "germanium": [],
+            "silicon": [],
+        }
     )
     stations: dict[str, Position | None] = field(
         default_factory=lambda: {"assembler": None, "chest": None, "charger": None}
@@ -157,7 +171,7 @@ class HarvestState:
             "carbon_extractors": set(),
             "oxygen_extractors": set(),
             "germanium_extractors": set(),
-            "silicon_extractors": set()
+            "silicon_extractors": set(),
         }
     )
     discovered_assemblers: set[Position] = field(default_factory=set)
@@ -168,15 +182,21 @@ class HarvestState:
     extractor_memory: dict[Position, dict] = field(default_factory=dict)
 
     # SCARCITY TRACKING: Which resources are scarce on this map
-    scarce_resources: set[str] = field(default_factory=set)  # Resources with ≤2 extractors
+    scarce_resources: set[str] = field(
+        default_factory=set
+    )  # Resources with ≤2 extractors
 
     # PROACTIVE REVISITING: Extractors we should check back on
-    extractors_to_revisit: dict[Position, ExtractorRevisit] = field(default_factory=dict)
+    extractors_to_revisit: dict[Position, ExtractorRevisit] = field(
+        default_factory=dict
+    )
 
     # Resource targets
     target_hearts: int = 1
     inventory: dict[str, int] = field(default_factory=dict)
-    previous_heart_inventory: int = 0  # Track previous step's hearts for delivery detection
+    previous_heart_inventory: int = (
+        0  # Track previous step's hearts for delivery detection
+    )
 
     # Heart crafting recipe (discovered from assembler)
     heart_recipe: Optional[dict[str, int]] = None
@@ -232,14 +252,16 @@ class HarvestState:
     # Map from extractor position to step when it was blocked
     blocked_extractors: dict[Position, int] = field(default_factory=dict)
 
-    # Stuck recovery - cycle through directions when stuck
-    stuck_direction_idx: int = 0
-    stuck_recovery_active: bool = False
-    stuck_recovery_start_step: int = 0  # Step when stuck recovery was activated
+    # Navigation failure recovery - cycle through directions when nav is failing
+    nav_escape_direction_idx: int = 0
+    nav_failure_recovery_active: bool = False
+    nav_failure_recovery_start_step: int = (
+        0  # Step when nav failure recovery was activated
+    )
     total_steps_without_motion: int = 0
     last_motion_step: int = 0
 
-    # Observation-based stuck detection
+    # Observation-based nav failure detection
     prev_obs_hash: int = 0
     same_observation_count: int = 0
 
@@ -267,33 +289,47 @@ class HarvestState:
     dead_end_positions: set[Position] = field(default_factory=set)
 
     # COMPREHENSIVE DEAD-END ESCAPE: Junction-based backtracking
-    junction_positions: dict[Position, int] = field(default_factory=dict)  # position -> exit_count
+    junction_positions: dict[Position, int] = field(
+        default_factory=dict
+    )  # position -> exit_count
     # junction -> tried directions
-    tried_directions_from_junction: dict[Position, set[str]] = field(default_factory=dict)
-    backtrack_target_junction: Optional[Position] = None  # Current junction we're trying to reach
+    tried_directions_from_junction: dict[Position, set[str]] = field(
+        default_factory=dict
+    )
+    backtrack_target_junction: Optional[Position] = (
+        None  # Current junction we're trying to reach
+    )
     backtrack_path: Optional[list[Position]] = None  # Path to backtrack junction
     in_dead_end_corridor: bool = False  # Flag indicating we're in a dead-end corridor
 
-    # POSITION-BASED STUCK DETECTION: Track recent positions
+    # POSITION-BASED NAV FAILURE DETECTION: Track recent positions
     position_history: list[Position] = field(default_factory=list)
     forced_exploration_direction: Optional[str] = None
 
-    # RECHARGE PHASE STUCK TRACKING
+    # RECHARGE PHASE TIMEOUT TRACKING
     recharge_phase_start_step: int = 0
     recharge_failed_attempts: int = 0
 
-    # ASSEMBLE/GATHER PHASE STUCK TRACKING
+    # ASSEMBLE/GATHER PHASE TIMEOUT TRACKING
     assemble_phase_start_step: int = 0
     gather_phase_start_step: int = 0
-    assembler_blocked_until_step: int = 0  # Temporarily blacklist assembler after timeout
+    assembler_blocked_until_step: int = (
+        0  # Temporarily blacklist assembler after timeout
+    )
 
     # BREADCRUMB NAVIGATION: Track path from base for return navigation
-    breadcrumbs: list[Position] = field(default_factory=list)  # Positions on path from base
+    breadcrumbs: list[Position] = field(
+        default_factory=list
+    )  # Positions on path from base
     last_breadcrumb_step: int = 0  # Step when last breadcrumb was dropped
 
     # WAITING STATE: Track how long agent has been waiting for extractors
-    waiting_for_extractors_since: Optional[int] = None  # Step when agent started waiting (None if not waiting)
-    exploration_forced_until_step: int = 0  # Cooldown after forcing exploration (prevent immediate re-wait)
+    waiting_for_extractors_since: Optional[int] = (
+        None  # Step when agent started waiting (None if not waiting)
+    )
+    exploration_forced_until_step: int = (
+        0  # Cooldown after forcing exploration (prevent immediate re-wait)
+    )
 
     # TEAM COORDINATION: Multi-agent gameplay support
     team_state: TeamState = TeamState.SOLO
@@ -303,27 +339,33 @@ class HarvestState:
     craft_queue: list[CraftQueueEntry] = field(default_factory=list)
     last_broadcast_vibe: Optional[str] = None
 
-    # STUCK RECOVERY: Temporarily blacklist extractors that we failed to reach
+    # NAV FAILURE RECOVERY: Temporarily blacklist extractors that we failed to reach
     # Short blacklist (20 steps) to try alternatives before retrying
-    blacklisted_extractors: dict[Position, int] = field(default_factory=dict)  # position -> step when blacklisted
+    blacklisted_extractors: dict[Position, int] = field(
+        default_factory=dict
+    )  # position -> step when blacklisted
 
     # SMARTER OBSTACLE DETECTION: Track failed move attempts per cell
     # Don't permanently mark walls after 1 failure - could be temporary (other agent, lag)
-    failed_move_attempts: dict[Position, int] = field(default_factory=dict)  # position -> attempt count
-    temporarily_blocked_cells: dict[Position, int] = field(default_factory=dict)  # position -> step when blocked
+    failed_move_attempts: dict[Position, int] = field(
+        default_factory=dict
+    )  # position -> attempt count
+    temporarily_blocked_cells: dict[Position, int] = field(
+        default_factory=dict
+    )  # position -> step when blocked
 
     # CLAIM NAVIGATION FAILURES: Track consecutive path failures for current claim
-    # Prevents vibe thrashing when agent is stuck
+    # Prevents vibe thrashing when agent's navigation is failing
     current_claim_nav_failures: int = 0
     last_claim_position: Optional[Position] = None
 
-    # DELIVERY STUCK RECOVERY: Track consecutive delivery path failures
-    # Helps agent escape when stuck trying to deliver hearts to chest
+    # DELIVERY NAV FAILURE RECOVERY: Track consecutive delivery path failures
+    # Helps agent recover when navigation is failing while trying to deliver hearts to chest
     delivery_path_failures: int = 0
 
     # TRIANGULATION TRACKING: Count steps since last successful triangulation
     steps_since_last_triangulation: int = 0
-    triangulation_stuck_count: int = 0
+    triangulation_failure_count: int = 0
 
     # RECHARGE PHASE TIMEOUT: Prevent infinite oscillation in recharge phase
     recharge_blocked_until_step: int = 0
@@ -332,7 +374,9 @@ class HarvestState:
     termination_logged: bool = False
 
     # VIBE COORDINATION: Track how long we've been waiting for teammates with matching vibes
-    vibe_coordination_wait_start: int = 0  # Step when we started waiting (0 = not waiting)
+    vibe_coordination_wait_start: int = (
+        0  # Step when we started waiting (0 = not waiting)
+    )
 
 
 # Needed to avoid circular import with Action

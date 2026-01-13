@@ -22,7 +22,10 @@ console = Console()
 MISSIONS_TO_TEST = [
     # Training Facility missions
     ("training_facility.harvest", "Training Facility - Harvest"),
-    ("training_facility.easy_hearts_training_facility", "Training Facility - Easy Hearts"),
+    (
+        "training_facility.easy_hearts_training_facility",
+        "Training Facility - Easy Hearts",
+    ),
     # Hello World missions
     ("hello_world.open_world", "Hello World - Open World"),
     ("hello_world.easy_hearts_hello_world", "Hello World - Easy Hearts"),

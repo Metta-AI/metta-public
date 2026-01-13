@@ -2,6 +2,7 @@
 
 Handles corridor detection, dead-end avoidance, and breadth-first exploration.
 """
+
 from __future__ import annotations
 
 import random
@@ -39,7 +40,7 @@ class ExplorationManager:
         self,
         state: HarvestState,
         nearest_charger: Optional[tuple[int, int]] = None,
-        max_safe_distance: int = 20
+        max_safe_distance: int = 20,
     ) -> str:
         """Choose best direction for exploration.
 
@@ -77,7 +78,6 @@ class ExplorationManager:
         # Step 3: Score each direction
         direction_scores = []
 
-
         for direction, target_r, target_c in passable_directions:
             score: float = 0.0
 
@@ -87,7 +87,9 @@ class ExplorationManager:
 
             # Energy safety: how far is target from charger?
             if nearest_charger:
-                dist_to_charger = abs(nearest_charger[0] - target_r) + abs(nearest_charger[1] - target_c)
+                dist_to_charger = abs(nearest_charger[0] - target_r) + abs(
+                    nearest_charger[1] - target_c
+                )
 
                 if dist_to_charger > max_safe_distance:
                     # Too far from charger - heavily penalize
@@ -99,8 +101,12 @@ class ExplorationManager:
 
             # Corridor behavior: if in corridor, prefer backtracking
             if in_corridor and nearest_charger:
-                current_dist = abs(nearest_charger[0] - state.row) + abs(nearest_charger[1] - state.col)
-                new_dist = abs(nearest_charger[0] - target_r) + abs(nearest_charger[1] - target_c)
+                current_dist = abs(nearest_charger[0] - state.row) + abs(
+                    nearest_charger[1] - state.col
+                )
+                new_dist = abs(nearest_charger[0] - target_r) + abs(
+                    nearest_charger[1] - target_c
+                )
 
                 if new_dist < current_dist:
                     # Moving closer to charger (backtracking) - bonus
@@ -112,9 +118,11 @@ class ExplorationManager:
             # ANTI-OSCILLATION: Penalize direction reversal, but not too heavily
             # If we just moved north, discourage (but don't block) immediately moving south
             # Reduced penalty to allow recovery from navigation failures
-            last_direction = getattr(state, 'last_exploration_direction', None)
+            last_direction = getattr(state, "last_exploration_direction", None)
             if last_direction and direction == OPPOSITE_DIRECTIONS.get(last_direction):
-                score -= 10  # Light penalty to discourage but allow reversal when needed
+                score -= (
+                    10  # Light penalty to discourage but allow reversal when needed
+                )
 
             # Add randomness to help escape local minima
             score += random.random() * 20
@@ -198,7 +206,7 @@ class ExplorationManager:
         """
         self._frontier_dirty = True
 
-    def _rebuild_frontier_cache(self, state: 'HarvestState', map_manager: 'MapManager'):
+    def _rebuild_frontier_cache(self, state: "HarvestState", map_manager: "MapManager"):
         """Rebuild the frontier cache incrementally.
 
         IMPROVEMENT #3: Instead of scanning the entire map every time,
@@ -212,7 +220,7 @@ class ExplorationManager:
         # Strategy: Only check recently explored cells (within observable range)
         # This is much faster than scanning the entire map
         # Scale search radius with map size for open-world missions
-        map_diagonal = int((state.map_height ** 2 + state.map_width ** 2) ** 0.5)
+        map_diagonal = int((state.map_height**2 + state.map_width**2) ** 0.5)
         search_radius = max(200, map_diagonal // 2)  # At least 200, or half diagonal
 
         start_r = max(0, state.row - search_radius)
@@ -224,7 +232,11 @@ class ExplorationManager:
             for c in range(start_c, end_c):
                 # Must be explored and traversable
                 cell_type = map_manager.grid[r][c]
-                if cell_type in (MapCellType.UNKNOWN, MapCellType.WALL, MapCellType.DEAD_END):
+                if cell_type in (
+                    MapCellType.UNKNOWN,
+                    MapCellType.WALL,
+                    MapCellType.DEAD_END,
+                ):
                     continue
 
                 # Check if adjacent to any UNKNOWN cell
@@ -265,7 +277,11 @@ class ExplorationManager:
                     tag_name = self._tag_names.get(tok.value, "").lower()
                 elif isinstance(self._tag_names, list):
                     # tag_names is a list - use index lookup
-                    tag_name = self._tag_names[tok.value].lower() if tok.value < len(self._tag_names) else ""
+                    tag_name = (
+                        self._tag_names[tok.value].lower()
+                        if tok.value < len(self._tag_names)
+                        else ""
+                    )
                 else:
                     tag_name = ""
 
@@ -276,9 +292,7 @@ class ExplorationManager:
         return True
 
     def find_nearest_frontier_cell(
-        self,
-        state: HarvestState,
-        map_manager: 'MapManager'
+        self, state: HarvestState, map_manager: "MapManager"
     ) -> Optional[tuple[int, int]]:
         """Find nearest explored cell adjacent to UNKNOWN territory.
 
@@ -311,5 +325,5 @@ class ExplorationManager:
         current = (state.row, state.col)
         return min(
             self._frontier_cache,
-            key=lambda pos: abs(pos[0] - current[0]) + abs(pos[1] - current[1])
+            key=lambda pos: abs(pos[0] - current[0]) + abs(pos[1] - current[1]),
         )

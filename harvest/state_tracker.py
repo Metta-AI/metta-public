@@ -2,6 +2,7 @@
 
 Handles observation processing, position tracking, and object discovery.
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -28,7 +29,7 @@ class StateTracker:
         self._logger = logger
 
     def update_position_history(self, state: HarvestState):
-        """Update position history for stuck detection.
+        """Update position history for nav failure detection.
 
         Keeps last 10 positions.
 
@@ -43,12 +44,16 @@ class StateTracker:
             state.position_history.pop(0)
 
         # Count how many recent positions are same as current
-        same_position_count = sum(1 for pos in state.position_history if pos == current_pos)
+        same_position_count = sum(
+            1 for pos in state.position_history if pos == current_pos
+        )
 
-        # If stuck at same position for 5+ steps, update consecutive_failed_moves
+        # If nav failing (same position for 5+ steps), update consecutive_failed_moves
         if same_position_count >= 5:
             # Use max to avoid overwriting higher counts
-            state.consecutive_failed_moves = max(state.consecutive_failed_moves, same_position_count)
+            state.consecutive_failed_moves = max(
+                state.consecutive_failed_moves, same_position_count
+            )
 
     def discover_objects_in_observation(self, state: HarvestState):
         """Process observation to discover chargers and extractors.
@@ -96,7 +101,9 @@ class StateTracker:
 
                     if world_pos not in state.discovered_extractors[extractor_key]:
                         state.discovered_extractors[extractor_key].add(world_pos)
-                        self._logger.info(f"  ★ DISCOVERED {resource_type} extractor at {world_pos}")
+                        self._logger.info(
+                            f"  ★ DISCOVERED {resource_type} extractor at {world_pos}"
+                        )
 
                         # Track that we found this resource type
                         state.found_resource_types.add(resource_type)

@@ -8,6 +8,7 @@ This module provides a single source of truth for:
 
 All magic numbers should be defined here, not scattered across files.
 """
+
 from __future__ import annotations
 
 from typing import Final
@@ -42,6 +43,7 @@ OPPOSITE_DIRECTIONS: Final[dict[str, str]] = {
 # NAVIGATION FAILURE DETECTION THRESHOLDS
 # =============================================================================
 
+
 class NavFailureThresholds:
     """Thresholds for detecting navigation failures.
 
@@ -62,7 +64,7 @@ class NavFailureThresholds:
     MODERATE_OSCILLATION_WINDOW: Final[int] = 30
     MODERATE_OSCILLATION_MAX_UNIQUE: Final[int] = 3
 
-    # "Light oscillation": agent stuck in small loop (allows corridor nav)
+    # "Light oscillation": agent in small loop (allows corridor nav)
     LIGHT_OSCILLATION_WINDOW: Final[int] = 40
     LIGHT_OSCILLATION_MAX_UNIQUE: Final[int] = 5
 
@@ -81,11 +83,12 @@ class NavFailureThresholds:
 # NAVIGATION FAILURE RECOVERY
 # =============================================================================
 
+
 class RecoveryThresholds:
     """Thresholds for escalating navigation failure recovery."""
 
     # Steps without motion before activating recovery
-    LEVEL_1_STEPS: Final[int] = 50   # Light recovery: try exploration
+    LEVEL_1_STEPS: Final[int] = 50  # Light recovery: try exploration
     LEVEL_2_STEPS: Final[int] = 100  # Medium recovery: try random moves
     LEVEL_3_STEPS: Final[int] = 150  # Heavy recovery: return to base
 
@@ -100,6 +103,7 @@ class RecoveryThresholds:
 # =============================================================================
 # ENERGY THRESHOLDS
 # =============================================================================
+
 
 class EnergyThresholds:
     """Energy management thresholds by map size.
@@ -127,6 +131,7 @@ class EnergyThresholds:
 # PHASE TIMEOUTS
 # =============================================================================
 
+
 class PhaseTimeouts:
     """Timeout values for phase-specific operations."""
 
@@ -153,6 +158,7 @@ class PhaseTimeouts:
 # MAP CLASSIFICATION
 # =============================================================================
 
+
 class MapSizeThresholds:
     """Thresholds for classifying map size."""
 
@@ -163,13 +169,14 @@ class MapSizeThresholds:
     MEDIUM_MAX_STATION_DISTANCE: Final[int] = 40
 
     # Explored cells thresholds (fallback when stations unknown)
-    SMALL_MAX_EXPLORED: Final[int] = 900    # ~30x30
+    SMALL_MAX_EXPLORED: Final[int] = 900  # ~30x30
     MEDIUM_MAX_EXPLORED: Final[int] = 10000  # ~100x100
 
 
 # =============================================================================
 # EXPLORATION
 # =============================================================================
+
 
 class ExplorationThresholds:
     """Thresholds for exploration behavior."""
@@ -194,6 +201,7 @@ class ExplorationThresholds:
 # POSITION TRACKING
 # =============================================================================
 
+
 class PositionTrackingThresholds:
     """Thresholds for position tracking and triangulation."""
 
@@ -204,8 +212,8 @@ class PositionTrackingThresholds:
     DRIFT_CONCERN: Final[int] = 1
     DRIFT_SEVERE: Final[int] = 10
 
-    # Triangulation stuck detection
-    TRIANGULATION_STUCK_THRESHOLD: Final[int] = 20
+    # Triangulation failure detection
+    TRIANGULATION_FAILURE_THRESHOLD: Final[int] = 20
 
     # Max landmark distance to store (cells from observation center)
     MAX_LANDMARK_DISTANCE: Final[int] = 3
@@ -222,6 +230,7 @@ class PositionTrackingThresholds:
 # PARTICLE FILTER
 # =============================================================================
 
+
 class ParticleFilterParams:
     """Parameters for the particle filter position tracker."""
 
@@ -236,6 +245,7 @@ class ParticleFilterParams:
 # =============================================================================
 # DEAD END DETECTION
 # =============================================================================
+
 
 class DeadEndThresholds:
     """Thresholds for dead-end detection and escape."""

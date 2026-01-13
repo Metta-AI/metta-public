@@ -45,14 +45,18 @@ def main():
 
     console.print("\n[bold cyan]Key Metrics:[/bold cyan]")
     console.print(f"  Hearts gained: {stats.get('heart.gained', 0):.1f}")
-    console.print(f"  Hearts deposited: {stats.get('chest.heart.deposited_by_agent', 0):.1f}")
+    console.print(
+        f"  Hearts deposited: {stats.get('chest.heart.deposited_by_agent', 0):.1f}"
+    )
     console.print(f"  Carbon: {stats.get('carbon.amount', 0):.0f}")
     console.print(f"  Oxygen: {stats.get('oxygen.amount', 0):.0f}")
     console.print(f"  Germanium: {stats.get('germanium.amount', 0):.0f}")
     console.print(f"  Silicon: {stats.get('silicon.amount', 0):.0f}")
     console.print(f"  Move success: {stats.get('action.move.success', 0):.0f}")
     console.print(f"  Move failed: {stats.get('action.move.failed', 0):.0f}")
-    console.print(f"  Max stuck steps: {stats.get('status.max_steps_without_motion', 0):.0f}")
+    console.print(
+        f"  Max stuck steps: {stats.get('status.max_steps_without_motion', 0):.0f}"
+    )
 
 
 if __name__ == "__main__":

@@ -12,7 +12,9 @@ console = Console()
 
 
 def main():
-    console.print("[bold cyan]HarvestPolicy on training_facility.harvest (Parallel)[/bold cyan]\n")
+    console.print(
+        "[bold cyan]HarvestPolicy on training_facility.harvest (Parallel)[/bold cyan]\n"
+    )
 
     console.print("[bold]Running 3 episodes in parallel...[/bold]\n")
 
@@ -36,8 +38,12 @@ def main():
                 metrics = result.summary.policy_summaries[0].avg_agent_metrics
                 console.print(f"\nSeed {result.task.seed}:")
                 metric_keys = [
-                    "carbon.amount", "oxygen.amount", "germanium.amount",
-                    "silicon.amount", "heart.amount", "heart.gained"
+                    "carbon.amount",
+                    "oxygen.amount",
+                    "germanium.amount",
+                    "silicon.amount",
+                    "heart.amount",
+                    "heart.gained",
                 ]
                 for key in metric_keys:
                     if key in metrics:
