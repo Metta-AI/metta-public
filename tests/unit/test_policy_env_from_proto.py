@@ -17,7 +17,7 @@ def test_minimal_game_rules():
         num_agents=2,
         obs_width=5,
         obs_height=5,
-        observation_shape=[100, 3],
+        max_observation_tokens=100,
     )
 
     env_interface = policy_env_from_game_rules(game_rules)
@@ -48,7 +48,7 @@ def test_full_game_rules():
         obs_width=7,
         obs_height=7,
         tags=["agent", "chest", "wall"],
-        observation_shape=[200, 3],
+        max_observation_tokens=200,
         assembler_protocols=[
             policy_pb2.GameRules.AssemblerProtocol(
                 input_resources=[
@@ -89,7 +89,7 @@ def test_action_names_field():
         num_agents=1,
         obs_width=3,
         obs_height=3,
-        observation_shape=[50, 3],
+        max_observation_tokens=50,
     )
 
     env_interface = policy_env_from_game_rules(game_rules)
@@ -109,7 +109,7 @@ def test_actions_sorted_by_id():
         num_agents=1,
         obs_width=3,
         obs_height=3,
-        observation_shape=[50, 3],
+        max_observation_tokens=50,
     )
 
     env_interface = policy_env_from_game_rules(game_rules)
@@ -127,7 +127,7 @@ def test_action_id_holes_rejected():
         num_agents=1,
         obs_width=3,
         obs_height=3,
-        observation_shape=[50, 3],
+        max_observation_tokens=50,
     )
 
     with pytest.raises(ValueError, match="Action IDs must be dense starting at 0"):
@@ -144,7 +144,7 @@ def test_action_id_not_starting_at_zero_rejected():
         num_agents=1,
         obs_width=3,
         obs_height=3,
-        observation_shape=[50, 3],
+        max_observation_tokens=50,
     )
 
     with pytest.raises(ValueError, match="Action IDs must be dense starting at 0"):
@@ -158,7 +158,7 @@ def test_assembler_protocol_full_fields():
         num_agents=1,
         obs_width=3,
         obs_height=3,
-        observation_shape=[50, 3],
+        max_observation_tokens=50,
         assembler_protocols=[
             policy_pb2.GameRules.AssemblerProtocol(
                 input_resources=[policy_pb2.GameRules.ResourceAmount(resource="ore", amount=2)],

@@ -32,7 +32,7 @@ def policy_env_from_game_rules(game_rules: policy_pb2.GameRules) -> PolicyEnvInt
         tags=list(game_rules.tags),
         action_names=[a.name for a in sorted_actions],
         num_agents=game_rules.num_agents,
-        observation_shape=tuple(game_rules.observation_shape),
+        observation_shape=(game_rules.max_observation_tokens, 3),
         egocentric_shape=(game_rules.obs_height, game_rules.obs_width),
         assembler_protocols=assembler_protocols,
     )

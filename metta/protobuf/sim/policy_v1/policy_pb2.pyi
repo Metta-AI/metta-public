@@ -46,7 +46,7 @@ class BatchStepResponse(_message.Message):
     def __init__(self, agent_actions: _Optional[_Iterable[_Union[AgentActions, _Mapping]]] = ...) -> None: ...
 
 class GameRules(_message.Message):
-    __slots__ = ("features", "actions", "num_agents", "obs_width", "obs_height", "tags", "observation_shape", "assembler_protocols")
+    __slots__ = ("features", "actions", "num_agents", "obs_width", "obs_height", "tags", "max_observation_tokens", "assembler_protocols")
     class Feature(_message.Message):
         __slots__ = ("id", "name", "normalization")
         ID_FIELD_NUMBER: _ClassVar[int]
@@ -89,7 +89,7 @@ class GameRules(_message.Message):
     OBS_WIDTH_FIELD_NUMBER: _ClassVar[int]
     OBS_HEIGHT_FIELD_NUMBER: _ClassVar[int]
     TAGS_FIELD_NUMBER: _ClassVar[int]
-    OBSERVATION_SHAPE_FIELD_NUMBER: _ClassVar[int]
+    MAX_OBSERVATION_TOKENS_FIELD_NUMBER: _ClassVar[int]
     ASSEMBLER_PROTOCOLS_FIELD_NUMBER: _ClassVar[int]
     features: _containers.RepeatedCompositeFieldContainer[GameRules.Feature]
     actions: _containers.RepeatedCompositeFieldContainer[GameRules.Action]
@@ -97,9 +97,9 @@ class GameRules(_message.Message):
     obs_width: int
     obs_height: int
     tags: _containers.RepeatedScalarFieldContainer[str]
-    observation_shape: _containers.RepeatedScalarFieldContainer[int]
+    max_observation_tokens: int
     assembler_protocols: _containers.RepeatedCompositeFieldContainer[GameRules.AssemblerProtocol]
-    def __init__(self, features: _Optional[_Iterable[_Union[GameRules.Feature, _Mapping]]] = ..., actions: _Optional[_Iterable[_Union[GameRules.Action, _Mapping]]] = ..., num_agents: _Optional[int] = ..., obs_width: _Optional[int] = ..., obs_height: _Optional[int] = ..., tags: _Optional[_Iterable[str]] = ..., observation_shape: _Optional[_Iterable[int]] = ..., assembler_protocols: _Optional[_Iterable[_Union[GameRules.AssemblerProtocol, _Mapping]]] = ...) -> None: ...
+    def __init__(self, features: _Optional[_Iterable[_Union[GameRules.Feature, _Mapping]]] = ..., actions: _Optional[_Iterable[_Union[GameRules.Action, _Mapping]]] = ..., num_agents: _Optional[int] = ..., obs_width: _Optional[int] = ..., obs_height: _Optional[int] = ..., tags: _Optional[_Iterable[str]] = ..., max_observation_tokens: _Optional[int] = ..., assembler_protocols: _Optional[_Iterable[_Union[GameRules.AssemblerProtocol, _Mapping]]] = ...) -> None: ...
 
 class PreparePolicyRequest(_message.Message):
     __slots__ = ("episode_id", "game_rules", "agent_ids", "observations_format")

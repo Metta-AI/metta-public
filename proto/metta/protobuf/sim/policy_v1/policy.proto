@@ -173,12 +173,11 @@ message GameRules {
     // across different game configurations with the same object types.
     repeated string tags = 13 [json_name="tags"];
 
-    // Shape of the observation tensor as [num_tokens, token_dim]. For the
-    // TRIPLET_V1 format, each token is 3 bytes (location, feature_id, value),
-    // so observation_shape[0] is the maximum number of observation tokens
-    // and observation_shape[1] is 3. This bounds the size of
-    // AgentObservations.observations.
-    repeated int32 observation_shape = 14 [json_name="observation_shape"];
+    // Maximum number of observation tokens per agent. Each token is 3 bytes
+    // in TRIPLET_V1 format (location, feature_id, value), so the total
+    // observation size is max_observation_tokens * 3 bytes. This bounds the
+    // size of AgentObservations.observations.
+    int32 max_observation_tokens = 14 [json_name="max_observation_tokens"];
 
     // Assembler protocols defining available crafting recipes. Policies can
     // use this to plan resource gathering. May be a subset of all recipes
