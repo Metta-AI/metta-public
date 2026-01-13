@@ -48,30 +48,19 @@ class PolicyEnvInterface(BaseModel):
             )
         raise ValueError(f"Cannot convert {type(v)} to gym.spaces.Box")
 
-    @field_serializer("action_space")
-    def serialize_action_space(self, v: gym.spaces.Discrete) -> dict[str, Any]:
-        # gym.spaces.Discrete doesn't have a json serializer, so this attempts to implement it
-        return {"n": int(v.n), "start": int(v.start)}
-
-    @field_validator("action_space", mode="before")
-    @classmethod
-    def validate_action_space(cls, v: Any) -> gym.spaces.Discrete:
-        if isinstance(v, gym.spaces.Discrete):
-            return v
-        if isinstance(v, dict):
-            # gym.spaces.Discrete doesn't have a json deserializer, so this attempts to implement it
-            return gym.spaces.Discrete(n=v["n"], start=v.get("start", 0))
-        raise ValueError(f"Cannot convert {type(v)} to gym.spaces.Discrete")
-
     obs_features: list[ObservationFeatureSpec]
     tags: list[str]
     action_names: list[str]
     num_agents: int
     observation_space: gym.spaces.Box
-    action_space: gym.spaces.Discrete
     obs_width: int
     obs_height: int
     assembler_protocols: list  # Assembler protocols for recipe initialization
+
+    @property
+    def action_space(self) -> gym.spaces.Discrete:
+        """Action space derived from action_names."""
+        return gym.spaces.Discrete(len(self.action_names))
 
     @property
     def tag_id_to_name(self) -> dict[int, str]:
@@ -106,7 +95,6 @@ class PolicyEnvInterface(BaseModel):
             observation_space=gym.spaces.Box(
                 0, 255, (mg_cfg.game.obs.num_tokens, mg_cfg.game.obs.token_dim), dtype=dtype_observations
             ),
-            action_space=gym.spaces.Discrete(len(actions_list)),
             obs_width=mg_cfg.game.obs.width,
             obs_height=mg_cfg.game.obs.height,
             assembler_protocols=assembler_protocols,
