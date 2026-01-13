@@ -1,7 +1,8 @@
 import
   os, genny, openGL, jsony, vmath, windy, silky,
   ../src/mettascope,
-  ../src/mettascope/[replays, common, worldmap, timeline, envconfig, vibes, configs]
+  ../src/mettascope/[replays, common, worldmap, timeline]
+
 
 type
   ActionRequest* = object
@@ -50,11 +51,16 @@ proc init(dataDir: string, replay: string): RenderResponse =
 
 proc render(currentStep: int, replayStep: string): RenderResponse =
   try:
+    let hadAgentsBefore = common.replay.agents.len > 0
     common.replay.apply(replayStep)
     step = currentStep
     stepFloat = currentStep.float32
     previousStep = currentStep
     requestPython = false
+
+    # If agents were just loaded for the first time, refit the world panel.
+    if not hadAgentsBefore and common.replay.agents.len > 0:
+      needsInitialFit = true
     result = RenderResponse(shouldClose: false, actions: @[])
     while true:
       if window.closeRequested:
