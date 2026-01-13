@@ -193,10 +193,6 @@ proc onFrame() =
     window.cursor = sk.cursor
 
 proc initMettascope*() =
-  # Load configuration at startup
-  let config = loadConfig()
-  # TODO: Use config values when needed
-
   window.onFrame = onFrame
 
   window.onResize = proc() =
