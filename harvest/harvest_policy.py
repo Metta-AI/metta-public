@@ -152,13 +152,16 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self.station_finder = StationFinder(self._obs_hr, self._obs_wr, self._logger)
 
         # Initialize particle filter for robust position tracking
+        # DISABLED: Particle filter requires actual distance measurements from sensors,
+        # but our observation model only provides relative positions in observation window.
+        # Would need to refactor to extract actual distances from visible landmarks.
         self.particle_filter = ParticleFilterLocalizer(
             num_particles=100,
             motion_noise_std=0.3,
             sensor_noise_std=2.0,
             logger=self._logger
         )
-        self.use_particle_filter = True  # Enable particle filter
+        self.use_particle_filter = False  # Particle filter disabled (see above)
 
         # Convert ActionsConfig to dict for PathfindingManager
         action_dict = {}
@@ -222,19 +225,46 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         """Rate limit logging - only log every N steps to reduce spam."""
         return self._verbose or (state.step_count % self._log_every_n_steps == 0)
 
-    def _extract_triangulation_landmarks(self, state: HarvestState) -> list:
+    def _extract_triangulation_landmarks(self, state: HarvestState) -> list[LandmarkObservation]:
         """Extract landmark observations for particle filter update.
 
-        Note: Particle filter is currently disabled. This returns an empty list.
-
-        Args:
-            state: Agent state with prev_landmarks from triangulation
-
-        Returns:
-            Empty list (particle filter disabled)
+        Uses known landmark world positions from state.stations and state.extractors,
+        combined with current dead-reckoning position to estimate distances.
         """
-        # Particle filter is currently disabled
-        return []
+        observations: list[LandmarkObservation] = []
+        current_pos = (state.row, state.col)
+
+        # Add station landmarks (assembler, chest, charger)
+        for station_type, station_pos in state.stations.items():
+            if station_pos:
+                distance = abs(current_pos[0] - station_pos[0]) + abs(current_pos[1] - station_pos[1])
+                observations.append(
+                    LandmarkObservation(
+                        landmark_pos=Position(station_pos[0], station_pos[1]),
+                        observed_distance=distance
+                    )
+                )
+
+        # Add extractor landmarks (top 5 closest by current estimate)
+        extractor_positions = []
+        for resource_type, extractor_list in state.extractors.items():
+            for extractor_info in extractor_list:
+                if hasattr(extractor_info, 'position'):
+                    pos = extractor_info.position
+                    dist = abs(current_pos[0] - pos[0]) + abs(current_pos[1] - pos[1])
+                    extractor_positions.append((pos, dist))
+
+        # Use closest 5 extractors to avoid overwhelming the filter
+        extractor_positions.sort(key=lambda x: x[1])
+        for pos, dist in extractor_positions[:5]:
+            observations.append(
+                LandmarkObservation(
+                    landmark_pos=Position(pos[0], pos[1]),
+                    observed_distance=dist
+                )
+            )
+
+        return observations
 
     def step_with_state(self, obs: AgentObservation, state: HarvestState) -> tuple[Action, HarvestState]:
         """Main step function - delegates to specialized managers."""
