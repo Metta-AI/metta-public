@@ -11,9 +11,14 @@ from pydantic import (
 
 from mettagrid.base_config import Config
 from mettagrid.config.action_config import (
+    ActionConfig,
     ActionsConfig,
+    AttackActionConfig,
+    AttackOutcome,
     ChangeVibeActionConfig,
     MoveActionConfig,
+    TransferActionConfig,
+    VibeTransfer,
 )
 from mettagrid.config.handler_config import (
     AOEEffectConfig,
