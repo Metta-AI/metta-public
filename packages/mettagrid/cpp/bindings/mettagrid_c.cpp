@@ -203,9 +203,11 @@ void MettaGrid::_init_grid(const GameConfig& game_config, const py::list& map) {
       _grid->add_object(created_object);
       _stats->incr("objects." + cell);
 
-      // Register AOE handlers for this object (possibly none)
-      for (const auto& handler : created_object->aoe_handlers()) {
-        _aoe_grid->register_source(*created_object, handler);
+      // Register AOE handlers for this object
+      if (created_object->has_aoe_handlers()) {
+        for (const auto& handler : created_object->aoe_handlers()) {
+          _aoe_grid->register_source(*created_object, handler);
+        }
       }
 
       // Handle agent-specific setup (agent_id and registration)

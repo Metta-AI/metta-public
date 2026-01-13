@@ -119,6 +119,7 @@ public:
   // Check if this object has any handlers of each type
   bool has_on_use_handlers() const;
   bool has_on_update_handlers() const;
+  bool has_aoe_handlers() const;
 
   // Get handlers for AOE processing
   const std::vector<std::shared_ptr<mettagrid::Handler>>& aoe_handlers() const;

@@ -167,15 +167,3 @@ for i in 0 ..< 10:
   echo data[i * 3 + 1]
   echo data[i * 3 + 2]
 ```
-
-## Returns
-
-If num function is small prefer implicit return.
-```nim
-proc add(a: int, b: int): int =
-  a + b
-```
-
-If the function is larger then 5 lines prefer explicit return.
-
-If the function creates an object at start and uses it throughout the function, prefer implicit `result` variable. Never have `return result` or `result` as last line in the function just `return` if it uses the `result` variable.

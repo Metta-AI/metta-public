@@ -15,7 +15,11 @@ from mettagrid.config.action_config import (
     ActionsConfig,
     AttackActionConfig,
     AttackOutcome,
+    CardinalDirection,
+    CardinalDirections,
     ChangeVibeActionConfig,
+    Direction,
+    Directions,
     MoveActionConfig,
     NoopActionConfig,
     TransferActionConfig,
@@ -31,9 +35,11 @@ from mettagrid.map_builder.ascii import AsciiMapBuilder
 from mettagrid.map_builder.map_builder import AnyMapBuilderConfig
 from mettagrid.map_builder.random_map import RandomMapBuilder
 
-# Re-export action types for backwards compatibility
-# Note: Prefer importing from mettagrid.config.action_config directly for new code.
+# Re-export types
+# Note: Handler-related types (filters, mutations, etc.) should be imported from
+# mettagrid.config.handler_config directly for new code.
 __all__ = [
+    # Action types
     "ActionConfig",
     "ActionsConfig",
     "AttackActionConfig",
@@ -213,6 +219,10 @@ class GridObjectConfig(Config):
     aoe_handlers: dict[str, Handler] = Field(
         default_factory=dict,
         description="Handlers triggered per-tick for objects within radius (context: actor=this, target=affected)",
+    )
+    aoes: list[AOEEffectConfig] = Field(
+        default_factory=list,
+        description="Simplified AOE effects (converted to aoe_handlers internally)",
     )
 
     @model_validator(mode="after")

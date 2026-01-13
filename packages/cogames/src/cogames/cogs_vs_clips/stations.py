@@ -398,7 +398,7 @@ class CogsGuardChestConfig(CvCStationConfig):
                     mutations=[CollectiveWithdraw({"heart": 1})],
                 ),
                 "make_heart": Handler(
-                    filters=[isAligned(), TargetCollectiveHas(self.heart_cost)],
+                    filters=[isAligned(), ActorCollectiveHas(self.heart_cost)],
                     mutations=[
                         TargetCollectiveUpdate(_neg(self.heart_cost)),
                         UpdateActor({"heart": 1}),

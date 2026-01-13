@@ -143,26 +143,16 @@ class BaseHub(Scene[BaseHubConfig]):
         for i, station_name in enumerate(stations):
             x = start_x + i * spacing
 
-            # Check if x is out of bounds (station row doesn't fit in hub)
-            if not (1 <= x < w - 1):
-                raise ValueError(
-                    f"Cannot place station '{station_name}' at x={x}: "
-                    f"out of bounds (hub width={w}). Consider fewer stations or larger hub."
-                )
-
             # Find a valid y position (try base_y, then search nearby)
             placed = False
             for dy in range(0, max(h, w)):
                 for try_y in [base_y + dy, base_y - dy]:
-                    if 1 <= try_y < h - 1 and grid[try_y, x] == "empty":
+                    if 1 <= x < w - 1 and 1 <= try_y < h - 1 and grid[try_y, x] == "empty":
                         grid[try_y, x] = station_name
                         placed = True
                         break
                 if placed:
                     break
-
-            if not placed:
-                raise ValueError(f"Cannot place station '{station_name}': no empty position found at x={x}")
 
     def _resolve_corner_names(self) -> list[str]:
         cfg = self.config
