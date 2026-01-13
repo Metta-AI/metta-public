@@ -28,7 +28,7 @@ class EnergyManager:
             Maximum safe distance in Manhattan distance
         """
         safety_margin = 10  # Always keep 10 energy buffer
-        num_chargers = len(state.discovered_chargers)
+        num_chargers = len(state.discovery.discovered_chargers)
 
         # Map size awareness: larger maps need larger exploration radius
         map_size = max(state.map_height, state.map_width)
@@ -82,16 +82,16 @@ class EnergyManager:
         Returns:
             Position (row, col) of best charger
         """
-        if not state.discovered_chargers:
+        if not state.discovery.discovered_chargers:
             raise ValueError("No chargers discovered")
 
         # Score each charger: reliability * 100 - distance
         best_charger = None
         best_score = float("-inf")
 
-        for charger_pos in state.discovered_chargers:
+        for charger_pos in state.discovery.discovered_chargers:
             # Get charger info (reliability)
-            charger_info = state.charger_info.get(charger_pos)
+            charger_info = state.discovery.charger_info.get(charger_pos)
             if charger_info:
                 reliability = charger_info.success_rate
             else:
@@ -109,7 +109,7 @@ class EnergyManager:
 
         if best_charger is None:
             # Fallback: return first charger if somehow none were scored
-            return state.discovered_chargers[0]
+            return state.discovery.discovered_chargers[0]
 
         return best_charger
 
@@ -120,11 +120,11 @@ class EnergyManager:
             state: Current agent state (will be modified)
             charger_pos: Position of charger being approached
         """
-        if charger_pos not in state.charger_info:
-            state.charger_info[charger_pos] = ChargerInfo(position=charger_pos)
+        if charger_pos not in state.discovery.charger_info:
+            state.discovery.charger_info[charger_pos] = ChargerInfo(position=charger_pos)
 
-        state.charger_info[charger_pos].times_approached += 1
-        state.charger_info[charger_pos].last_attempt_step = state.step_count
+        state.discovery.charger_info[charger_pos].times_approached += 1
+        state.discovery.charger_info[charger_pos].last_attempt_step = state.step_count
 
     def track_charger_success(self, state: HarvestState, charger_pos: tuple[int, int]):
         """Record successful charger use.
@@ -133,10 +133,10 @@ class EnergyManager:
             state: Current agent state (will be modified)
             charger_pos: Position of charger successfully used
         """
-        if charger_pos not in state.charger_info:
-            state.charger_info[charger_pos] = ChargerInfo(position=charger_pos)
+        if charger_pos not in state.discovery.charger_info:
+            state.discovery.charger_info[charger_pos] = ChargerInfo(position=charger_pos)
 
-        state.charger_info[charger_pos].times_successfully_used += 1
+        state.discovery.charger_info[charger_pos].times_successfully_used += 1
 
     def get_recharge_target(self, state: HarvestState) -> int:
         """Get energy level to recharge to.

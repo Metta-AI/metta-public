@@ -86,10 +86,10 @@ class ResourceManager:
             List of extractor positions
         """
         extractor_key = f"{resource_type}_extractors"
-        all_extractors = state.discovered_extractors.get(extractor_key, set())
+        all_extractors = state.discovery.discovered_extractors.get(extractor_key, set())
 
         # Filter out used extractors
-        available = [pos for pos in all_extractors if pos not in state.used_extractors]
+        available = [pos for pos in all_extractors if pos not in state.discovery.used_extractors]
 
         return available
 
@@ -100,7 +100,7 @@ class ResourceManager:
             state: Current agent state (will be modified)
             position: Position of used extractor
         """
-        state.used_extractors.add(position)
+        state.discovery.used_extractors.add(position)
 
     def track_resource_found(self, state: HarvestState, resource_type: str):
         """Record that a resource type has been discovered.
@@ -109,7 +109,7 @@ class ResourceManager:
             state: Current agent state (will be modified)
             resource_type: Type of resource found
         """
-        state.found_resource_types.add(resource_type)
+        state.discovery.found_resource_types.add(resource_type)
 
     def all_resources_found(self, state: HarvestState) -> bool:
         """Check if all required resource types have been discovered.
@@ -118,7 +118,7 @@ class ResourceManager:
             True if all 4 resources found, False otherwise
         """
         required = {"carbon", "oxygen", "germanium", "silicon"}
-        return required.issubset(state.found_resource_types)
+        return required.issubset(state.discovery.found_resource_types)
 
     def find_nearest_available_extractor(
         self, state: HarvestState, resource_type: str, map_manager: "MapManager"
@@ -143,11 +143,11 @@ class ResourceManager:
         self._logger.debug(
             f"Step {state.step_count}: EXTRACTOR SEARCH: {resource_type} - "
             f"found {len(all_extractors)} in MapManager instance {map_instance}, "
-            f"{len(state.used_extractors)} used"
+            f"{len(state.discovery.used_extractors)} used"
         )
 
         # Filter out used extractors
-        available = [pos for pos in all_extractors if pos not in state.used_extractors]
+        available = [pos for pos in all_extractors if pos not in state.discovery.used_extractors]
 
         if not available:
             self._logger.debug(

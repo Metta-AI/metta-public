@@ -84,40 +84,40 @@ class StateTracker:
 
             # Discover chargers
             if "charger" in tag_name:
-                if world_pos not in state.discovered_chargers:
-                    state.discovered_chargers.append(world_pos)
+                if world_pos not in state.discovery.discovered_chargers:
+                    state.discovery.discovered_chargers.append(world_pos)
                     self._logger.info(f"  ★ DISCOVERED charger at {world_pos}")
 
                     # Create charger info entry
-                    if world_pos not in state.charger_info:
-                        state.charger_info[world_pos] = ChargerInfo(position=world_pos)
+                    if world_pos not in state.discovery.charger_info:
+                        state.discovery.charger_info[world_pos] = ChargerInfo(position=world_pos)
 
             # Discover extractors
             for resource_type in ["carbon", "oxygen", "germanium", "silicon"]:
                 if f"{resource_type}_extractor" in tag_name:
                     extractor_key = f"{resource_type}_extractors"
-                    if extractor_key not in state.discovered_extractors:
-                        state.discovered_extractors[extractor_key] = set()
+                    if extractor_key not in state.discovery.discovered_extractors:
+                        state.discovery.discovered_extractors[extractor_key] = set()
 
-                    if world_pos not in state.discovered_extractors[extractor_key]:
-                        state.discovered_extractors[extractor_key].add(world_pos)
+                    if world_pos not in state.discovery.discovered_extractors[extractor_key]:
+                        state.discovery.discovered_extractors[extractor_key].add(world_pos)
                         self._logger.info(
                             f"  ★ DISCOVERED {resource_type} extractor at {world_pos}"
                         )
 
                         # Track that we found this resource type
-                        state.found_resource_types.add(resource_type)
+                        state.discovery.found_resource_types.add(resource_type)
 
             # Discover assembler
             if "assembler" in tag_name:
-                if world_pos not in state.discovered_assemblers:
-                    state.discovered_assemblers.add(world_pos)
+                if world_pos not in state.discovery.discovered_assemblers:
+                    state.discovery.discovered_assemblers.add(world_pos)
                     self._logger.info(f"  ★ DISCOVERED assembler at {world_pos}")
 
             # Discover chest
             if "chest" in tag_name:
-                if world_pos not in state.discovered_chests:
-                    state.discovered_chests.add(world_pos)
+                if world_pos not in state.discovery.discovered_chests:
+                    state.discovery.discovered_chests.add(world_pos)
                     self._logger.info(f"  ★ DISCOVERED chest at {world_pos}")
 
     def update_explored_cells(self, state: HarvestState):

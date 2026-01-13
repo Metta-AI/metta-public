@@ -123,6 +123,72 @@ class MissionProfile:
 
 
 @dataclass
+class DiscoveryState:
+    """Discovery-related state for world knowledge.
+
+    Groups all fields related to:
+    - Extractor discovery and tracking
+    - Station discovery (assembler, chest, charger)
+    - Resource scarcity and availability
+    - Charger quality tracking
+    """
+
+    # Discovered extractors by resource type
+    extractors: dict[str, list] = field(
+        default_factory=lambda: {
+            "carbon": [],
+            "oxygen": [],
+            "germanium": [],
+            "silicon": [],
+        }
+    )
+
+    # Legacy fields for compatibility with older managers
+    discovered_extractors: dict[str, set[Position]] = field(
+        default_factory=lambda: {
+            "carbon_extractors": set(),
+            "oxygen_extractors": set(),
+            "germanium_extractors": set(),
+            "silicon_extractors": set(),
+        }
+    )
+
+    # Intelligent resource memory: position -> metadata dict
+    extractor_memory: dict[Position, dict] = field(default_factory=dict)
+
+    # Proactive revisiting: extractors to check back on
+    extractors_to_revisit: dict[Position, ExtractorRevisit] = field(
+        default_factory=dict
+    )
+
+    # Single-use tracking - extractors we've exhausted
+    used_extractors: set[Position] = field(default_factory=set)
+
+    # Blocked extractor tracking - extractors with path failures
+    blocked_extractors: dict[Position, int] = field(default_factory=dict)
+
+    # Temporarily blacklisted extractors (short blacklist to try alternatives)
+    blacklisted_extractors: dict[Position, int] = field(default_factory=dict)
+
+    # Discovered stations
+    stations: dict[str, Position | None] = field(
+        default_factory=lambda: {"assembler": None, "chest": None, "charger": None}
+    )
+    discovered_assemblers: set[Position] = field(default_factory=set)
+    discovered_chests: set[Position] = field(default_factory=set)
+
+    # Charger tracking
+    discovered_chargers: list[Position] = field(default_factory=list)
+    found_initial_charger: bool = False
+    charger_info: dict[Position, ChargerInfo] = field(default_factory=dict)
+
+    # Resource tracking
+    scarce_resources: set[str] = field(default_factory=set)
+    found_resource_types: set[str] = field(default_factory=set)
+    heart_recipe: Optional[dict[str, int]] = None
+
+
+@dataclass
 class NavigationState:
     """Navigation-related state for pathfinding and movement.
 
@@ -194,6 +260,9 @@ class HarvestState:
     # Navigation state (grouped in separate dataclass)
     nav: NavigationState = field(default_factory=NavigationState)
 
+    # Discovery state (world knowledge - grouped in separate dataclass)
+    discovery: DiscoveryState = field(default_factory=DiscoveryState)
+
     # Position (relative to starting position)
     row: int = 0
     col: int = 0
@@ -210,58 +279,12 @@ class HarvestState:
     resonator: int = 0
     scrambler: int = 0
 
-    # Discovered objects
-    extractors: dict[str, list] = field(
-        default_factory=lambda: {
-            "carbon": [],
-            "oxygen": [],
-            "germanium": [],
-            "silicon": [],
-        }
-    )
-    stations: dict[str, Position | None] = field(
-        default_factory=lambda: {"assembler": None, "chest": None, "charger": None}
-    )
-
-    # Track ALL discovered chargers for intelligent energy management
-    discovered_chargers: list[Position] = field(default_factory=list)
-    found_initial_charger: bool = False
-
-    # Legacy fields for compatibility with older managers
-    discovered_extractors: dict[str, set[Position]] = field(
-        default_factory=lambda: {
-            "carbon_extractors": set(),
-            "oxygen_extractors": set(),
-            "germanium_extractors": set(),
-            "silicon_extractors": set(),
-        }
-    )
-    discovered_assemblers: set[Position] = field(default_factory=set)
-    discovered_chests: set[Position] = field(default_factory=set)
-
-    # INTELLIGENT RESOURCE MEMORY: Track all extractors with metadata
-    # Maps position -> (resource_type, cooldown_end_step, last_seen_step, times_used)
-    extractor_memory: dict[Position, dict] = field(default_factory=dict)
-
-    # SCARCITY TRACKING: Which resources are scarce on this map
-    scarce_resources: set[str] = field(
-        default_factory=set
-    )  # Resources with ≤2 extractors
-
-    # PROACTIVE REVISITING: Extractors we should check back on
-    extractors_to_revisit: dict[Position, ExtractorRevisit] = field(
-        default_factory=dict
-    )
-
     # Resource targets
     target_hearts: int = 1
     inventory: dict[str, int] = field(default_factory=dict)
     previous_heart_inventory: int = (
         0  # Track previous step's hearts for delivery detection
     )
-
-    # Heart crafting recipe (discovered from assembler)
-    heart_recipe: Optional[dict[str, int]] = None
 
     # Map state
     map_height: int = 0
@@ -298,13 +321,6 @@ class HarvestState:
     prev_landmarks: list[LandmarkObservation] = field(default_factory=list)
     prev_energy: Optional[int] = None
 
-    # Single-use tracking - remember which extractors we've exhausted
-    used_extractors: set[Position] = field(default_factory=set)
-
-    # Blocked extractor tracking - remember which extractors had path failures
-    # Map from extractor position to step when it was blocked
-    blocked_extractors: dict[Position, int] = field(default_factory=dict)
-
     # Exploration progress tracking
     last_exploration_progress_step: int = 0
     last_explored_count: int = 0
@@ -315,14 +331,10 @@ class HarvestState:
     steps_per_quadrant: int = 50
     observed_map_extent: int = 0
 
-    # Track which resource types have been found
-    found_resource_types: set[str] = field(default_factory=set)
-
     # MISSION-AWARE ARCHITECTURE: Adapt strategy based on mission characteristics
     mission_profile: Optional[MissionProfile] = None
 
-    # CHARGER QUALITY TRACKING: Remember which chargers work
-    charger_info: dict[Position, ChargerInfo] = field(default_factory=dict)
+    # Current recharge target (set during RECHARGE phase)
     current_recharge_target: Optional[Position] = None
 
     # RECHARGE PHASE TIMEOUT TRACKING
@@ -351,12 +363,6 @@ class HarvestState:
     resource_claims: dict[Position, ResourceClaim] = field(default_factory=dict)
     craft_queue: list[CraftQueueEntry] = field(default_factory=list)
     last_broadcast_vibe: Optional[str] = None
-
-    # NAV FAILURE RECOVERY: Temporarily blacklist extractors that we failed to reach
-    # Short blacklist (20 steps) to try alternatives before retrying
-    blacklisted_extractors: dict[Position, int] = field(
-        default_factory=dict
-    )  # position -> step when blacklisted
 
     # TRIANGULATION TRACKING: Count steps since last successful triangulation
     steps_since_last_triangulation: int = 0

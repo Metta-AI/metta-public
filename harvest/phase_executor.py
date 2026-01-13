@@ -170,8 +170,8 @@ class PhaseExecutor:
 
             # ESCALATION LEVEL 3 (101-150 steps): Try navigating back to assembler/charger
             elif nav_failure_duration <= 150:
-                assembler_pos = state.stations.get("assembler")
-                charger_pos = state.stations.get("charger")
+                assembler_pos = state.discovery.stations.get("assembler")
+                charger_pos = state.discovery.stations.get("charger")
                 target = assembler_pos if assembler_pos else charger_pos
 
                 if target:
@@ -229,13 +229,13 @@ class PhaseExecutor:
             Tuple of (action_name, reason)
         """
         # Determine which resources we need (check ALL 4 resources)
-        recipe_carbon = state.heart_recipe.get("carbon", 1) if state.heart_recipe else 1
-        recipe_oxygen = state.heart_recipe.get("oxygen", 1) if state.heart_recipe else 1
+        recipe_carbon = state.discovery.heart_recipe.get("carbon", 1) if state.discovery.heart_recipe else 1
+        recipe_oxygen = state.discovery.heart_recipe.get("oxygen", 1) if state.discovery.heart_recipe else 1
         recipe_germanium = (
-            state.heart_recipe.get("germanium", 1) if state.heart_recipe else 1
+            state.discovery.heart_recipe.get("germanium", 1) if state.discovery.heart_recipe else 1
         )
         recipe_silicon = (
-            state.heart_recipe.get("silicon", 1) if state.heart_recipe else 1
+            state.discovery.heart_recipe.get("silicon", 1) if state.discovery.heart_recipe else 1
         )
 
         carbon_needed = state.carbon < recipe_carbon
@@ -277,13 +277,13 @@ class PhaseExecutor:
             for extractor in unclaimed:
                 if extractor.resource_type in (resource_type, f"{resource_type}_a"):
                     # Skip if this extractor was recently blocked
-                    if extractor.position in state.blocked_extractors:
-                        blocked_step = state.blocked_extractors[extractor.position]
+                    if extractor.position in state.discovery.blocked_extractors:
+                        blocked_step = state.discovery.blocked_extractors[extractor.position]
                         if state.step_count - blocked_step < 100:
                             continue  # Skip recently blocked extractors
                         else:
                             # Unblock after 100 steps
-                            del state.blocked_extractors[extractor.position]
+                            del state.discovery.blocked_extractors[extractor.position]
 
                     # CRITICAL FIX: Don't skip extractors with cooldown!
                     # On machina_1, all extractors show cooldown=255 (likely initialization issue)
@@ -320,7 +320,7 @@ class PhaseExecutor:
             claimed_resource = my_claim.resource_type.replace("_a", "")  # Remove suffix
             current_amount = getattr(state, claimed_resource, 0)
             needed_amount = (
-                state.heart_recipe.get(claimed_resource, 1) if state.heart_recipe else 1
+                state.discovery.heart_recipe.get(claimed_resource, 1) if state.discovery.heart_recipe else 1
             )
 
             if current_amount >= needed_amount:
@@ -409,7 +409,7 @@ class PhaseExecutor:
                         failure_count = state.nav.current_claim_nav_failures
                         if extractor_pos in state.resource_claims:
                             del state.resource_claims[extractor_pos]
-                        state.blocked_extractors[extractor_pos] = state.step_count
+                        state.discovery.blocked_extractors[extractor_pos] = state.step_count
                         state.nav.current_claim_nav_failures = 0
                         state.nav.last_claim_position = None
                         return "noop", f"released_claim_after_{failure_count}_failures"
@@ -565,9 +565,9 @@ class PhaseExecutor:
 
                 # Multiple extractors per resource - one will free up soon
                 # Try recharging if energy is low, otherwise wait
-                if state.energy < 150 and state.stations["charger"]:
+                if state.energy < 150 and state.discovery.stations["charger"]:
                     # Navigate to charger to recharge while waiting
-                    charger_pos = state.stations["charger"]
+                    charger_pos = state.discovery.stations["charger"]
                     action = self.pathfinding_manager.navigate_to_position(
                         state, charger_pos
                     )
@@ -702,10 +702,10 @@ class PhaseExecutor:
         if not in_queue:
             # Enter the queue
             recipe_carbon = (
-                state.heart_recipe.get("carbon", 1) if state.heart_recipe else 1
+                state.discovery.heart_recipe.get("carbon", 1) if state.discovery.heart_recipe else 1
             )
             recipe_oxygen = (
-                state.heart_recipe.get("oxygen", 1) if state.heart_recipe else 1
+                state.discovery.heart_recipe.get("oxygen", 1) if state.discovery.heart_recipe else 1
             )
             has_all_resources = (
                 state.carbon >= recipe_carbon and state.oxygen >= recipe_oxygen
@@ -720,7 +720,7 @@ class PhaseExecutor:
                 obs, self.tag_names, current_pos
             )
             if not assembler_pos:
-                assembler_pos = state.stations.get("assembler")
+                assembler_pos = state.discovery.stations.get("assembler")
 
             if assembler_pos:
                 # Stay near but not blocking the assembler
@@ -755,11 +755,11 @@ class PhaseExecutor:
         # It's our turn - navigate to assembler and craft
         current_pos = (state.row, state.col)
 
-        # Use discovered assembler position from state.stations (more reliable than observation)
-        assembler_pos = state.stations.get("assembler")
+        # Use discovered assembler position from state.discovery.stations (more reliable than observation)
+        assembler_pos = state.discovery.stations.get("assembler")
 
         self._logger.debug(
-            f"  ASSEMBLER DEBUG: state.stations['assembler'] = {assembler_pos}"
+            f"  ASSEMBLER DEBUG: state.discovery.stations['assembler'] = {assembler_pos}"
         )
 
         # Only use observation if we haven't discovered any assembler yet
@@ -958,8 +958,8 @@ class PhaseExecutor:
         # Find chest in observation or map
         current_pos = (state.row, state.col)
 
-        # Use discovered chest position from state.stations (more reliable than observation)
-        chest_pos = state.stations.get("chest")
+        # Use discovered chest position from state.discovery.stations (more reliable than observation)
+        chest_pos = state.discovery.stations.get("chest")
 
         # Only use observation if we haven't discovered any chest yet
         if not chest_pos:
@@ -1102,9 +1102,9 @@ class PhaseExecutor:
             charger_pos = self.station_finder.find_charger_in_observation(
                 obs, self.tag_names, current_pos
             )
-            if not charger_pos and state.discovered_chargers:
+            if not charger_pos and state.discovery.discovered_chargers:
                 # Pick closest discovered charger
-                chargers = list(state.discovered_chargers)
+                chargers = list(state.discovery.discovered_chargers)
                 chargers.sort(
                     key=lambda c: abs(c[0] - current_pos[0])
                     + abs(c[1] - current_pos[1])
@@ -1177,7 +1177,7 @@ class PhaseExecutor:
             return None
 
         current_pos = (state.row, state.col)
-        assembler_pos = state.stations.get("assembler")
+        assembler_pos = state.discovery.stations.get("assembler")
 
         # SCARCITY PRIORITIZATION: Separate scarce vs abundant resources
         scarce_extractors = []
@@ -1185,7 +1185,7 @@ class PhaseExecutor:
 
         for extractor in target_extractors:
             resource_type = extractor.resource_type.replace("_a", "")  # Normalize
-            if resource_type in state.scarce_resources:
+            if resource_type in state.discovery.scarce_resources:
                 scarce_extractors.append(extractor)
             else:
                 abundant_extractors.append(extractor)
@@ -1202,7 +1202,7 @@ class PhaseExecutor:
             ):
                 # Scarce resource on cooldown - schedule revisit
                 revisit_step = state.step_count + extractor.cooldown_remaining
-                state.extractors_to_revisit[extractor.position] = ExtractorRevisit(
+                state.discovery.extractors_to_revisit[extractor.position] = ExtractorRevisit(
                     position=extractor.position,
                     resource_type=extractor.resource_type,
                     revisit_after_step=revisit_step,
@@ -1258,7 +1258,7 @@ class PhaseExecutor:
 
             # Scarcity bonus
             resource = ext.resource_type.replace("_a", "")
-            if resource in state.scarce_resources:
+            if resource in state.discovery.scarce_resources:
                 score += 100
 
             # Resource priority bonus (earlier in list = higher priority)
@@ -1290,7 +1290,7 @@ class PhaseExecutor:
         # Log selection rationale if scarce
         if (
             self._logger
-            and best.resource_type.replace("_a", "") in state.scarce_resources
+            and best.resource_type.replace("_a", "") in state.discovery.scarce_resources
         ):
             resource = best.resource_type.replace("_a", "")
             dist_pos = abs(best.position[0] - current_pos[0]) + abs(

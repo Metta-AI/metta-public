@@ -63,11 +63,11 @@ class PhaseManager:
         station_positions: list[tuple[int, int]] = []
 
         # Collect all known station positions
-        if (charger := state.stations.get("charger")) is not None:
+        if (charger := state.discovery.stations.get("charger")) is not None:
             station_positions.append(charger)
-        if (assembler := state.stations.get("assembler")) is not None:
+        if (assembler := state.discovery.stations.get("assembler")) is not None:
             station_positions.append(assembler)
-        if (chest := state.stations.get("chest")) is not None:
+        if (chest := state.discovery.stations.get("chest")) is not None:
             station_positions.append(chest)
 
         # Calculate max distance between any two stations
@@ -149,7 +149,7 @@ class PhaseManager:
         # Low energy - enter recharge phase
         if state.energy <= mission_profile.recharge_low:
             # Only if we have a charger
-            if state.stations["charger"] is not None or state.discovered_chargers:
+            if state.discovery.stations["charger"] is not None or state.discovery.discovered_chargers:
                 self._logger.info(
                     f"  PHASE: Low energy ({state.energy}), entering RECHARGE"
                 )
@@ -205,7 +205,7 @@ class PhaseManager:
 
         # If we have hearts, deliver them
         if state.hearts > 0:
-            if state.stations["chest"] is not None:
+            if state.discovery.stations["chest"] is not None:
                 return HarvestPhase.DELIVER
             else:
                 # Don't have chest yet, keep gathering to find it
@@ -221,7 +221,7 @@ class PhaseManager:
                     f"  PHASE: Assembler blacklisted for {steps_remaining} more steps, staying in GATHER"
                 )
                 return HarvestPhase.GATHER
-            elif state.stations["assembler"] is not None:
+            elif state.discovery.stations["assembler"] is not None:
                 return HarvestPhase.ASSEMBLE
             else:
                 # Don't have assembler yet, keep gathering to find it
@@ -239,10 +239,10 @@ class PhaseManager:
         Returns:
             True if has all required resources
         """
-        if state.heart_recipe is None:
+        if state.discovery.heart_recipe is None:
             return False
 
-        for resource, amount in state.heart_recipe.items():
+        for resource, amount in state.discovery.heart_recipe.items():
             if resource == "energy":
                 continue
 
@@ -368,16 +368,16 @@ class PhaseManager:
         Returns:
             True if should explore
         """
-        if state.heart_recipe is None:
+        if state.discovery.heart_recipe is None:
             return True  # Don't know recipe yet, explore
 
         # Check if we've found all required resource types
         required_resources = set()
-        for resource in state.heart_recipe.keys():
+        for resource in state.discovery.heart_recipe.keys():
             if resource != "energy":
                 required_resources.add(resource)
 
-        missing_resources = required_resources - state.found_resource_types
+        missing_resources = required_resources - state.discovery.found_resource_types
 
         if missing_resources:
             self._logger.info(
@@ -397,15 +397,15 @@ class PhaseManager:
             True if should explore for stations
         """
         # Need assembler to craft
-        if state.stations["assembler"] is None:
+        if state.discovery.stations["assembler"] is None:
             return True
 
         # Need chest to deliver
-        if state.stations["chest"] is None:
+        if state.discovery.stations["chest"] is None:
             return True
 
         # Need charger to recharge
-        if state.stations["charger"] is None and not state.discovered_chargers:
+        if state.discovery.stations["charger"] is None and not state.discovery.discovered_chargers:
             return True
 
         return False
@@ -421,15 +421,15 @@ class PhaseManager:
         Returns:
             Resource type to gather, or None if complete
         """
-        if state.heart_recipe is None:
+        if state.discovery.heart_recipe is None:
             # Don't know recipe yet - gather any resource we can find
             for resource_type in ["carbon", "oxygen", "germanium", "silicon"]:
-                if state.extractors[resource_type]:
+                if state.discovery.extractors[resource_type]:
                     return resource_type
             return None
 
         # Check what we need for the recipe
-        for resource, amount_needed in state.heart_recipe.items():
+        for resource, amount_needed in state.discovery.heart_recipe.items():
             if resource == "energy":
                 continue
 
@@ -437,7 +437,7 @@ class PhaseManager:
 
             if current_amount < amount_needed:
                 # Need this resource - check if we have an extractor for it
-                if state.extractors[resource]:
+                if state.discovery.extractors[resource]:
                     return resource
 
         # Have everything we need

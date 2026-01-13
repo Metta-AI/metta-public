@@ -91,17 +91,17 @@ class StationFinder:
         Returns:
             Position of nearest suitable charger, or None
         """
-        if not state.discovered_chargers:
-            return state.stations.get("charger")
+        if not state.discovery.discovered_chargers:
+            return state.discovery.stations.get("charger")
 
         # Filter chargers by reliability if requested
-        candidates = state.discovered_chargers
+        candidates = state.discovery.discovered_chargers
 
         if prefer_reliable:
             reliable_chargers = [
                 pos
                 for pos in candidates
-                if pos in state.charger_info and state.charger_info[pos].is_reliable
+                if pos in state.discovery.charger_info and state.discovery.charger_info[pos].is_reliable
             ]
 
             # If we have reliable chargers, only consider those
@@ -136,7 +136,7 @@ class StationFinder:
         Returns:
             Best extractor, or None if no suitable extractors
         """
-        extractors = state.extractors.get(resource_type, [])
+        extractors = state.discovery.extractors.get(resource_type, [])
 
         if not extractors:
             return None
@@ -145,7 +145,7 @@ class StationFinder:
         available = [
             ext
             for ext in extractors
-            if not ext.clipped and ext.position not in state.used_extractors
+            if not ext.clipped and ext.position not in state.discovery.used_extractors
         ]
 
         if not available:
@@ -179,12 +179,12 @@ class StationFinder:
         Returns:
             Number of available extractors
         """
-        extractors = state.extractors.get(resource_type, [])
+        extractors = state.discovery.extractors.get(resource_type, [])
 
         available = [
             ext
             for ext in extractors
-            if not ext.clipped and ext.position not in state.used_extractors
+            if not ext.clipped and ext.position not in state.discovery.used_extractors
         ]
 
         return len(available)
@@ -202,7 +202,7 @@ class StationFinder:
             Extractor at position, or None
         """
         for resource_type in ["carbon", "oxygen", "germanium", "silicon"]:
-            for extractor in state.extractors[resource_type]:
+            for extractor in state.discovery.extractors[resource_type]:
                 if extractor.position == position:
                     return extractor
 
@@ -220,7 +220,7 @@ class StationFinder:
 
         # If extractor is depleted, mark it
         if extractor.clipped or extractor.remaining_uses == 0:
-            state.used_extractors.add(extractor.position)
+            state.discovery.used_extractors.add(extractor.position)
             self._logger.info(
                 f"  EXTRACTOR: Marked {extractor.resource_type} extractor at "
                 f"{extractor.position} as depleted"

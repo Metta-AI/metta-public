@@ -352,7 +352,7 @@ class TeamCoordinator:
             # Check if near a charger
             near_charger = False
             if hasattr(state, "discovered_chargers"):
-                for charger_pos in state.discovered_chargers:
+                for charger_pos in state.discovery.discovered_chargers:
                     dist = abs(charger_pos[0] - teammate.last_seen_position[0]) + abs(
                         charger_pos[1] - teammate.last_seen_position[1]
                     )
@@ -392,9 +392,9 @@ class TeamCoordinator:
         Returns True if claim succeeded, False if already claimed.
         """
         # SHORT BLACKLIST: Check if extractor is temporarily blacklisted
-        if extractor_pos in state.blacklisted_extractors:
+        if extractor_pos in state.discovery.blacklisted_extractors:
             blacklist_age = (
-                state.step_count - state.blacklisted_extractors[extractor_pos]
+                state.step_count - state.discovery.blacklisted_extractors[extractor_pos]
             )
             # Short 20-step blacklist - just enough to try other extractors first
             # This encourages exploration while still allowing retries
@@ -406,7 +406,7 @@ class TeamCoordinator:
                 return False
             else:
                 # Blacklist expired, allow retry
-                del state.blacklisted_extractors[extractor_pos]
+                del state.discovery.blacklisted_extractors[extractor_pos]
                 self._logger.debug(
                     f"  ♻️  Blacklist expired for {extractor_pos}, allowing retry"
                 )
@@ -476,13 +476,13 @@ class TeamCoordinator:
         self, state: HarvestState, resource_type: str
     ) -> list[ExtractorInfo]:
         """Get list of extractors not claimed by teammates and not blacklisted."""
-        extractors = state.extractors.get(resource_type, [])
+        extractors = state.discovery.extractors.get(resource_type, [])
         return [
             extractor
             for extractor in extractors
             if not self.is_extractor_claimed(state, extractor.position, by_other=True)
             and extractor.position
-            not in state.blacklisted_extractors  # Don't return blacklisted extractors
+            not in state.discovery.blacklisted_extractors  # Don't return blacklisted extractors
         ]
 
     # ========================================================================
@@ -500,8 +500,8 @@ class TeamCoordinator:
 
         # Calculate estimated steps to assembler
         estimated_steps = 10  # Placeholder
-        if hasattr(state, "stations") and "assembler" in state.stations:
-            assembler_pos = state.stations["assembler"]
+        if hasattr(state, "stations") and "assembler" in state.discovery.stations:
+            assembler_pos = state.discovery.stations["assembler"]
             if assembler_pos is None:
                 self._logger.error("Assembler position is None")
                 return

@@ -78,19 +78,19 @@ class PositionTracker:
                         f" Clearing all landmarks - they were discovered with wrong positions!"
                     )
                     # Clear EVERYTHING - all landmarks are suspect
-                    state.extractors = {
+                    state.discovery.extractors = {
                         "carbon": [],
                         "oxygen": [],
                         "germanium": [],
                         "silicon": [],
                     }
-                    state.discovered_extractors = {
+                    state.discovery.discovered_extractors = {
                         "carbon_extractors": set(),
                         "oxygen_extractors": set(),
                         "germanium_extractors": set(),
                         "silicon_extractors": set(),
                     }
-                    state.stations = {"assembler": None, "chest": None, "charger": None}
+                    state.discovery.stations = {"assembler": None, "chest": None, "charger": None}
                     state.triangulation_failure_count = 0
                     return False  # Force dead reckoning after clearing landmarks
             elif old_pos != triangulated_pos:
@@ -118,13 +118,13 @@ class PositionTracker:
                         f"  TRIANGULATION: Severe drift ({distance} cells), clearing object database"
                     )
                     # Clear extractors (keep only known stations as they're usually near spawn)
-                    state.extractors = {
+                    state.discovery.extractors = {
                         "carbon": [],
                         "oxygen": [],
                         "germanium": [],
                         "silicon": [],
                     }
-                    state.discovered_extractors = {
+                    state.discovery.discovered_extractors = {
                         "carbon_extractors": set(),
                         "oxygen_extractors": set(),
                         "germanium_extractors": set(),
@@ -456,12 +456,12 @@ class PositionTracker:
         known_landmarks: dict[tuple[int, int], str] = {}
 
         # Add discovered stations
-        for station_type, station_pos in state.stations.items():
+        for station_type, station_pos in state.discovery.stations.items():
             if station_pos:
                 known_landmarks[station_pos] = station_type
 
         # Add discovered extractors
-        for resource_type, extractor_list in state.extractors.items():
+        for resource_type, extractor_list in state.discovery.extractors.items():
             for extractor_info in extractor_list:
                 # ExtractorInfo object has .position attribute
                 if hasattr(extractor_info, "position"):

@@ -219,16 +219,18 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         map_size = 500
         center = map_size // 2
 
-        return HarvestState(
+        state = HarvestState(
             agent_id=self._agent_id,
             map_height=map_size,
             map_width=map_size,
             occupancy=[[CellType.FREE.value] * map_size for _ in range(map_size)],
             row=center,
             col=center,
-            heart_recipe=heart_recipe,
             path_cache=PathCache(map_size, map_size),
         )
+        # Set heart_recipe on discovery state (moved from HarvestState to DiscoveryState)
+        state.discovery.heart_recipe = heart_recipe
+        return state
 
     def _should_log_this_step(self, state: HarvestState) -> bool:
         """Rate limit logging - only log every N steps to reduce spam."""
@@ -239,14 +241,14 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
     ) -> list[LandmarkObservation]:
         """Extract landmark observations for particle filter update.
 
-        Uses known landmark world positions from state.stations and state.extractors,
+        Uses known landmark world positions from state.discovery.stations and state.discovery.extractors,
         combined with current dead-reckoning position to estimate distances.
         """
         observations: list[LandmarkObservation] = []
         current_pos = (state.row, state.col)
 
         # Add station landmarks (assembler, chest, charger)
-        for _station_type, station_pos in state.stations.items():
+        for _station_type, station_pos in state.discovery.stations.items():
             if station_pos:
                 distance = abs(current_pos[0] - station_pos[0]) + abs(
                     current_pos[1] - station_pos[1]
@@ -260,7 +262,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Add extractor landmarks (top 5 closest by current estimate)
         extractor_positions = []
-        for _resource_type, extractor_list in state.extractors.items():
+        for _resource_type, extractor_list in state.discovery.extractors.items():
             for extractor_info in extractor_list:
                 if hasattr(extractor_info, "position"):
                     pos = extractor_info.position
@@ -478,8 +480,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # BREADCRUMB NAVIGATION: Drop breadcrumbs when moving away from base
         # This helps agent find way back when triangulation fails ("no landmarks visible")
         current_pos = (state.row, state.col)
-        assembler_pos = state.stations.get("assembler")
-        chest_pos = state.stations.get("chest")
+        assembler_pos = state.discovery.stations.get("assembler")
+        chest_pos = state.discovery.stations.get("chest")
 
         # Clear breadcrumbs when agent is back at base (near assembler or chest)
         if assembler_pos:
@@ -736,7 +738,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 if all_known_extractors >= 2:
                     for pos in list(state.resource_claims.keys()):
                         # SHORT BLACKLIST: 20 steps to try alternatives before retrying
-                        state.blacklisted_extractors[pos] = state.step_count
+                        state.discovery.blacklisted_extractors[pos] = state.step_count
                         self._logger.warning(
                             f"  🚫 BLACKLISTED: Extractor at {pos} (blacklisted for 20 steps)"
                         )
@@ -970,7 +972,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         """Proactively verify all station positions match observation and correct any drift.
 
         This prevents position drift from corrupting the map by checking ALL visible stations
-        every step and updating state.stations if they don't match reality.
+        every step and updating state.discovery.stations if they don't match reality.
 
         Args:
             state: Agent state
@@ -981,7 +983,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Check each known station type
         for station_type in ["assembler", "chest", "charger"]:
-            known_pos = state.stations.get(station_type)
+            known_pos = state.discovery.stations.get(station_type)
             if not known_pos:
                 continue
 
@@ -1021,16 +1023,16 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
             # No active claim - broadcast next needed resource based on discoveries
             # Prioritize resources we need AND have discovered extractors for
-            if state.heart_recipe:
+            if state.discovery.heart_recipe:
                 discovered_resources = []
 
                 # Check which resource types we've discovered extractors for
                 for resource in ["carbon", "oxygen", "germanium", "silicon"]:
-                    needed = state.heart_recipe.get(resource, 0)
+                    needed = state.discovery.heart_recipe.get(resource, 0)
                     current = getattr(state, resource, 0)
                     if current < needed:
                         # Check if we've discovered any extractors for this resource
-                        extractor_list = state.extractors.get(resource, [])
+                        extractor_list = state.discovery.extractors.get(resource, [])
                         if extractor_list and len(extractor_list) > 0:
                             discovered_resources.append(resource)
 
@@ -1040,7 +1042,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
                 # Fallback: broadcast first needed resource (encourages exploration)
                 for resource in ["carbon", "oxygen", "germanium", "silicon"]:
-                    needed = state.heart_recipe.get(resource, 0)
+                    needed = state.discovery.heart_recipe.get(resource, 0)
                     current = getattr(state, resource, 0)
                     if current < needed:
                         return f"{resource}_a"

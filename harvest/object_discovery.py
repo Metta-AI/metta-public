@@ -117,22 +117,22 @@ class ObjectDiscovery:
         pos = (row, col)
 
         # Update primary station reference
-        if state.stations["charger"] is None:
-            state.stations["charger"] = pos
+        if state.discovery.stations["charger"] is None:
+            state.discovery.stations["charger"] = pos
             self._logger.info(f"  DISCOVER: Found charger at {pos} (primary)")
 
         # Track ALL chargers for intelligent energy management
-        if pos not in state.discovered_chargers:
-            state.discovered_chargers.append(pos)
-            state.found_initial_charger = True
+        if pos not in state.discovery.discovered_chargers:
+            state.discovery.discovered_chargers.append(pos)
+            state.discovery.found_initial_charger = True
             self._logger.info(
                 f"  DISCOVER: Found charger at {pos} "
-                f"(total chargers: {len(state.discovered_chargers)})"
+                f"(total chargers: {len(state.discovery.discovered_chargers)})"
             )
 
         # Initialize charger quality tracking
-        if pos not in state.charger_info:
-            state.charger_info[pos] = ChargerInfo(position=pos)
+        if pos not in state.discovery.charger_info:
+            state.discovery.charger_info[pos] = ChargerInfo(position=pos)
 
     def _discover_assembler(self, state: HarvestState, row: int, col: int):
         """Discover an assembler station.
@@ -144,12 +144,12 @@ class ObjectDiscovery:
         """
         pos = (row, col)
 
-        if state.stations["assembler"] != pos:
+        if state.discovery.stations["assembler"] != pos:
             # CRITICAL: Detect position drift via conflicting station positions
             # If we discover the SAME station at a different position, our position
             # estimate has drifted. Clear all landmarks to force clean rediscovery.
-            if state.stations["assembler"] is not None:
-                old_pos = state.stations["assembler"]
+            if state.discovery.stations["assembler"] is not None:
+                old_pos = state.discovery.stations["assembler"]
                 distance = abs(pos[0] - old_pos[0]) + abs(pos[1] - old_pos[1])
 
                 # If "new" position is far from old, it's likely the SAME assembler
@@ -162,7 +162,7 @@ class ObjectDiscovery:
                     )
                     return  # Don't update - keep original position
 
-            state.stations["assembler"] = pos
+            state.discovery.stations["assembler"] = pos
             self._logger.info(f"  DISCOVER: Found assembler at {pos}")
 
     def _discover_chest(self, state: HarvestState, row: int, col: int):
@@ -175,10 +175,10 @@ class ObjectDiscovery:
         """
         pos = (row, col)
 
-        if state.stations["chest"] != pos:
+        if state.discovery.stations["chest"] != pos:
             # CRITICAL: Detect position drift via conflicting station positions
-            if state.stations["chest"] is not None:
-                old_pos = state.stations["chest"]
+            if state.discovery.stations["chest"] is not None:
+                old_pos = state.discovery.stations["chest"]
                 distance = abs(pos[0] - old_pos[0]) + abs(pos[1] - old_pos[1])
 
                 # Only accept new position if within 2 cells of old
@@ -189,7 +189,7 @@ class ObjectDiscovery:
                     )
                     return  # Don't update - keep original position
 
-            state.stations["chest"] = pos
+            state.discovery.stations["chest"] = pos
             self._logger.info(f"  DISCOVER: Found chest at {pos}")
 
     def _discover_extractor(
@@ -214,7 +214,7 @@ class ObjectDiscovery:
         pos = (row, col)
 
         # Check if already discovered
-        for extractor in state.extractors[resource_type]:
+        for extractor in state.discovery.extractors[resource_type]:
             if extractor.position == pos:
                 # Update extractor state from observation
                 if state.current_obs is not None:
@@ -224,9 +224,9 @@ class ObjectDiscovery:
 
                 # INTELLIGENT MEMORY UPDATE: Refresh extractor metadata
                 cooldown_end_step = state.step_count + extractor.cooldown_remaining
-                if pos in state.extractor_memory:
+                if pos in state.discovery.extractor_memory:
                     # Update existing memory entry
-                    state.extractor_memory[pos].update(
+                    state.discovery.extractor_memory[pos].update(
                         {
                             "cooldown_end_step": cooldown_end_step,
                             "last_seen_step": state.step_count,
@@ -249,12 +249,12 @@ class ObjectDiscovery:
         if state.current_obs is not None:
             self._update_extractor_state(extractor, state.current_obs, obs_location)
 
-        state.extractors[resource_type].append(extractor)
-        state.found_resource_types.add(resource_type)
+        state.discovery.extractors[resource_type].append(extractor)
+        state.discovery.found_resource_types.add(resource_type)
 
         # INTELLIGENT MEMORY: Store extractor with full metadata for smart routing
         cooldown_end_step = state.step_count + extractor.cooldown_remaining
-        state.extractor_memory[pos] = {
+        state.discovery.extractor_memory[pos] = {
             "resource_type": resource_type,
             "cooldown_end_step": cooldown_end_step,
             "last_seen_step": state.step_count,
@@ -317,7 +317,7 @@ class ObjectDiscovery:
             obs: Current observation
             tag_names: Mapping of tag IDs to names
         """
-        if state.heart_recipe is not None:
+        if state.discovery.heart_recipe is not None:
             return  # Already know the recipe
 
         if not obs.tokens:
@@ -339,7 +339,7 @@ class ObjectDiscovery:
 
                     # Validate recipe
                     if self._is_valid_recipe(recipe):
-                        state.heart_recipe = recipe
+                        state.discovery.heart_recipe = recipe
                         self._logger.info(f"  DISCOVER: Learned heart recipe: {recipe}")
                         return
 
@@ -395,22 +395,22 @@ class ObjectDiscovery:
         """
         # Count extractors by resource type
         resource_counts = {
-            "carbon": len(state.extractors.get("carbon", [])),
-            "oxygen": len(state.extractors.get("oxygen", [])),
-            "germanium": len(state.extractors.get("germanium", [])),
-            "silicon": len(state.extractors.get("silicon", [])),
+            "carbon": len(state.discovery.extractors.get("carbon", [])),
+            "oxygen": len(state.discovery.extractors.get("oxygen", [])),
+            "germanium": len(state.discovery.extractors.get("germanium", [])),
+            "silicon": len(state.discovery.extractors.get("silicon", [])),
         }
 
         # Mark resources with ≤2 extractors as scarce
-        previous_scarce = state.scarce_resources.copy()
-        state.scarce_resources.clear()
+        previous_scarce = state.discovery.scarce_resources.copy()
+        state.discovery.scarce_resources.clear()
 
         for resource_type, count in resource_counts.items():
             if 0 < count <= 2:
-                state.scarce_resources.add(resource_type)
+                state.discovery.scarce_resources.add(resource_type)
 
         # Log newly detected scarcity
-        newly_scarce = state.scarce_resources - previous_scarce
+        newly_scarce = state.discovery.scarce_resources - previous_scarce
         if newly_scarce:
             self._logger.info(
                 f"  ⚠️  SCARCITY DETECTED: {', '.join(newly_scarce)} "

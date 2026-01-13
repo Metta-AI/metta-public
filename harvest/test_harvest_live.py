@@ -38,7 +38,7 @@ fixes = [
     ("Temporary blocking tracking", hasattr(state.nav, "temporarily_blocked_cells")),
     ("Frontier commitment", hasattr(state, "committed_frontier_target")),
     ("Direction commitment", hasattr(state, "committed_exploration_direction")),
-    ("Blacklist system", hasattr(state, "blacklisted_extractors")),
+    ("Blacklist system", hasattr(state.discovery, "blacklisted_extractors")),
 ]
 
 all_fixes_present = True
@@ -69,9 +69,9 @@ print(
 print("  → Should mark as permanent wall (>= 3 attempts)")
 
 # Test blacklist logic
-state.blacklisted_extractors[(50, 50)] = 100
+state.discovery.blacklisted_extractors[(50, 50)] = 100
 state.step_count = 130
-blacklist_age = state.step_count - state.blacklisted_extractors[(50, 50)]
+blacklist_age = state.step_count - state.discovery.blacklisted_extractors[(50, 50)]
 print(f"✓ Blacklist age: {blacklist_age} steps")
 print(
     f"  → Should {'expire' if blacklist_age >= 50 else 'remain active'} (threshold: 50 steps)"
