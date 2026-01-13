@@ -135,6 +135,16 @@ class PhaseManager:
         Returns:
             True if should enter recharge
         """
+        # CRITICAL: If in ASSEMBLE phase with all resources, DON'T recharge!
+        # Agent just escaped RECHARGE via opportunistic crafting - let it complete crafting first!
+        # Otherwise it will yo-yo between ASSEMBLE and RECHARGE forever
+        if state.phase == HarvestPhase.ASSEMBLE and self._has_crafting_resources(state):
+            self._logger.info(
+                f"  PHASE: In ASSEMBLE with all resources (energy={state.energy}), "
+                "skipping recharge to complete crafting first!"
+            )
+            return False
+
         # Check if recharge is blacklisted (due to timeout/oscillation)
         if state.step_count < state.recharge_blocked_until_step:
             self._logger.debug(
