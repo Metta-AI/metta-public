@@ -185,7 +185,24 @@ class PhaseExecutor:
             target_r, target_c = target
             dr = target_r - obs_center
             dc = target_c - obs_center
+            manhattan_dist = abs(dr) + abs(dc)
 
+            # CRITICAL: If target is ADJACENT (distance 1), use NOOP to interact!
+            # This is the missing piece - we were moving toward targets but never interacting
+            if manhattan_dist == 1:
+                self._logger.info(
+                    f"  👁️  OBS NAV: ADJACENT to {target_name} at obs{target}, using NOOP to interact"
+                )
+                return "noop", f"obs_nav_interact_{target_name}"
+
+            # If target is at same position (distance 0), also use NOOP
+            if manhattan_dist == 0:
+                self._logger.info(
+                    f"  👁️  OBS NAV: ON {target_name} at obs{target}, using NOOP to interact"
+                )
+                return "noop", f"obs_nav_on_{target_name}"
+
+            # Target is far away - move toward it
             # Try both directions in order of priority (vertical vs horizontal)
             # But check if each direction is blocked using observation tokens
             directions_to_try = []
@@ -222,7 +239,8 @@ class PhaseExecutor:
 
                 if not is_blocked:
                     self._logger.info(
-                        f"  👁️  OBS NAV: Moving {direction} toward visible {target_name} at obs{target}"
+                        f"  👁️  OBS NAV: Moving {direction} toward visible {target_name} at obs{target} "
+                        f"(distance={manhattan_dist})"
                     )
                     return direction, f"obs_nav_to_{target_name}"
 
@@ -233,6 +251,27 @@ class PhaseExecutor:
             )
 
         return None
+
+    def _has_all_resources(self, state: HarvestState) -> bool:
+        """Check if agent has all resources needed for crafting.
+
+        Args:
+            state: Current state
+
+        Returns:
+            True if has all required resources
+        """
+        if state.discovery.heart_recipe is None:
+            return False
+
+        for resource, amount in state.discovery.heart_recipe.items():
+            if resource == "energy":
+                continue
+            current_amount = getattr(state, resource, 0)
+            if current_amount < amount:
+                return False
+
+        return True
 
     def _immediate_observation_move(
         self, state: HarvestState, obs: "AgentObservation", reason: str = "pathfinding_failed"
@@ -286,6 +325,38 @@ class PhaseExecutor:
         # Switch to observation-driven navigation that only uses what's VISIBLE
         # Use strict threshold (0.01) to avoid interfering with normal navigation
         if state.belief.position.confidence < 0.01:
+            # SPECIAL CASE: In ASSEMBLE phase with all resources and known assembler,
+            # try "blind navigation" toward assembler even with position lost
+            # The stored position might be slightly wrong, but moving in the general direction
+            # is better than random movement
+            if (
+                state.phase == HarvestPhase.ASSEMBLE
+                and state.discovery.stations.assembler is not None
+                and self._has_all_resources(state)
+            ):
+                assembler_r, assembler_c = state.discovery.stations.assembler
+                dr = assembler_r - state.row
+                dc = assembler_c - state.col
+
+                # Try observation-driven nav first in case assembler is visible
+                obs_nav_action = self._observation_driven_navigation(state, obs)
+                if obs_nav_action:
+                    return obs_nav_action
+
+                # Assembler not visible - use blind navigation toward stored position
+                # Move in the direction of the largest offset
+                if abs(dr) > abs(dc):
+                    direction = "south" if dr > 0 else "north"
+                else:
+                    direction = "east" if dc > 0 else "west"
+
+                self._logger.warning(
+                    f"  🎯 BLIND NAV: Position lost but navigating {direction} toward assembler at {state.discovery.stations.assembler} "
+                    f"(offset: dr={dr}, dc={dc})"
+                )
+                return direction, f"blind_nav_to_assembler_position_lost"
+
+            # Not in special ASSEMBLE case - use normal observation-driven navigation
             obs_nav_action = self._observation_driven_navigation(state, obs)
             if obs_nav_action:
                 return obs_nav_action
@@ -1488,10 +1559,16 @@ class PhaseExecutor:
                     self._logger.info(f"  🧠 SMART RECOVERY: Alternative path to {resource_type} at {pos}")
                     return action.name, f"smart_recovery_alt_to_{resource_type}_at_{pos}"
 
-        # ALL pathfinding failed - use immediate observation move instead of greedy direction
-        # Greedy direction might be blocked, causing infinite loops
-        self._logger.warning("  🧠 SMART RECOVERY: All pathfinding failed, using observation move")
-        return self._immediate_observation_move(state, obs, "smart_gather_recovery_all_paths_blocked")
+        # ALL pathfinding failed - try observation-driven navigation first
+        # This will look for extractors in observation window and navigate to them
+        self._logger.warning("  🧠 SMART RECOVERY: All pathfinding failed, trying observation-driven nav")
+        obs_action = self._observation_driven_navigation(state, obs)
+        if obs_action:
+            return obs_action
+
+        # No extractors visible - use random movement to explore
+        self._logger.warning("  🧠 SMART RECOVERY: No extractors visible, using random movement")
+        return self._immediate_observation_move(state, obs, "smart_gather_recovery_no_visible_extractors")
 
     def _try_smart_assemble_recovery(self, state: HarvestState, obs: "AgentObservation") -> Optional[tuple[str, str]]:
         """Smart recovery for ASSEMBLE phase: navigate to assembler.
@@ -1568,10 +1645,16 @@ class PhaseExecutor:
         if action:
             return action.name, f"smart_recovery_navigate_to_assembler_{assembler_pos}"
 
-        # Pathfinding failed - use immediate observation move instead of greedy direction
-        # Greedy direction might be blocked, causing infinite loops
-        self._logger.warning("  🧠 SMART ASSEMBLE RECOVERY: Pathfinding failed, using observation move")
-        return self._immediate_observation_move(state, obs, "smart_assemble_recovery_path_blocked")
+        # Pathfinding failed - try observation-driven navigation first
+        # This will look for assembler in observation window and navigate to it
+        self._logger.warning("  🧠 SMART ASSEMBLE RECOVERY: Pathfinding failed, trying observation-driven nav")
+        obs_action = self._observation_driven_navigation(state, obs)
+        if obs_action:
+            return obs_action
+
+        # No assembler visible - use random movement to explore
+        self._logger.warning("  🧠 SMART ASSEMBLE RECOVERY: No assembler visible, using random movement")
+        return self._immediate_observation_move(state, obs, "smart_assemble_recovery_no_visible_assembler")
 
     # Intelligent Resource Selection
 
