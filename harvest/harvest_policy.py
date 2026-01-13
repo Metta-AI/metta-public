@@ -672,6 +672,19 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Clear the local map
         self.map_manager.heal_map_around_position(state.row, state.col, radius=5)
 
+        # Clear station positions to force re-discovery at correct locations
+        # The old positions may have been corrupted by early-game drift
+        old_assembler = state.discovery.stations.get("assembler")
+        old_chest = state.discovery.stations.get("chest")
+        state.discovery.stations["assembler"] = None
+        state.discovery.stations["chest"] = None
+        state.discovery.station_alternate_observations["assembler"].clear()
+        state.discovery.station_alternate_observations["chest"].clear()
+        self._logger.warning(
+            f"  MAP HEAL: Cleared station positions (assembler: {old_assembler}, chest: {old_chest}) "
+            f"to force re-discovery"
+        )
+
         # Reset navigation failure counters to give fresh observations a chance
         state.nav.consecutive_failed_moves = 0
         state.nav.nav_failure_recovery_active = False

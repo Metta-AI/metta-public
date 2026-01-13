@@ -142,6 +142,11 @@ class ObjectDiscovery:
         """
         pos = (row, col)
 
+        # Always add to discovered_assemblers set (for phase transition logic)
+        if pos not in state.discovery.discovered_assemblers:
+            state.discovery.discovered_assemblers.add(pos)
+            self._logger.info(f"  DISCOVER: Found assembler at {pos}")
+
         if state.discovery.stations["assembler"] != pos:
             # CRITICAL: Detect position drift via conflicting station positions
             # If we discover the SAME station at a different position, our position
@@ -179,7 +184,6 @@ class ObjectDiscovery:
             state.discovery.stations["assembler"] = pos
             # Clear alternate tracking when we successfully discover/update
             state.discovery.station_alternate_observations["assembler"].clear()
-            self._logger.info(f"  DISCOVER: Found assembler at {pos}")
 
     def _discover_chest(self, state: HarvestState, row: int, col: int):
         """Discover a chest (heart deposit location).
@@ -190,6 +194,11 @@ class ObjectDiscovery:
             col: Chest column
         """
         pos = (row, col)
+
+        # Always add to discovered_chests set (for phase transition logic)
+        if pos not in state.discovery.discovered_chests:
+            state.discovery.discovered_chests.add(pos)
+            self._logger.info(f"  DISCOVER: Found chest at {pos}")
 
         if state.discovery.stations["chest"] != pos:
             # CRITICAL: Detect position drift via conflicting station positions
@@ -223,7 +232,6 @@ class ObjectDiscovery:
             state.discovery.stations["chest"] = pos
             # Clear alternate tracking when we successfully discover/update
             state.discovery.station_alternate_observations["chest"].clear()
-            self._logger.info(f"  DISCOVER: Found chest at {pos}")
 
     def _discover_extractor(
         self,
