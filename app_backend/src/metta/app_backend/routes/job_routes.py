@@ -1,16 +1,32 @@
 import logging
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
 from metta.app_backend.auth import CheckUser
 from metta.app_backend.database import db_session
 from metta.app_backend.job_runner.dispatcher import dispatch_job
-from metta.app_backend.models.job_request import JobRequest, JobRequestCreate, JobRequestUpdate, JobStatus, JobType
+from metta.app_backend.models.job_request import (
+    JobPolicyVersion,
+    JobRequest,
+    JobRequestCreate,
+    JobRequestUpdate,
+    JobStatus,
+    JobType,
+)
+from metta.app_backend.models.policies import Policy, PolicyVersion
 from metta.app_backend.route_logger import timed_http_handler
+from metta.common.policy_uri import (
+    POLICY_URI_PREFIX,
+    extract_uuid_from_policy_uri,
+    make_policy_uri,
+    parse_policy_identifier,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +41,91 @@ VALID_TRANSITIONS = {
 }
 
 
+async def _resolve_policy_uri(uri: str, session: AsyncSession) -> UUID | None:
+    """Resolve a policy URI to a policy version UUID.
+
+    Supports:
+    - metta://policy/<uuid> - returns the UUID directly
+    - metta://policy/<name> - returns the latest version's UUID
+    - metta://policy/<name>:latest - returns the latest version's UUID
+    - metta://policy/<name>:v<N> - returns the specific version's UUID
+    """
+    if not uri.startswith(POLICY_URI_PREFIX):
+        return None
+
+    # Try UUID format first
+    uuid_from_uri = extract_uuid_from_policy_uri(uri)
+    if uuid_from_uri:
+        return uuid_from_uri
+
+    # Parse name-based format
+    identifier = uri[len(POLICY_URI_PREFIX) :]
+    if not identifier:
+        return None
+
+    name, version = parse_policy_identifier(identifier)
+
+    # Query for the policy by name
+    policy_result = await session.execute(select(Policy).where(Policy.name == name))
+    policy = policy_result.scalar_one_or_none()
+    if not policy:
+        logger.warning(f"Policy not found for URI: {uri}")
+        return None
+
+    # Query for the policy version
+    if version is not None:
+        pv_result = await session.execute(
+            select(PolicyVersion).where(PolicyVersion.policy_id == policy.id, PolicyVersion.version == version)
+        )
+    else:
+        # Get the latest version
+        pv_result = await session.execute(
+            select(PolicyVersion)
+            .where(PolicyVersion.policy_id == policy.id)
+            .order_by(col(PolicyVersion.version).desc())
+            .limit(1)
+        )
+
+    pv = pv_result.scalar_one_or_none()
+    if not pv:
+        logger.warning(f"Policy version not found for URI: {uri}")
+        return None
+
+    return pv.id
+
+
+async def _resolve_and_normalize_policy_uris(
+    job_spec: dict[str, Any], session: AsyncSession
+) -> tuple[list[UUID], dict[str, Any]]:
+    """Resolve policy URIs to UUIDs and normalize the job spec.
+
+    Returns:
+        Tuple of (resolved policy version IDs, normalized job spec with canonical URIs)
+    """
+    policy_uris = job_spec.get("policy_uris")
+    if not policy_uris or not isinstance(policy_uris, list):
+        return [], job_spec
+
+    resolved_ids: list[UUID] = []
+    normalized_uris: list[str] = []
+
+    for uri in policy_uris:
+        if not isinstance(uri, str):
+            continue
+
+        resolved_id = await _resolve_policy_uri(uri, session)
+        if resolved_id:
+            resolved_ids.append(resolved_id)
+            normalized_uris.append(make_policy_uri(resolved_id))
+        else:
+            # Keep unresolved URIs as-is (e.g., file:// URIs)
+            normalized_uris.append(uri)
+
+    # Create normalized job spec
+    normalized_spec = {**job_spec, "policy_uris": normalized_uris}
+    return resolved_ids, normalized_spec
+
+
 def create_job_router() -> APIRouter:
     router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -34,16 +135,33 @@ def create_job_router() -> APIRouter:
         if not jobs:
             return []
 
-        # Create all jobs in db as pending
+        # Create all jobs in db as pending, resolving and normalizing policy URIs
         db_jobs: list[JobRequest] = []
         async with db_session() as session:
             for job_create in jobs:
-                db_job = JobRequest(**job_create.model_dump(), user_id=user.id, status=JobStatus.pending)
+                job_data = job_create.model_dump()
+                original_spec = job_data.get("job", {})
+
+                # Resolve and normalize policy URIs
+                policy_version_ids, normalized_spec = await _resolve_and_normalize_policy_uris(original_spec, session)
+                job_data["job"] = normalized_spec
+
+                db_job = JobRequest(
+                    **job_data,
+                    user_id=user.id,
+                    status=JobStatus.pending,
+                )
                 session.add(db_job)
+                await session.flush()  # Get the job ID
+
+                # Insert into junction table
+                for pv_id in policy_version_ids:
+                    session.add(JobPolicyVersion(job_id=db_job.id, policy_version_id=pv_id))
+
                 db_jobs.append(db_job)
             await session.commit()
             # Capture IDs before session closes
-            job_data = [(j.id, j) for j in db_jobs]
+            jobs_for_dispatch = [(j.id, j) for j in db_jobs]
 
         class _DispatchResult(BaseModel):
             k8s_job_name: str | None = None
@@ -52,7 +170,7 @@ def create_job_router() -> APIRouter:
 
         # Dispatch each job (outside DB session)
         dispatch_results: dict[UUID, _DispatchResult] = {}
-        for job_id, db_job in job_data:
+        for job_id, db_job in jobs_for_dispatch:
             try:
                 dispatch_results[job_id] = _DispatchResult(k8s_job_name=dispatch_job(db_job), time=datetime.now(UTC))
             except Exception as e:
@@ -85,6 +203,7 @@ def create_job_router() -> APIRouter:
         job_type: JobType | None = Query(default=None),
         statuses: list[JobStatus] | None = Query(default=None),
         job_id: UUID | None = Query(default=None),
+        policy_version_id: UUID | None = Query(default=None),
         limit: int = Query(default=100, ge=1, le=1000),
         offset: int = Query(default=0, ge=0),
     ) -> list[JobRequest]:
@@ -96,6 +215,10 @@ def create_job_router() -> APIRouter:
                 query = query.where(col(JobRequest.status).in_(statuses))
             if job_type:
                 query = query.where(col(JobRequest.job_type) == job_type)
+            if policy_version_id:
+                query = query.join(JobPolicyVersion, JobPolicyVersion.job_id == JobRequest.id).where(
+                    JobPolicyVersion.policy_version_id == policy_version_id
+                )
             result = await session.execute(query)
             return list(result.scalars().all())
 

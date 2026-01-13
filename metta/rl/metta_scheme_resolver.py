@@ -7,47 +7,13 @@ from pathlib import Path
 
 from metta.app_backend.clients.stats_client import StatsClient
 from metta.app_backend.metta_repo import PolicyVersionWithName
+from metta.common.policy_uri import is_valid_uuid, parse_policy_identifier
 from metta.common.util.constants import PROD_STATS_SERVER_URI
 from metta.rl.system_config import guess_data_dir
 from mettagrid.util.uri_resolvers.base import MettaParsedScheme, SchemeResolver
 from mettagrid.util.uri_resolvers.schemes import resolve_uri
 
 logger = logging.getLogger(__name__)
-
-
-def _is_uuid(s: str) -> bool:
-    """Check if string is a valid UUID.
-
-    Returns True if valid UUID, False if clearly not a UUID.
-    Raises ValueError if the string looks like a UUID (correct format) but is invalid.
-    """
-    if len(s) != 36:
-        return False
-    if not (s[8] == "-" and s[13] == "-" and s[18] == "-" and s[23] == "-"):
-        return False
-
-    try:
-        uuid.UUID(s)
-        return True
-    except ValueError as e:
-        raise ValueError(f"Invalid policy version ID: {s}") from e
-
-
-def _parse_policy_identifier(path: str) -> tuple[str, int | None]:
-    """Parse a policy identifier into (name, version).
-
-    Supports:
-    - policy-name -> (policy-name, None) meaning latest
-    - policy-name:latest -> (policy-name, None) meaning latest
-    - policy-name:vX -> (policy-name, X) meaning specific version
-    """
-    if path.endswith(":latest"):
-        return path[:-7], None
-    if ":v" in path:
-        run_name, suffix = path.rsplit(":v", 1)
-        if run_name and suffix.isdigit():
-            return (run_name, int(suffix))
-    return path, None
 
 
 class MettaSchemeResolver(SchemeResolver):
@@ -92,10 +58,10 @@ class MettaSchemeResolver(SchemeResolver):
             raise ValueError("Cannot resolve metta:// URI: stats server not configured")
         stats_client = StatsClient.create(self._stats_server_uri)
 
-        if _is_uuid(path_parts[1]):
+        if is_valid_uuid(path_parts[1]):
             policy_version = stats_client.get_policy_version(uuid.UUID(path_parts[1]))
         else:
-            name, version = _parse_policy_identifier(path_parts[1])
+            name, version = parse_policy_identifier(path_parts[1])
             response = stats_client.get_policy_versions(name_exact=name, version=version, limit=1)
             if not response.entries:
                 version_str = f":v{version}" if version is not None else ""
@@ -113,8 +79,8 @@ class MettaSchemeResolver(SchemeResolver):
                 f"Unsupported metta:// URI format: {uri}. "
                 f"Expected metta://policy/<policy_version_id> or metta://policy/<policy_name>"
             )
-        if not _is_uuid(path_parts[1]):
-            name, version = _parse_policy_identifier(path_parts[1])
+        if not is_valid_uuid(path_parts[1]):
+            name, version = parse_policy_identifier(path_parts[1])
             checkpoint_root = Path(guess_data_dir()).expanduser().resolve() / name / "checkpoints"
             if checkpoint_root.exists():
                 candidate = checkpoint_root if version is None else checkpoint_root / f"{name}:v{version}"

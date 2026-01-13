@@ -227,4 +227,16 @@ MIGRATIONS = [
             """ALTER TABLE pool_players ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP""",
         ],
     ),
+    SqlMigration(
+        version=6,
+        description="Add job_policy_versions junction table for efficient policy-based job queries",
+        sql_statements=[
+            """CREATE TABLE job_policy_versions (
+                job_id UUID NOT NULL REFERENCES job_requests(id) ON DELETE CASCADE,
+                policy_version_id UUID NOT NULL REFERENCES policy_versions(id) ON DELETE CASCADE,
+                PRIMARY KEY (job_id, policy_version_id)
+            )""",
+            """CREATE INDEX idx_job_policy_versions_policy_version_id ON job_policy_versions (policy_version_id)""",
+        ],
+    ),
 ]

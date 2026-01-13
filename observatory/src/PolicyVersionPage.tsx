@@ -6,13 +6,14 @@ import { A } from './components/A'
 import { Button } from './components/Button'
 import { Card } from './components/Card'
 import { CopyableUri } from './components/CopyableUri'
+import { JobsTable } from './components/JobsTable'
 import { LinkButton } from './components/LinkButton'
 import { normalizeReplayUrl, ReplayViewer } from './components/ReplayViewer'
 import { Spinner } from './components/Spinner'
 import { StyledLink } from './components/StyledLink'
 import { Table, TD, TH, TR } from './components/Table'
 import { TasksTable } from './EvalTasks/TasksTable'
-import type { EpisodeWithTags, MembershipHistoryEntry, PolicyVersionWithName } from './repo'
+import type { EpisodeWithTags, JobRequest, MembershipHistoryEntry, PolicyVersionWithName } from './repo'
 import { formatDate, formatRelativeTime } from './utils/datetime'
 import { formatPolicyVersion } from './utils/format'
 
@@ -56,6 +57,9 @@ export const PolicyVersionPage: FC = () => {
   )
   const [membershipsState, setMembershipsState] = useState<LoadState<MembershipHistoryEntry[]>>(() =>
     createInitialState<MembershipHistoryEntry[]>([])
+  )
+  const [episodeJobsState, setEpisodeJobsState] = useState<LoadState<JobRequest[]>>(() =>
+    createInitialState<JobRequest[]>([])
   )
   const [episodeReplayPreview, setEpisodeReplayPreview] = useState<{ url: string; label: string } | null>(null)
 
@@ -124,9 +128,32 @@ export const PolicyVersionPage: FC = () => {
       }
     }
 
+    const loadEpisodeJobs = async () => {
+      setEpisodeJobsState((prev) => ({ ...prev, loading: true, error: null }))
+      try {
+        const jobs = await repo.getJobs({
+          job_type: 'episode',
+          policy_version_id: policyVersionId,
+          limit: 100,
+        })
+        if (isMounted) {
+          setEpisodeJobsState({ data: jobs, loading: false, error: null })
+        }
+      } catch (error: any) {
+        if (isMounted) {
+          setEpisodeJobsState({
+            data: [],
+            loading: false,
+            error: error.message ?? 'Failed to load episode jobs',
+          })
+        }
+      }
+    }
+
     void loadEpisodes()
     void loadPolicyVersionInfo()
     void loadMemberships()
+    void loadEpisodeJobs()
 
     return () => {
       isMounted = false
@@ -252,6 +279,18 @@ export const PolicyVersionPage: FC = () => {
               </div>
             ) : null}
           </>
+        )}
+      </Card>
+
+      <Card title="Episode Jobs">
+        {episodeJobsState.loading ? (
+          <Spinner />
+        ) : episodeJobsState.error ? (
+          <div className="text-red-600 text-sm">{episodeJobsState.error}</div>
+        ) : episodeJobsState.data.length === 0 ? (
+          <div className="text-gray-500 text-sm">No episode jobs found for this policy version.</div>
+        ) : (
+          <JobsTable jobs={episodeJobsState.data} hidePolicyUris />
         )}
       </Card>
 

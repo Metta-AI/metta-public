@@ -599,12 +599,14 @@ export class Repo {
     job_type?: string
     statuses?: JobStatus[]
     job_id?: string
+    policy_version_id?: string
     limit?: number
     offset?: number
   }): Promise<JobRequest[]> {
     const searchParams = new URLSearchParams()
     if (params?.job_type) searchParams.append('job_type', params.job_type)
     if (params?.job_id) searchParams.append('job_id', params.job_id)
+    if (params?.policy_version_id) searchParams.append('policy_version_id', params.policy_version_id)
     if (params?.statuses) {
       for (const status of params.statuses) {
         searchParams.append('statuses', status)
