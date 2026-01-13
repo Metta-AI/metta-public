@@ -15,18 +15,17 @@ and avoiding collisions with teammates.
 
 import logging
 import random
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
-from .state import HarvestState, HarvestPhase, ExtractorRevisit
-from .types import CellType
-from .station_finder import StationFinder
 from .pathfinding_manager import PathfindingManager
+from .state import ExtractorRevisit, HarvestPhase, HarvestState
+from .station_finder import StationFinder
 from .team_coordinator import TeamCoordinator
-from .utils import use_object_at
+from .types import CellType
 
 if TYPE_CHECKING:
-    from mettagrid.simulator import Action
     from mettagrid.simulator.interface import AgentObservation
+
     from .exploration import ExplorationManager
     from .map import MapManager
 
@@ -121,7 +120,9 @@ class PhaseExecutor:
                 state.cached_path_target = None
 
                 # Try exploration-based movement using map manager with dead-end escape
-                direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager, self.deadend_manager)
+                direction = self.pathfinding_manager.choose_exploration_direction(
+                    state, self.map_manager, self.deadend_manager
+                )
                 if direction is not None:
                     # Found exploration direction - stay in recovery mode until we actually make progress
                     # Don't exit recovery immediately or we'll toggle stuck detection every step
@@ -256,14 +257,10 @@ class PhaseExecutor:
                         )
                         continue
 
-                    # CRITICAL FIX: Skip extractors in dead-end locations (≤1 exit)
-                    # These trap the agent in infinite stuck loops
-                    exit_count = self._count_exits_at_position(extractor.position)
-                    if exit_count <= 1:
-                        self._logger.debug(
-                            f"  ⚠️  Skipping extractor at {extractor.position} (dead-end with {exit_count} exits)"
-                        )
-                        continue
+                    # CRITICAL FIX: Removed dead-end check for extractors!
+                    # Extractors are SUPPOSED to be entered even if surrounded by walls
+                    # Agents can use extractors by standing ON them (traversable objects)
+                    # The old check was incorrectly blocking valid extractors with walls nearby
 
                     target_extractors.append(extractor)
 
@@ -324,7 +321,6 @@ class PhaseExecutor:
                     # DEBUG: Log why pathfinding failed
                     import logging
                     logger = logging.getLogger("HarvestPolicy")
-                    from .map import MapCellType
                     logger.info(
                         f"  ⚠️  PATH BLOCKED to {extractor_pos} from {current_pos}, "
                         f"distance={abs(extractor_pos[0] - current_pos[0]) + abs(extractor_pos[1] - current_pos[1])}"
@@ -448,7 +444,10 @@ class PhaseExecutor:
             # PERFORMANCE: Reduced from 30 to 10 to avoid wasting time in wait loops
             # This prevents infinite waiting loops when extractors never free up
             # Also check if we're stuck (stationary) - if so, don't wait
-            is_stuck = state.stuck_recovery_active or (state.last_motion_step > 0 and (state.step_count - state.last_motion_step) >= 10)
+            is_stuck = (
+                state.stuck_recovery_active or
+                (state.last_motion_step > 0 and (state.step_count - state.last_motion_step) >= 10)
+            )
 
             if waiting_steps >= 10 or is_stuck:
                 self._logger.warning(
@@ -472,7 +471,7 @@ class PhaseExecutor:
                             self._logger.warning(
                                 f"  LOST NAV: Returning to breadcrumb {last_crumb} (dist={dist_from_last_crumb})"
                             )
-                            return action.name, f"lost_returning_to_last_breadcrumb"
+                            return action.name, "lost_returning_to_last_breadcrumb"
 
                 # Multiple extractors per resource - one will free up soon
                 # Try recharging if energy is low, otherwise wait
@@ -549,9 +548,11 @@ class PhaseExecutor:
                 return action.name, "new_frontier_commitment"
 
         # 4. No frontier - use directional exploration with dead-end escape
-        direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager, self.deadend_manager)
-        if direction:
-            return direction, "new_direction_commitment"
+        exploration_direction = self.pathfinding_manager.choose_exploration_direction(
+            state, self.map_manager, self.deadend_manager
+        )
+        if exploration_direction:
+            return exploration_direction, "new_direction_commitment"
 
         # 5. Last resort: try random exploration if we need resources
         # This helps escape dead-ends when pathfinding fails
@@ -652,6 +653,50 @@ class PhaseExecutor:
 
             # If we're adjacent (or at same position), try direct move into assembler
             if manhattan_dist == 1:
+                # VIBE COORDINATION: Check if we need teammates with matching vibes
+                # This is required for missions like vibe_check where protocols need ≥2 matching vibes
+                # IMPORTANT: Only enforce coordination if we have teammates (don't block solo missions)
+                current_vibe = state.current_glyph
+                has_teammates = len(state.teammates) > 0
+
+                if current_vibe == "heart_a" and has_teammates:
+                    teammates_with_vibe = self.team_coordinator.count_teammates_with_vibe_near(
+                        state, assembler_pos, current_vibe, radius=2
+                    )
+                    total_with_vibe = 1 + teammates_with_vibe  # Self + teammates
+
+                    # For vibe_check mission, we need at least 2 agents with "heart_a" vibe
+                    if total_with_vibe < 2:
+                        # Start tracking wait time if not already waiting
+                        if state.vibe_coordination_wait_start == 0:
+                            state.vibe_coordination_wait_start = state.step_count
+
+                        wait_duration = state.step_count - state.vibe_coordination_wait_start
+
+                        # TIMEOUT: If we've waited 20+ steps, give up and try crafting alone
+                        # Teammates might not be ready, interested, or able to coordinate
+                        if wait_duration >= 20:
+                            self._logger.warning(
+                                f"  ⏰ VIBE COORDINATION TIMEOUT: Waited {wait_duration} steps, "
+                                f"proceeding without coordination"
+                            )
+                            state.vibe_coordination_wait_start = 0  # Reset for next time
+                            # Continue to crafting (don't return, fall through to move into assembler)
+                        else:
+                            # Not enough teammates with matching vibe - wait for them
+                            self._logger.info(
+                                f"  🤝 VIBE COORDINATION: Waiting for teammates with {current_vibe} vibe "
+                                f"(have {total_with_vibe}, need 2+, waited {wait_duration}/20 steps)"
+                            )
+                            return "noop", f"waiting_for_vibe_coordination_{total_with_vibe}_of_2"
+                    else:
+                        # Success! We have enough teammates
+                        self._logger.info(
+                            f"  ✅ VIBE COORDINATION: Ready to craft with {total_with_vibe} agents "
+                            f"with {current_vibe} vibe"
+                        )
+                        state.vibe_coordination_wait_start = 0  # Reset for next time
+
                 # CRITICAL: We're adjacent! Try to move directly into assembler
                 # The game will intercept this move and trigger crafting protocol
                 dr = assembler_pos[0] - current_pos[0]
@@ -849,7 +894,10 @@ class PhaseExecutor:
 
                     # After 10 failures, try random exploration to break free
                     if state.delivery_path_failures >= 10:
-                        self._logger.error(f"  💀 DELIVERY BLOCKED: {state.delivery_path_failures} failures, trying random exploration")
+                        self._logger.error(
+                            f"  💀 DELIVERY BLOCKED: {state.delivery_path_failures} failures, "
+                            "trying random exploration"
+                        )
                         directions = ["north", "south", "east", "west"]
                         random.shuffle(directions)
                         return directions[0], "delivery_stuck_random_walk"
@@ -884,6 +932,7 @@ class PhaseExecutor:
         # Use the selected charger from state (should be set by phase_manager or energy manager)
         current_pos = (state.row, state.col)
 
+        charger_pos: tuple[int, int] | None = None
         if state.current_recharge_target:
             charger_pos = state.current_recharge_target
         else:

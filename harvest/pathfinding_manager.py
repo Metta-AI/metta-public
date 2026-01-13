@@ -5,7 +5,7 @@ Handles path caching, frontier exploration, and stuck recovery.
 """
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from .map import MapCellType
 from .pathfinding import shortest_path
@@ -13,8 +13,9 @@ from .pathfinding_fast import compute_goal_cells_fast
 from .types import CellType
 
 if TYPE_CHECKING:
-    from .state import HarvestState
     from mettagrid.simulator import Action
+
+    from .state import HarvestState
 
 
 class PathfindingManager:
@@ -161,14 +162,16 @@ class PathfindingManager:
         # Path is valid if:
         # 1. We're on the path, OR
         # 2. We're adjacent to any position on the path (allows for minor deviations), OR
-        # 3. We're within 2 steps of the path start (allows for position tracking errors)
+        # 3. We're within 1 step of the path start (tightened from 2 for better accuracy)
+        # CRITICAL FIX: Reduced tolerance from 2 to 1 to prevent using stale paths
+        # when position drifts due to dead reckoning errors
         if current_pos in state.cached_path:
             return True
 
-        # Check if adjacent to path
-        for path_pos in state.cached_path[:3]:  # Check first 3 steps of path
+        # Check if immediately adjacent to path start
+        for path_pos in state.cached_path[:2]:  # Check first 2 steps of path only
             manhattan = abs(path_pos[0] - current_pos[0]) + abs(path_pos[1] - current_pos[1])
-            if manhattan <= 2:  # Within 2 steps
+            if manhattan <= 1:  # Immediately adjacent only (tightened from 2)
                 return True
 
         return False
@@ -424,13 +427,17 @@ class PathfindingManager:
             if len(state.position_history) >= 5:
                 recent_positions = state.position_history[-5:]
                 if len(set(recent_positions)) <= 2:  # Oscillating between 2 or fewer positions
-                    self._logger.warning(f"  🚫 BACKTRACK: Abandoned due to oscillation, clearing target")
+                    self._logger.warning("  🚫 BACKTRACK: Abandoned due to oscillation, clearing target")
                     state.backtrack_target_junction = None
                     state.backtrack_path = None
                     state.in_dead_end_corridor = False
                 else:
                     self._logger.debug(f"  🔙 BACKTRACK MODE: Navigating to junction {state.backtrack_target_junction}")
-                    action = deadend_manager.execute_backtrack(state, state.backtrack_target_junction, state.backtrack_path) if deadend_manager else None
+                    action = (
+                        deadend_manager.execute_backtrack(
+                            state, state.backtrack_target_junction, state.backtrack_path
+                        ) if deadend_manager else None
+                    )
                     if action:
                         return action.name.replace("move_", "")
             # Arrived at junction or backtrack failed - continue to normal exploration
@@ -510,7 +517,10 @@ class PathfindingManager:
             # If target has 0 or 1 traversable neighbors, it's a dead end!
             # (1 neighbor = the cell we came from, 0 = completely surrounded)
             if traversable_neighbors <= 1:
-                self._logger.debug(f"    {direction} -> ({target_r},{target_c}): DEAD END (only {traversable_neighbors} exits)")
+                self._logger.debug(
+                    f"    {direction} -> ({target_r},{target_c}): "
+                    f"DEAD END (only {traversable_neighbors} exits)"
+                )
                 continue  # Skip this direction entirely
 
             # Score based on adjacent unknown cells
@@ -590,13 +600,19 @@ class PathfindingManager:
                     # Found a backtrack direction!
                     best_direction = self._delta_to_direction(dr, dc)
                     if best_direction:
-                        self._logger.info(f"  ↩️  BACKTRACK: Moving {best_direction} to ({backtrack_r},{backtrack_c}), toward {prev_pos}")
+                        self._logger.info(
+                            f"  ↩️  BACKTRACK: Moving {best_direction} "
+                            f"to ({backtrack_r},{backtrack_c}), toward {prev_pos}"
+                        )
                         break
 
         # LAST RESORT: If even backtracking failed, try ANY reachable direction
         # Use is_reachable_adjacent() instead of is_traversable() because stations ARE reachable
         if not best_direction:
-            self._logger.info(f"  🚨 DESPERATE: Backtracking failed at {current_pos}, trying any reachable direction...")
+            self._logger.info(
+                f"  🚨 DESPERATE: Backtracking failed at {current_pos}, "
+                "trying any reachable direction..."
+            )
 
             # DIAGNOSTIC: Check map grid state to understand the trapping
             self._logger.info(f"  🔍 MAP GRID DIAGNOSTIC at {current_pos}:")

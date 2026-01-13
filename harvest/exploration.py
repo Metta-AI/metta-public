@@ -5,7 +5,7 @@ Handles corridor detection, dead-end avoidance, and breadth-first exploration.
 from __future__ import annotations
 
 import random
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from .map import MapCellType
 
@@ -85,7 +85,7 @@ class ExplorationManager:
         }
 
         for direction, target_r, target_c in passable_directions:
-            score = 0
+            score: float = 0.0
 
             # Base score: unexplored > explored
             if (target_r, target_c) not in state.explored_cells:
@@ -117,12 +117,15 @@ class ExplorationManager:
 
             # ANTI-OSCILLATION: Penalize direction reversal, but not too heavily
             # If we just moved north, discourage (but don't block) immediately moving south
+            # CRITICAL FIX: Reduced from -50 to -10 to allow recovery from navigation failures
+            # -50 was too aggressive, preventing agents from escaping local traps
             last_direction = getattr(state, 'last_exploration_direction', None)
             if last_direction and direction == opposite_dirs.get(last_direction):
-                score -= 50  # Moderate penalty to discourage but not block reversal
+                score -= 10  # Light penalty to discourage but allow reversal when needed
 
-            # Smaller random component for better tie-breaking without oscillation
-            score += random.random() * 1  # Reduced from 5 to 1
+            # CRITICAL FIX: Increased randomness from 1 to 20 to help escape penalties
+            # Allows random exploration to overcome small penalties and find new paths
+            score += random.random() * 20  # Provides enough variance to escape local minima
 
             direction_scores.append((direction, score))
 
@@ -211,13 +214,16 @@ class ExplorationManager:
 
         Performance: O(E) where E = number of explored cells, vs O(W*H) for full scan.
         """
-        from .map import MapCellType
 
         self._frontier_cache.clear()
 
         # Strategy: Only check recently explored cells (within observable range)
         # This is much faster than scanning the entire map
-        search_radius = 200  # Check cells within 200 of current position
+        # CRITICAL FIX: Scale search radius with map size for open-world missions
+        # Small maps (< 100): radius 200 is fine
+        # Large maps (> 200): radius should cover at least half the map
+        map_diagonal = int((state.map_height ** 2 + state.map_width ** 2) ** 0.5)
+        search_radius = max(200, map_diagonal // 2)  # At least 200, or half diagonal
 
         start_r = max(0, state.row - search_radius)
         end_r = min(state.map_height, state.row + search_radius + 1)

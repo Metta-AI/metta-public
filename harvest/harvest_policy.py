@@ -16,54 +16,45 @@ from __future__ import annotations
 
 import logging
 import random
-from dataclasses import dataclass, field
-from enum import Enum
-from typing import Optional
+from typing import Literal, Optional, cast
 
 from mettagrid.policy.policy import MultiAgentPolicy, StatefulAgentPolicy, StatefulPolicyImpl
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 from mettagrid.simulator import Action
 from mettagrid.simulator.interface import AgentObservation
 
-from .types import CellType, ParsedObservation
-
-# Import state definitions (separate module to avoid circular imports)
-from .state import HarvestState, HarvestPhase, ChargerInfo, MissionProfile
+from .deadend_escape import DeadEndEscapeManager
+from .energy import EnergyManager
 
 # Import all refactored managers
 from .exploration import ExplorationManager
-from .energy import EnergyManager
-from .resources import ResourceManager
-from .navigation import NavigationManager
-from .state_tracker import StateTracker
-from .map import MapManager, MapCellType
+from .map import MapCellType, MapManager
 from .maze_navigation import MazeNavigator
-from .particle_filter import ParticleFilterLocalizer, Position, LandmarkObservation
-from .deadend_escape import DeadEndEscapeManager
+from .navigation import NavigationManager
+from .object_discovery import ObjectDiscovery
+from .oscillation_detector import OscillationDetector
+from .particle_filter import LandmarkObservation, ParticleFilterLocalizer, Position
 from .pathfinding_fast import PathCache
-from .team_coordinator import (
-    TeamCoordinator,
-    TeammateState,
-    TeamRole,
-    TeamState,
-    ResourceClaim,
-    CraftQueueEntry,
-)
+from .pathfinding_manager import PathfindingManager
+from .phase_executor import PhaseExecutor
+from .phase_manager import PhaseManager
 
 # Import newly refactored managers
 from .position_tracker import PositionTracker
-from .oscillation_detector import OscillationDetector
-from .object_discovery import ObjectDiscovery
-from .phase_manager import PhaseManager
-from .station_finder import StationFinder
-from .pathfinding_manager import PathfindingManager
-from .phase_executor import PhaseExecutor
+from .resources import ResourceManager
 
+# Import state definitions (separate module to avoid circular imports)
+from .state import HarvestPhase, HarvestState
+from .state_tracker import StateTracker
+from .station_finder import StationFinder
+from .team_coordinator import (
+    TeamCoordinator,
+)
+from .types import CellType, ParsedObservation
 from .utils import (
     change_vibe_action,
     parse_observation,
     read_inventory_from_obs,
-    update_agent_position,
 )
 
 
@@ -164,17 +155,13 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self.use_particle_filter = False  # Particle filter disabled (see above)
 
         # Convert ActionsConfig to dict for PathfindingManager
-        action_dict = {}
-        for direction in ["north", "south", "east", "west"]:
-            action_dict[direction] = getattr(self._actions.move, direction.capitalize(), None)
-        if not all(action_dict.values()):
-            # Fallback: create action dict from move actions
-            action_dict = {
-                "north": self._actions.move.Move("north"),
-                "south": self._actions.move.Move("south"),
-                "east": self._actions.move.Move("east"),
-                "west": self._actions.move.Move("west"),
-            }
+        # Always use direct Move() construction for proper typing
+        action_dict: dict[str, Action] = {
+            "north": self._actions.move.Move("north"),
+            "south": self._actions.move.Move("south"),
+            "east": self._actions.move.Move("east"),
+            "west": self._actions.move.Move("west"),
+        }
 
         self.pathfinding_manager = PathfindingManager(
             self._logger, action_dict, self._move_deltas
@@ -235,7 +222,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         current_pos = (state.row, state.col)
 
         # Add station landmarks (assembler, chest, charger)
-        for station_type, station_pos in state.stations.items():
+        for _station_type, station_pos in state.stations.items():
             if station_pos:
                 distance = abs(current_pos[0] - station_pos[0]) + abs(current_pos[1] - station_pos[1])
                 observations.append(
@@ -247,7 +234,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Add extractor landmarks (top 5 closest by current estimate)
         extractor_positions = []
-        for resource_type, extractor_list in state.extractors.items():
+        for _resource_type, extractor_list in state.extractors.items():
             for extractor_info in extractor_list:
                 if hasattr(extractor_info, 'position'):
                     pos = extractor_info.position
@@ -532,7 +519,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # DISABLED: Triangulation causes catastrophic drift
         # self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
 
-        # Track position history for stuck detection
+        # Track position history for navigation failure detection
         current_pos = (state.row, state.col)
 
         # SMARTER OBSTACLE DETECTION: Track failed moves, only mark as permanent wall after multiple failures
@@ -568,16 +555,25 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     # if state.failed_move_attempts[(tr, tc)] >= 3:
                     #     # After 3 failures, this is likely a permanent wall
                     #     self.map_manager.mark_wall(tr, tc)
-                    #     self._logger.warning(f"  🚧 PERMANENT WALL: Tried {state.intended_target} {state.failed_move_attempts[(tr, tc)]} times, marking as obstacle")
+                    #     self._logger.warning(
+                    #         f"  🚧 PERMANENT WALL: Tried {state.intended_target} "
+                    #         f"{state.failed_move_attempts[(tr, tc)]} times, marking as obstacle"
+                    #     )
                     #     from .types import CellType
                     #     state.occupancy[tr][tc] = CellType.OBSTACLE.value
                     # else:
                     #     # Temporarily blocked - might be another agent or lag
                     #     state.temporarily_blocked_cells[(tr, tc)] = state.step_count
-                    #     self._logger.debug(f"  ⏸️  Temporarily blocked at {state.intended_target} (attempt {state.failed_move_attempts[(tr, tc)]}/3}")
+                    #     self._logger.debug(
+                    #         f"  ⏸️  Temporarily blocked at {state.intended_target} "
+                    #         f"(attempt {state.failed_move_attempts[(tr, tc)]}/3}"
+                    #     )
 
                     # Just log the failure, don't mark as wall
-                    self._logger.debug(f"  ⏸️  Failed to reach {state.intended_target} (attempt {state.failed_move_attempts[(tr, tc)]})")
+                    self._logger.debug(
+                        f"  ⏸️  Failed to reach {state.intended_target} "
+                        f"(attempt {state.failed_move_attempts[(tr, tc)]})"
+                    )
 
                 # Clear cached path since we hit an obstacle (even if temporary)
                 state.cached_path = None
@@ -594,18 +590,28 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         self.position_tracker.update_position_history(state)
 
-        # Detect and handle stuck/oscillation using oscillation detector
+        # CRITICAL FIX: Periodically clear dead-end positions to prevent pollution
+        # Dead-ends can become valid paths when new areas are explored
+        # Clear every 100 steps to allow re-evaluation
+        if state.step_count % 100 == 0 and len(state.dead_end_positions) > 0:
+            cleared_count = len(state.dead_end_positions)
+            state.dead_end_positions.clear()
+            self._logger.info(
+                f"  ♻️  CLEARED {cleared_count} dead-end positions at step {state.step_count}"
+            )
+
+        # Detect and handle navigation failures (oscillation, small area, stationary)
         # Skip detection if already in recovery mode OR if intentionally stationary
         if not state.stuck_recovery_active and not state.using_object_this_step:
-            is_stuck = (
+            nav_failing = (
                 self.oscillation_detector.detect_stuck_in_loop(state) or
                 self.oscillation_detector.detect_stuck_in_small_area(state) or
                 self.oscillation_detector.detect_stuck_at_position(state)
             )
-            if is_stuck:
+            if nav_failing:
                 if not state.stuck_recovery_active:
-                    # First time detecting stuck - start the recovery timer
-                    self._logger.warning(f"  ⚠️ STUCK/OSCILLATION DETECTED at step {state.step_count}")
+                    # First time detecting navigation failure - start the recovery timer
+                    self._logger.warning(f"  ⚠️ NAV FAILURE/OSCILLATION DETECTED at step {state.step_count}")
                     state.stuck_recovery_active = True
                     state.stuck_recovery_start_step = state.step_count
                 # Clear cached paths and resource claims to force fresh navigation
@@ -627,13 +633,16 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         state.blacklisted_extractors[pos] = state.step_count
                         self._logger.warning(f"  🚫 BLACKLISTED: Extractor at {pos} (blacklisted for 20 steps)")
                 else:
-                    self._logger.warning(f"  ⚠️ NOT BLACKLISTING: Only {all_known_extractors} extractor(s) known, need to explore more")
+                    self._logger.warning(
+                        f"  ⚠️ NOT BLACKLISTING: Only {all_known_extractors} extractor(s) "
+                        "known, need to explore more"
+                    )
                 # Release all resource claims to allow trying different extractors
                 state.resource_claims.clear()
                 if self._should_log_this_step(state):
-                    self._logger.debug(f"  STUCK: Cleared cached paths and resource claims")
+                    self._logger.debug("  NAV FAILURE: Cleared cached paths and resource claims")
 
-        # Position-based stuck detection - be less aggressive
+        # Position-based navigation failure detection - be less aggressive
         same_position_count = sum(1 for pos in state.position_history if pos == current_pos)
         if same_position_count >= 8:  # Increased from 5 to 8
             if state.using_object_this_step:
@@ -641,11 +650,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 state.consecutive_failed_moves = 0
                 state.total_steps_without_motion = 0
             else:
-                # Stuck - increment failure counter
+                # Navigation failing - increment failure counter
                 state.consecutive_failed_moves = max(state.consecutive_failed_moves, same_position_count)
                 state.total_steps_without_motion += 1
                 if self._should_log_this_step(state):
-                    self._logger.debug(f"  STUCK: same position for {same_position_count} steps")
+                    self._logger.debug(f"  NAV FAILURE: same position for {same_position_count} steps")
         else:
             # Moving or oscillating - only fully reset if making good progress
             if same_position_count <= 2:  # Actually moving well
@@ -653,22 +662,25 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 state.total_steps_without_motion = 0
                 state.last_motion_step = state.step_count
 
-                # Only exit stuck recovery if we've been in recovery for a while AND making progress
-                # Don't exit immediately after 1-2 moves - ensure we've actually escaped
+                # Only exit navigation failure recovery if we've been in recovery for a while AND making progress
+                # Don't exit immediately after 1-2 moves - ensure navigation has actually recovered
                 if state.stuck_recovery_active:
                     recovery_duration = state.step_count - state.stuck_recovery_start_step
                     if recovery_duration > 20:  # Stayed in recovery for 20+ steps and moving
                         state.stuck_recovery_active = False
                         state.forced_exploration_direction = None
-                    # Otherwise stay in recovery mode to continue escaping
+                    # Otherwise stay in recovery mode to continue recovering
                 else:
                     state.forced_exploration_direction = None
 
-        # CRITICAL: Don't let agent spin forever when stuck
-        # After 50 steps stuck, activate recovery. After 150 steps, try random walk.
+        # CRITICAL: Don't let agent spin forever when navigation is failing
+        # After 50 steps without motion, activate recovery. After 150 steps, try random walk.
         if state.total_steps_without_motion > 50:
             if not state.stuck_recovery_active:
-                self._logger.warning(f"  ⚠️ STUCK: {state.total_steps_without_motion} steps, activating recovery")
+                self._logger.warning(
+                    f"  ⚠️ NAV FAILURE: {state.total_steps_without_motion} steps "
+                    "without motion, activating recovery"
+                )
                 state.stuck_recovery_active = True
                 state.stuck_recovery_start_step = state.step_count  # Set recovery start time
                 state.cached_path = None
@@ -676,7 +688,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
             # After 150 steps, try random walk as desperate recovery
             if state.total_steps_without_motion > 150:
-                from typing import Literal
                 directions: list[Literal["north", "south", "east", "west"]] = ["north", "south", "east", "west"]
                 random_dir = random.choice(directions)
                 dr, dc = self._move_deltas.get(random_dir, (0, 0))
@@ -685,7 +696,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 # Check if random direction is valid (not into wall, in bounds)
                 if (0 <= test_r < state.map_height and 0 <= test_c < state.map_width and
                     state.occupancy[test_r][test_c] != CellType.OBSTACLE.value):
-                    self._logger.warning(f"  🎲 DESPERATE: Random walk {random_dir} after {state.total_steps_without_motion} stuck steps")
+                    self._logger.warning(
+                        f"  🎲 DESPERATE: Random walk {random_dir} after "
+                        f"{state.total_steps_without_motion} steps without motion"
+                    )
                     action = self._actions.move.Move(random_dir)
                     state.last_action = action
                     return action, state
@@ -700,25 +714,26 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Verify and correct station positions to prevent drift
         self._verify_and_correct_station_positions(state, obs)
 
-        # CRITICAL: Check if stuck in ASSEMBLE phase before phase determination
+        # CRITICAL: Check if navigation failing in ASSEMBLE phase before phase determination
         # This prevents phase_manager from immediately switching back to ASSEMBLE
         if state.phase == HarvestPhase.ASSEMBLE:
             steps_in_assemble = state.step_count - state.assemble_phase_start_step
             if steps_in_assemble > 100:
-                # Force transition to GATHER - assembler is unreachable or stuck
+                # Force transition to GATHER - assembler is unreachable or navigation failing
                 # CRITICAL FIX: Reduce blacklist from 200→50 steps for open world missions
                 # Long blacklists prevent heart assembly in large maps where navigation takes longer
                 state.assembler_blocked_until_step = state.step_count + 50  # Reduced from 200
                 self._logger.warning(
-                    f"  PHASE TIMEOUT: Stuck in ASSEMBLE for {steps_in_assemble} steps! "
-                    f"Forcing transition to GATHER. Assembler blacklisted until step {state.assembler_blocked_until_step}."
+                    f"  PHASE TIMEOUT: Navigation failing in ASSEMBLE for {steps_in_assemble} steps! "
+                    f"Forcing transition to GATHER. Assembler blacklisted until step "
+                    f"{state.assembler_blocked_until_step}."
                 )
                 # Clear cached path to force re-pathfinding when we try assembler again
                 state.cached_path = None
                 state.cached_path_target = None
                 self.phase_manager.transition_phase(state, HarvestPhase.GATHER, "assemble_timeout")
 
-        # CRITICAL: Check if stuck in RECHARGE phase (similar to ASSEMBLE timeout)
+        # CRITICAL: Check if navigation failing in RECHARGE phase (similar to ASSEMBLE timeout)
         # This prevents infinite oscillation when trying to reach charger
         if state.phase == HarvestPhase.RECHARGE:
             # Track when we entered recharge phase
@@ -727,11 +742,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
             steps_in_recharge = state.step_count - state.recharge_phase_start_step
             if steps_in_recharge > 100:
-                # Force transition to GATHER - can't reach charger or stuck oscillating
+                # Force transition to GATHER - can't reach charger or navigation failing
                 # Blacklist recharge temporarily to allow GATHER to find chargers
                 state.recharge_blocked_until_step = state.step_count + 50
                 self._logger.warning(
-                    f"  PHASE TIMEOUT: Stuck in RECHARGE for {steps_in_recharge} steps! "
+                    f"  PHASE TIMEOUT: Navigation failing in RECHARGE for {steps_in_recharge} steps! "
                     f"Forcing transition to GATHER to explore for chargers. "
                     f"RECHARGE blacklisted until step {state.recharge_blocked_until_step}."
                 )
@@ -836,7 +851,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         obs_r, obs_c = tok.location
                         observed_world_r = obs_r - self._obs_hr + state.row
                         observed_world_c = obs_c - self._obs_wr + state.col
-                        observed_pos = (observed_world_r, observed_world_c)
+                        _observed_pos = (observed_world_r, observed_world_c)
 
                         # DISABLED: This drift fix causes catastrophic position accumulation!
                         # It moves objects to match wrong agent position, creating a death spiral.
@@ -850,7 +865,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         ADAPTIVE VIBES: Broadcasts the resource we're actually gathering,
         based on which extractors we've discovered and claimed.
         """
-        # CRITICAL FIX: When stuck in dead-end escape, use neutral vibe
+        # CRITICAL FIX: When navigation recovery is active, use neutral vibe
         # This allows movement through extractor cells of any type
         if state.stuck_recovery_active:
             return "default"
@@ -904,7 +919,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             # Handle both "north" and "move_north" formats
             direction = action_name.replace("move_", "")
             if direction in ("north", "south", "east", "west"):
-                return self._actions.move.Move(direction)
+                # Cast to literal type since we've validated it above
+                valid_direction = cast(Literal["north", "south", "east", "west"], direction)
+                return self._actions.move.Move(valid_direction)
             return self._actions.noop.Noop()
         elif action_name.startswith("vibe:"):
             vibe_name = action_name[5:]
