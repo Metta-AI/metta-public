@@ -35,6 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref }}
           fetch-depth: 0
           fetch-tags: true
       - uses: actions/setup-python@v5
@@ -154,6 +155,9 @@ jobs:
       - name: Checkout DX QA infrastructure
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          fetch-tags: true
           sparse-checkout: |
             packages/cogames/devops/dx-qa
           sparse-checkout-cone-mode: false
