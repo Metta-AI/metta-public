@@ -344,17 +344,41 @@ class PhaseExecutor:
                     return obs_nav_action
 
                 # Assembler not visible - use blind navigation toward stored position
-                # Move in the direction of the largest offset
-                if abs(dr) > abs(dc):
+                manhattan_dist = abs(dr) + abs(dc)
+
+                # CRITICAL: Check if adjacent to or at assembler position
+                if manhattan_dist == 1:
+                    self._logger.info(
+                        f"  🎯 BLIND NAV: ADJACENT to assembler at {state.discovery.stations.assembler}, using NOOP!"
+                    )
+                    return "noop", "blind_nav_interact_assembler"
+
+                if manhattan_dist == 0:
+                    self._logger.info(
+                        f"  🎯 BLIND NAV: AT assembler position {state.discovery.stations.assembler}, using NOOP!"
+                    )
+                    return "noop", "blind_nav_at_assembler"
+
+                # IMPROVED: Alternate between moving on vertical and horizontal axes
+                # This ensures progress on both axes instead of just one
+                # Use step count to alternate for deterministic behavior
+                prefer_vertical = (state.step_count % 2 == 0)
+
+                # Try to move on preferred axis first
+                if prefer_vertical and dr != 0:
                     direction = "south" if dr > 0 else "north"
-                else:
+                elif not prefer_vertical and dc != 0:
+                    direction = "east" if dc > 0 else "west"
+                elif dr != 0:  # Fallback to vertical if horizontal done
+                    direction = "south" if dr > 0 else "north"
+                else:  # Fallback to horizontal if vertical done
                     direction = "east" if dc > 0 else "west"
 
                 self._logger.warning(
-                    f"  🎯 BLIND NAV: Position lost but navigating {direction} toward assembler at {state.discovery.stations.assembler} "
-                    f"(offset: dr={dr}, dc={dc})"
+                    f"  🎯 BLIND NAV: Navigating {direction} toward assembler at {state.discovery.stations.assembler} "
+                    f"(offset: dr={dr}, dc={dc}, dist={manhattan_dist})"
                 )
-                return direction, f"blind_nav_to_assembler_position_lost"
+                return direction, f"blind_nav_to_assembler_dist_{manhattan_dist}"
 
             # Not in special ASSEMBLE case - use normal observation-driven navigation
             obs_nav_action = self._observation_driven_navigation(state, obs)
