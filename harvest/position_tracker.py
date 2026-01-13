@@ -523,8 +523,9 @@ class PositionTracker:
             return None  # No known landmarks yet
 
         # Find these landmarks in current observation
-        # Build observation position -> landmark mapping
-        obs_landmarks: dict[tuple[int, int], list[tuple[tuple[int, int], str]]] = {}
+        # For each observed landmark, match to NEAREST known landmark of same type
+        position_votes: list[tuple[int, int]] = []
+        current_pos = (state.row, state.col)
 
         for tok in obs.tokens:
             if tok.feature.name != "tag":
@@ -533,33 +534,48 @@ class PositionTracker:
             tag_name = tag_names.get(tok.value, "").lower()
             obs_pos = tok.location
 
-            # Check if this matches any known landmark
+            # Find all known landmarks matching this type
+            matching_landmarks: list[tuple[tuple[int, int], str]] = []
             for landmark_world_pos, landmark_name in known_landmarks.items():
-                # EXACT match by landmark type
-                # CRITICAL FIX: Don't modify landmark_name for matching - tag_names use underscores!
-                # The bug: converting "carbon_extractor" to "carbon extractor" breaks matching
                 landmark_type = landmark_name.lower()
                 if landmark_type in tag_name:
-                    if obs_pos not in obs_landmarks:
-                        obs_landmarks[obs_pos] = []
-                    obs_landmarks[obs_pos].append((landmark_world_pos, landmark_name))
+                    matching_landmarks.append((landmark_world_pos, landmark_name))
 
-        # Calculate position from each unique observation position with landmarks
-        position_votes: list[tuple[int, int]] = []
+            if not matching_landmarks:
+                continue  # No known landmarks of this type
 
-        for obs_pos, landmarks in obs_landmarks.items():
-            # Use the first landmark at this observation position
-            landmark_world_pos, landmark_name = landmarks[0]
+            # Calculate implied agent position from EACH matching landmark
+            # and pick the one that suggests a position NEAREST to current estimate
+            best_landmark = None
+            best_position = None
+            best_distance = float("inf")
 
             obs_r, obs_c = obs_pos
-            world_r, world_c = landmark_world_pos
+            for landmark_world_pos, landmark_name in matching_landmarks:
+                world_r, world_c = landmark_world_pos
 
-            # Calculate implied agent position
-            # Agent is at: landmark_world - (landmark_obs - obs_center)
-            agent_r = world_r - (obs_r - self._obs_hr)
-            agent_c = world_c - (obs_c - self._obs_wr)
+                # Calculate implied agent position from this landmark
+                implied_r = world_r - (obs_r - self._obs_hr)
+                implied_c = world_c - (obs_c - self._obs_wr)
+                implied_pos = (implied_r, implied_c)
 
-            position_votes.append((agent_r, agent_c))
+                # Distance from current position estimate
+                distance = abs(implied_r - current_pos[0]) + abs(implied_c - current_pos[1])
+
+                if distance < best_distance:
+                    best_distance = distance
+                    best_position = implied_pos
+                    best_landmark = (landmark_world_pos, landmark_name)
+
+            # Use the best matching landmark for this observation
+            if best_position is not None:
+                position_votes.append(best_position)
+                if len(matching_landmarks) > 1:
+                    self._logger.debug(
+                        f"  TRIANGULATION: Matched {tag_name} at obs{obs_pos} to "
+                        f"{best_landmark[1]}@{best_landmark[0]} "
+                        f"(chose nearest of {len(matching_landmarks)} candidates, distance={best_distance})"
+                    )
 
         if not position_votes:
             self._logger.debug("  TRIANGULATION: No known landmarks visible")

@@ -426,8 +426,16 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             return desperate_action
 
         # Only discover when triangulation succeeded to prevent pollution with drifted positions
-        if triangulated or state.nav.consecutive_failed_moves < 5:
+        # EXCEPTION: If stuck badly (10+ consecutive failed moves), FORCE discovery to break deadlock
+        # Even with uncertain position, fresh landmarks are better than none
+        stuck_badly = state.nav.consecutive_failed_moves >= 10
+        if triangulated or state.nav.consecutive_failed_moves < 5 or stuck_badly:
             self.object_discovery.discover_objects_from_observation(state, obs, self._tag_names)
+            if stuck_badly and not triangulated:
+                self._logger.warning(
+                    f"  DISCOVERY: Forced discovery despite position uncertainty "
+                    f"({state.nav.consecutive_failed_moves} consecutive failed moves) - attempting deadlock recovery"
+                )
         else:
             self._logger.debug("  DISCOVERY: Skipped (position uncertain, triangulation failed)")
 
@@ -782,37 +790,41 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             direction = state.last_action.name[5:]  # Remove "move_" prefix
             dr, dc = move_deltas.get(direction, (0, 0))
 
+            # ALWAYS run particle filter predict+update for every move attempt
+            # This ensures the PF tracks position even when triangulation doesn't run
+            if self.use_particle_filter and self.particle_filter.initialized:
+                # PREDICT: Model the intended motion (all particles move by dr, dc + noise)
+                self.particle_filter.predict(
+                    action_delta=(dr, dc),
+                    map_height=state.map_height,
+                    map_width=state.map_width,
+                    map_manager=self.map_manager,
+                )
+
+                # UPDATE: Use landmark observations to reweight particles
+                # If move failed, landmarks will be at expected positions -> particles that
+                # didn't move get higher weight. If move succeeded, landmarks shift -> particles
+                # that moved get higher weight.
+                landmarks = self._extract_triangulation_landmarks(state)
+                if landmarks:
+                    self.particle_filter.update(landmarks)
+                    self.particle_filter.resample()
+
             if triangulated:
                 # Triangulation succeeded - trust it as ground truth
-                # Particle filter provides smoothing but triangulation based on landmarks is authoritative
                 state.nav.consecutive_failed_moves = 0
                 state.nav.last_successful_move_step = state.step_count
 
-                # Update particle filter to stay in sync with triangulation
+                # Sync particle filter to triangulation position if it drifted
                 if self.use_particle_filter and self.particle_filter.initialized:
-                    # Predict the move first
-                    self.particle_filter.predict(
-                        action_delta=(dr, dc),
-                        map_height=state.map_height,
-                        map_width=state.map_width,
-                        map_manager=self.map_manager,
-                    )
-
-                    # Sync particle filter to triangulation position
                     pf_pos = self.particle_filter.get_position_estimate()
                     pf_distance = abs(state.row - pf_pos.row) + abs(state.col - pf_pos.col)
 
                     if pf_distance > 3:
                         # PF has drifted - reset it to triangulation
                         self.particle_filter.reset_to_position(state.row, state.col)
-                    else:
-                        # PF is close - update with landmark observations
-                        landmarks = self._extract_triangulation_landmarks(state)
-                        if landmarks:
-                            self.particle_filter.update(landmarks)
-                            self.particle_filter.resample()
             else:
-                # No triangulation - use particle filter or dead reckoning
+                # No triangulation - use particle filter position
                 if self.use_particle_filter and self.particle_filter.initialized:
                     pf_pos = self.particle_filter.get_position_estimate()
                     uncertainty = self.particle_filter.get_uncertainty()
@@ -829,17 +841,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                             f"  PARTICLE FILTER: Position {old_pos} → ({state.row}, {state.col}) "
                             f"(uncertainty={uncertainty:.1f})"
                         )
-
-                    # DON'T clear consecutive_failed_moves - we haven't verified
-                    # the move succeeded, just used PF estimate (which may be stale)
                 else:
-                    # NO dead reckoning - it causes drift when moves fail!
-                    # Stay at current position until triangulation can verify.
-                    # This prevents cumulative drift from failed moves hitting walls.
+                    # NO dead reckoning - hold position until triangulation can verify
                     self._logger.debug(
                         f"  POSITION: Holding at ({state.row}, {state.col}) (no triangulation, no particle filter)"
                     )
-                    # Force triangulation next step to try to verify position
                     state.steps_since_last_triangulation = 999
 
         return triangulated

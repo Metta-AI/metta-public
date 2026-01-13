@@ -99,22 +99,38 @@ class ObjectDiscovery:
         """
         pos = (row, col)
 
+        # Check if we've already discovered this charger (with proximity tolerance for position drift)
+        # If we discover a charger within 3 cells of an existing one, it's likely the same
+        for existing_pos in state.discovery.discovered_chargers:
+            dist = abs(existing_pos[0] - pos[0]) + abs(existing_pos[1] - pos[1])
+
+            if dist == 0:
+                # Exact match - already discovered
+                return
+            elif dist <= 3:
+                # Nearby charger - likely same one, position drifted
+                # KEEP original position stable (don't update!) to prevent oscillation
+                self._logger.debug(
+                    f"  🔧 DEDUP: Matched charger at {pos} "
+                    f"to existing at {existing_pos} (drift: {dist}) - keeping original"
+                )
+                return
+
+        # New charger - discover it
         # Update primary station reference
         if state.discovery.stations["charger"] is None:
             state.discovery.stations["charger"] = pos
             self._logger.info(f"  DISCOVER: Found charger at {pos} (primary)")
 
         # Track ALL chargers for intelligent energy management
-        if pos not in state.discovery.discovered_chargers:
-            state.discovery.discovered_chargers.append(pos)
-            state.discovery.found_initial_charger = True
-            self._logger.info(
-                f"  DISCOVER: Found charger at {pos} (total chargers: {len(state.discovery.discovered_chargers)})"
-            )
+        state.discovery.discovered_chargers.append(pos)
+        state.discovery.found_initial_charger = True
+        self._logger.info(
+            f"  DISCOVER: Found charger at {pos} (total chargers: {len(state.discovery.discovered_chargers)})"
+        )
 
         # Initialize charger quality tracking
-        if pos not in state.discovery.charger_info:
-            state.discovery.charger_info[pos] = ChargerInfo(position=pos)
+        state.discovery.charger_info[pos] = ChargerInfo(position=pos)
 
     def _discover_assembler(self, state: HarvestState, row: int, col: int):
         """Discover an assembler station.
@@ -241,17 +257,41 @@ class ObjectDiscovery:
                 return
             elif dist <= 3:
                 # Nearby extractor - likely same one, position drifted
-                # KEEP original position stable (don't update!) to prevent oscillation
-                # Just update state (cooldown, remaining_uses, etc.)
+                # Update state (cooldown, remaining_uses, etc.)
                 if state.current_obs is not None:
                     self._update_extractor_state(extractor, state.current_obs, obs_location)
                     extractor.last_seen_step = state.step_count
 
-                if dist > 0:  # Only log if actually different
-                    self._logger.debug(
-                        f"  🔧 DEDUP: Matched {resource_type} extractor at {pos} "
-                        f"to existing at {extractor.position} (drift: {dist})"
-                    )
+                # POSITION CORRECTION: If consistently seen at a different position,
+                # the original position was likely wrong. Update after N observations.
+                if dist > 0:
+                    # Track observations at this alternate position
+                    extractor.alternate_position_counts[pos] = extractor.alternate_position_counts.get(pos, 0) + 1
+                    obs_count = extractor.alternate_position_counts[pos]
+
+                    if obs_count >= 3:
+                        # Seen 3+ times at new position - update to it
+                        old_pos = extractor.position
+                        extractor.position = pos
+                        extractor.alternate_position_counts.clear()
+                        self._logger.warning(
+                            f"  POSITION CORRECTION: Updating {resource_type} extractor "
+                            f"from {old_pos} to {pos} (seen {obs_count}x at new position)"
+                        )
+                        # Also update any claims that reference the old position
+                        if old_pos in state.resource_claims:
+                            claim = state.resource_claims[old_pos]
+                            del state.resource_claims[old_pos]
+                            claim.extractor_position = pos
+                            state.resource_claims[pos] = claim
+                            self._logger.info(
+                                f"  CLAIM UPDATE: Moved claim from {old_pos} to {pos}"
+                            )
+                    else:
+                        self._logger.debug(
+                            f"  🔧 DEDUP: Matched {resource_type} extractor at {pos} "
+                            f"to existing at {extractor.position} (drift: {dist}, obs_count={obs_count}/3)"
+                        )
                 return
 
         # New extractor - discover it
