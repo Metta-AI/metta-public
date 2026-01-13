@@ -76,12 +76,17 @@ message BatchStepResponse {
     repeated AgentActions agent_actions = 1 [json_name="agent_actions"];
 }
 
-// GameRules describes invariants for the upcoming episode.
+// GameRules describes invariants for the upcoming episode. It provides the
+// information a policy needs to interpret observations and produce actions.
 message GameRules {
+    // Feature describes one type of observation that can appear in tokens.
+    // Each token in an observation has a feature_id that indexes into the
+    // features list, identifying what kind of thing is being observed
+    // (e.g., "health", "energy", "tag").
     message Feature {
-        // ID provides a short form reference to the Feature. Note that
-        // features may be renumbered between different game
-        // configurations.
+        // ID provides a short form reference to the Feature. This is the
+        // value that appears in observation tokens. Note that features may
+        // be renumbered between different game configurations.
         int32 id = 1 [json_name="id"];
 
         // Name provides a human-readable and stable description of the
@@ -90,13 +95,18 @@ message GameRules {
         // how the game is configured.
         string name = 2 [json_name="name"];
 
-        // Normalization factor for the feature.
+        // Normalization factor for the feature. Policies should divide raw
+        // observation values by this factor to get normalized values in a
+        // consistent range.
         double normalization = 3 [json_name="normalization"];
     }
 
+    // Action describes one discrete action a policy can take. The action's
+    // id determines which index the policy outputs to select this action.
     message Action {
-        // ID provides a short form reference to the Action. Note that
-        // actions may be renumbered between different game configurations.
+        // ID is the action index. Actions must form a dense sequence
+        // starting at 0 (i.e., IDs 0, 1, 2, ... with no gaps). The policy
+        // outputs an index into this dense action list.
         int32 id = 1 [json_name="id"];
 
         // Name provides a human-readable and stable description of the
@@ -113,30 +123,66 @@ message GameRules {
     }
 
     // AssemblerProtocol describes a recipe that converts input resources
-    // into output resources.
+    // into output resources. Policies can use this information to plan
+    // resource gathering and crafting strategies.
     message AssemblerProtocol {
+        // Resources consumed when this protocol is executed.
         repeated ResourceAmount input_resources = 1 [json_name="input_resources"];
+
+        // Resources produced when this protocol is executed.
         repeated ResourceAmount output_resources = 2 [json_name="output_resources"];
+
+        // Minimum number of agents required at the assembler to use this
+        // protocol. Default 0 means single-agent use is allowed.
+        int32 min_agents = 3 [json_name="min_agents"];
+
+        // Required agent vibes to use this protocol. Agents must have one
+        // of these vibes active. Empty list means no vibe restriction.
+        repeated string vibes = 4 [json_name="vibes"];
+
+        // Cooldown in game ticks after using this protocol before it can
+        // be used again. Default 0 means no cooldown.
+        int32 cooldown = 5 [json_name="cooldown"];
     }
 
+    // Feature specs for parsing token-based observations. Each observation
+    // token includes a feature_id that indexes into this list, identifying
+    // what type of observation it represents.
     repeated Feature features = 1 [json_name="features"];
+
+    // Available actions. Actions must have dense IDs starting at 0 (no gaps).
+    // The policy outputs an index corresponding to Action.id to select that
+    // action.
     repeated Action actions = 2 [json_name="actions"];
 
     // Number of agents in the game.
     int32 num_agents = 10 [json_name="num_agents"];
 
-    // Observation grid dimensions.
+    // Width of the egocentric observation window in grid cells. Agents
+    // observe a rectangular region of this width centered on themselves.
     int32 obs_width = 11 [json_name="obs_width"];
+
+    // Height of the egocentric observation window in grid cells. Agents
+    // observe a rectangular region of this height centered on themselves.
     int32 obs_height = 12 [json_name="obs_height"];
 
-    // Tag names in alphabetical order. The index is the tag_id.
+    // Object tag names in alphabetical order. When observations include
+    // the "tag" feature (Feature.name == "tag"), the observed value is an
+    // index into this list, identifying the type of object (e.g., "agent",
+    // "wall", "chest"). Alphabetical ordering ensures consistent tag IDs
+    // across different game configurations with the same object types.
     repeated string tags = 13 [json_name="tags"];
 
-    // Shape of the observation tensor, e.g., [num_tokens, token_dim].
+    // Shape of the observation tensor as [num_tokens, token_dim]. For the
+    // TRIPLET_V1 format, each token is 3 bytes (location, feature_id, value),
+    // so observation_shape[0] is the maximum number of observation tokens
+    // and observation_shape[1] is 3. This bounds the size of
+    // AgentObservations.observations.
     repeated int32 observation_shape = 14 [json_name="observation_shape"];
 
-    // Assembler protocols defining available recipes.
-    // Note that this may not be inclusive of all the recipes the environment supports. It may be empty.
+    // Assembler protocols defining available crafting recipes. Policies can
+    // use this to plan resource gathering. May be a subset of all recipes
+    // in the environment, or empty if not relevant to the policy.
     repeated AssemblerProtocol assembler_protocols = 15 [json_name="assembler_protocols"];
 }
 

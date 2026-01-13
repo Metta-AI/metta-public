@@ -71,12 +71,18 @@ class GameRules(_message.Message):
         amount: int
         def __init__(self, resource: _Optional[str] = ..., amount: _Optional[int] = ...) -> None: ...
     class AssemblerProtocol(_message.Message):
-        __slots__ = ("input_resources", "output_resources")
+        __slots__ = ("input_resources", "output_resources", "min_agents", "vibes", "cooldown")
         INPUT_RESOURCES_FIELD_NUMBER: _ClassVar[int]
         OUTPUT_RESOURCES_FIELD_NUMBER: _ClassVar[int]
+        MIN_AGENTS_FIELD_NUMBER: _ClassVar[int]
+        VIBES_FIELD_NUMBER: _ClassVar[int]
+        COOLDOWN_FIELD_NUMBER: _ClassVar[int]
         input_resources: _containers.RepeatedCompositeFieldContainer[GameRules.ResourceAmount]
         output_resources: _containers.RepeatedCompositeFieldContainer[GameRules.ResourceAmount]
-        def __init__(self, input_resources: _Optional[_Iterable[_Union[GameRules.ResourceAmount, _Mapping]]] = ..., output_resources: _Optional[_Iterable[_Union[GameRules.ResourceAmount, _Mapping]]] = ...) -> None: ...
+        min_agents: int
+        vibes: _containers.RepeatedScalarFieldContainer[str]
+        cooldown: int
+        def __init__(self, input_resources: _Optional[_Iterable[_Union[GameRules.ResourceAmount, _Mapping]]] = ..., output_resources: _Optional[_Iterable[_Union[GameRules.ResourceAmount, _Mapping]]] = ..., min_agents: _Optional[int] = ..., vibes: _Optional[_Iterable[str]] = ..., cooldown: _Optional[int] = ...) -> None: ...
     FEATURES_FIELD_NUMBER: _ClassVar[int]
     ACTIONS_FIELD_NUMBER: _ClassVar[int]
     NUM_AGENTS_FIELD_NUMBER: _ClassVar[int]

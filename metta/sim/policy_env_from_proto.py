@@ -5,7 +5,6 @@ from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 
 
 def policy_env_from_game_rules(game_rules: policy_pb2.GameRules) -> PolicyEnvInterface:
-    """Create PolicyEnvInterface from a GameRules protobuf message."""
     obs_features = [
         ObservationFeatureSpec(id=f.id, name=f.name, normalization=f.normalization) for f in game_rules.features
     ]
@@ -14,11 +13,19 @@ def policy_env_from_game_rules(game_rules: policy_pb2.GameRules) -> PolicyEnvInt
         ProtocolConfig(
             input_resources={r.resource: r.amount for r in proto.input_resources},
             output_resources={r.resource: r.amount for r in proto.output_resources},
+            min_agents=proto.min_agents,
+            vibes=list(proto.vibes),
+            cooldown=proto.cooldown,
         )
         for proto in game_rules.assembler_protocols
     ]
 
     sorted_actions = sorted(game_rules.actions, key=lambda a: a.id)
+
+    expected_ids = list(range(len(sorted_actions)))
+    actual_ids = [a.id for a in sorted_actions]
+    if actual_ids != expected_ids:
+        raise ValueError(f"Action IDs must be dense starting at 0. Expected {expected_ids}, got {actual_ids}")
 
     return PolicyEnvInterface(
         obs_features=obs_features,
