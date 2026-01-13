@@ -388,20 +388,21 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     new_col < 0 or new_col >= state.map_width
                 )
 
-                # CRITICAL: Always update position with bounds clamping
-                state.row = max(0, min(new_row, state.map_height - 1))
-                state.col = max(0, min(new_col, state.map_width - 1))
-
                 if hit_boundary:
-                    # Hit boundary - this is a wall! Mark it and DON'T trust the move
-                    # The out-of-bounds cell is a wall (map boundary)
-                    self._logger.debug(
-                        f"  BOUNDARY: Hit map boundary at ({old_row}, {old_col}), "
-                        f"attempted {direction} to ({new_row}, {new_col})"
+                    # Boundary collision indicates POSITION DRIFT, not physical trapping
+                    # (agents can't actually get physically stuck in cogames)
+                    # Keep old position and force triangulation to correct drift
+                    self._logger.warning(
+                        f"  DRIFT: Boundary collision at ({old_row}, {old_col}) → ({new_row}, {new_col}). "
+                        f"Forcing triangulation next step"
                     )
-                    # Don't reset failure tracking - this is a failed move
+                    # Force triangulation immediately to correct drift
+                    state.steps_since_last_triangulation = 999
+                    # Don't update position - keep old position
                 else:
                     # Normal move within bounds - trust it succeeded
+                    state.row = new_row
+                    state.col = new_col
                     state.consecutive_failed_moves = 0
                     state.last_successful_move_step = state.step_count
                     self._logger.debug(f"  POSITION: Dead reckoning to ({state.row}, {state.col})")
