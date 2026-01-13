@@ -7,8 +7,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .discovery_state_manager import DiscoveryStateManager
+from .state import ChargerInfo
+
 if TYPE_CHECKING:
-    from .state import ChargerInfo, HarvestState
+    from .state import HarvestState
 
 
 class EnergyManager:
@@ -118,11 +121,9 @@ class EnergyManager:
             state: Current agent state (will be modified)
             charger_pos: Position of charger being approached
         """
-        if charger_pos not in state.discovery.charger_info:
-            state.discovery.charger_info[charger_pos] = ChargerInfo(position=charger_pos)
-
-        state.discovery.charger_info[charger_pos].times_approached += 1
-        state.discovery.charger_info[charger_pos].last_attempt_step = state.step_count
+        DiscoveryStateManager.record_charger_approach(
+            state.discovery, charger_pos, state.step_count, ChargerInfo
+        )
 
     def track_charger_success(self, state: HarvestState, charger_pos: tuple[int, int]):
         """Record successful charger use.
@@ -131,10 +132,7 @@ class EnergyManager:
             state: Current agent state (will be modified)
             charger_pos: Position of charger successfully used
         """
-        if charger_pos not in state.discovery.charger_info:
-            state.discovery.charger_info[charger_pos] = ChargerInfo(position=charger_pos)
-
-        state.discovery.charger_info[charger_pos].times_successfully_used += 1
+        DiscoveryStateManager.record_charger_success(state.discovery, charger_pos, ChargerInfo)
 
     def get_recharge_target(self, state: HarvestState) -> int:
         """Get energy level to recharge to.

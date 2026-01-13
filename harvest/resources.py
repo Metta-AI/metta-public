@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
+from .discovery_state_manager import DiscoveryStateManager
+
 if TYPE_CHECKING:
     from .map import MapManager
     from .state import HarvestState
@@ -101,7 +103,7 @@ class ResourceManager:
             state: Current agent state (will be modified)
             position: Position of used extractor
         """
-        state.discovery.used_extractors.add(position)
+        DiscoveryStateManager.mark_extractor_used(state.discovery, position)
 
     def track_resource_found(self, state: HarvestState, resource_type: str):
         """Record that a resource type has been discovered.
@@ -110,7 +112,7 @@ class ResourceManager:
             state: Current agent state (will be modified)
             resource_type: Type of resource found
         """
-        state.discovery.found_resource_types.add(resource_type)
+        DiscoveryStateManager.mark_resource_found(state.discovery, resource_type)
 
     def all_resources_found(self, state: HarvestState) -> bool:
         """Check if all required resource types have been discovered.
