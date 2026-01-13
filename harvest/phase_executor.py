@@ -923,6 +923,10 @@ class PhaseExecutor:
         # Don't explore if we have multiple extractors per resource (some will free up soon)
         need_to_explore = False
 
+        # CRITICAL FIX: Check ALL resources, not just until we find one that needs exploration
+        # Previous bug: break statement caused agent to skip checking later resources in priority list
+        # Result: agents would collect silicon/carbon but never check if oxygen extractors were discovered
+        resources_needing_exploration = []
         for resource_type in resource_priority:
             # Count discovered extractors (from map_manager)
             extractor_count = 0
@@ -938,8 +942,12 @@ class PhaseExecutor:
             # Need to explore if we have 0-1 extractors for a needed resource
             # (With only 1, if it's claimed we have no alternatives)
             if extractor_count <= 1:
+                resources_needing_exploration.append(f"{resource_type}({extractor_count})")
                 need_to_explore = True
-                break
+                # DON'T break - check ALL resources!
+
+        if resources_needing_exploration:
+            self._logger.debug(f"  🔍 EXPLORATION NEEDED: {resources_needing_exploration}")
 
         # COOLDOWN CHECK: If we recently forced exploration, don't allow waiting yet
         # This prevents the agent from immediately returning to wait state after timeout
