@@ -114,6 +114,9 @@ class ExtractorInfo:
     clipped: bool = False  # Is it depleted?
     remaining_uses: int = 999  # How many uses left
 
+    # Position correction tracking - counts observations at alternate positions
+    alternate_position_counts: dict[tuple[int, int], int] = field(default_factory=dict)
+
 
 @dataclass
 class ObjectState:

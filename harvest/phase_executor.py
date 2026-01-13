@@ -22,6 +22,7 @@ from .state import ExtractorRevisit, HarvestPhase, HarvestState
 from .station_finder import StationFinder
 from .team_coordinator import TeamCoordinator
 from .types import CellType
+from .utils import move_into_cell
 
 if TYPE_CHECKING:
     from mettagrid.simulator.interface import AgentObservation
@@ -365,12 +366,11 @@ class PhaseExecutor:
             extractor_pos = my_claim.extractor_position
             current_pos = (state.row, state.col)
 
-            # Check if we're ADJACENT to the extractor
-            # Calculate Manhattan distance
+            # Calculate Manhattan distance to extractor
             distance = abs(current_pos[0] - extractor_pos[0]) + abs(current_pos[1] - extractor_pos[1])
 
-            if distance <= 1:
-                # We're adjacent (or on same spot) - use NOOP to extract
+            if distance == 0:
+                # We're ON the extractor - NOOP to continue extraction cycle
                 # INTELLIGENT EXTRACTION: Track attempts to detect exhausted extractors
                 attempts = state.discovery.extraction_attempts.get(extractor_pos, 0)
 
@@ -394,6 +394,15 @@ class PhaseExecutor:
                 return (
                     "noop",
                     f"extracting_{my_claim.resource_type}_from_{extractor_pos}_attempt_{attempts + 1}",
+                )
+            elif distance == 1:
+                # We're ADJACENT to the extractor - MOVE INTO it to extract
+                # In cogames, you extract by walking into the extractor cell
+                action = move_into_cell(state, extractor_pos, actions=self.actions, move_deltas=self.move_deltas)
+                state.using_object_this_step = True  # Prevent position update
+                return (
+                    action.name,
+                    f"moving_into_extractor_{extractor_pos}_to_extract_{my_claim.resource_type}",
                 )
             else:
                 # Navigate ADJACENT to the extractor (agents use extractors from adjacent cells)
