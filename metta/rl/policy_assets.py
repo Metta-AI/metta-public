@@ -28,8 +28,7 @@ class OptimizerConfig(Config):
 class PolicyAssetConfig(Config):
     """Declarative spec for a policy asset.
 
-    A policy asset can either be loaded from a URI, created from an architecture, or both
-    (load if available, otherwise create).
+    A policy asset can either be loaded from a URI or created from an architecture.
     """
 
     uri: str | None = None
