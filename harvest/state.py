@@ -494,6 +494,7 @@ class HarvestState:
     gather_phase_start_step: int = 0
     assembler_blocked_until_step: int = 0  # Temporarily blacklist assembler after timeout
     assemble_phase_entry_count: int = 0  # Total times entered ASSEMBLE (to detect infinite loops)
+    partial_resources_since_step: int = 0  # Track when agent first reached 3/4 resources (for stuck detection)
     last_hearts_at_assemble_entry: int = 0  # Hearts when last entered ASSEMBLE (to detect if craft succeeded)
 
     # WAITING STATE: Track how long agent has been waiting for extractors

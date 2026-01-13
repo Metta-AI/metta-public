@@ -207,6 +207,23 @@ class PhaseExecutor:
             # Should have already transitioned to ASSEMBLE phase
             return "noop", "gather_complete_but_phase_not_updated"
 
+        # STUCK DETECTION: If agent has 3/4 resources but missing one for 50+ steps, force exploration
+        resources_complete = sum([not carbon_needed, not oxygen_needed, not germanium_needed, not silicon_needed])
+        if resources_complete >= 3:
+            if state.partial_resources_since_step == 0:
+                state.partial_resources_since_step = state.step_count
+            elif state.step_count - state.partial_resources_since_step > 50:
+                steps_stuck = state.step_count - state.partial_resources_since_step
+                self._logger.warning(
+                    f"  ⚠️ STUCK: Have 3/4 resources for {steps_stuck} steps! Forcing exploration for 100 steps."
+                )
+                state.resource_claims.clear()  # Release all claims
+                state.exploration_forced_until_step = state.step_count + 100  # Force exploration
+                state.waiting_for_extractors_since = None  # Stop waiting
+                state.partial_resources_since_step = state.step_count  # Reset to avoid spamming
+        else:
+            state.partial_resources_since_step = 0  # Reset when making progress
+
         # INTELLIGENT RESOURCE PRIORITIZATION:
         # 1. Resources we have ZERO of (critical - prevents getting stuck with unbalanced inventory)
         # 2. Resources we need more of (by deficit amount)
