@@ -5,6 +5,9 @@ import
   bumpy, chroma, windy, boxy, silky,
   common
 
+# Save panel layout callback - will be set by mettascope
+var savePanelLayoutCallback*: proc()
+
 type
   AreaLayout* = enum
     Horizontal
@@ -477,7 +480,6 @@ proc drawAreaRecursive(area: Area, r: Rect) =
     activePanel.draw(activePanel, frameId, contentPos, contentSize)
 
 proc drawPanels*() =
-
   # Reset cursor
   sk.cursor = Cursor(kind: ArrowCursor)
 
@@ -485,6 +487,8 @@ proc drawPanels*() =
   if dragArea != nil:
     if not window.buttonDown[MouseLeft]:
       dragArea = nil
+      if savePanelLayoutCallback != nil:
+        savePanelLayoutCallback()
     else:
       if dragArea.layout == Horizontal:
         sk.cursor = Cursor(kind: ResizeUpDownCursor)
@@ -525,6 +529,8 @@ proc drawPanels*() =
             targetArea.areas[1].movePanels(targetArea.panels)
 
         rootArea.removeBlankAreas()
+        if savePanelLayoutCallback != nil:
+          savePanelLayoutCallback()
       dragPanel = nil
     else:
       # Dragging
