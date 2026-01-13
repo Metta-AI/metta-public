@@ -562,7 +562,7 @@ class PositionTracker:
                     best_landmark = (landmark_world_pos, landmark_name)
 
             # Use the best matching landmark for this observation
-            if best_position is not None:
+            if best_position is not None and best_landmark is not None:
                 position_votes.append(best_position)
                 if len(matching_landmarks) > 1:
                     self._logger.debug(

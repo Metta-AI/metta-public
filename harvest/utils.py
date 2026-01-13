@@ -6,7 +6,7 @@ Pure/stateless helper functions that can be reused across different agents.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Union
+from typing import TYPE_CHECKING, Any, Union, cast
 
 from mettagrid.config.vibes import VIBE_BY_NAME
 from mettagrid.simulator import Action
@@ -97,9 +97,8 @@ def process_feature_at_position(
     if feature_name in spatial_feature_names:
         # Tag: collect all tags as a list (objects can have multiple tags)
         if feature_name == "tag":
-            tags = position_features[pos].setdefault("tags", [])
-            if isinstance(tags, list):
-                tags.append(value)
+            tags = cast(list[int], position_features[pos].setdefault("tags", []))
+            tags.append(value)
             return
         # Other spatial features are single values
         position_features[pos][feature_name] = value
@@ -114,16 +113,14 @@ def process_feature_at_position(
     # Handle protocol features (recipes)
     if feature_name.startswith(protocol_input_prefix):
         resource = feature_name[len(protocol_input_prefix) :]
-        inputs = position_features[pos].setdefault("protocol_inputs", {})
-        if isinstance(inputs, dict):
-            inputs[resource] = value
+        inputs = cast(dict[str, int], position_features[pos].setdefault("protocol_inputs", {}))
+        inputs[resource] = value
         return
 
     if feature_name.startswith(protocol_output_prefix):
         resource = feature_name[len(protocol_output_prefix) :]
-        outputs = position_features[pos].setdefault("protocol_outputs", {})
-        if isinstance(outputs, dict):
-            outputs[resource] = value
+        outputs = cast(dict[str, int], position_features[pos].setdefault("protocol_outputs", {}))
+        outputs[resource] = value
         return
 
 
@@ -357,7 +354,7 @@ def use_object_at(
 
 
 def move_into_cell(
-    state: SimpleAgentState,
+    state: "SimpleAgentState | HarvestState",
     target: tuple[int, int],
     *,
     actions: Any,  # PolicyEnvInterface.actions

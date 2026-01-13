@@ -322,7 +322,7 @@ class PhaseExecutor:
                     # Instead of skipping, just deprioritize them
                     # The environment will reject the use action if truly on cooldown
                     # Note: We log cooldown for debugging but still try to use the extractor
-                    if hasattr(extractor, "cooldown_remaining") and extractor.cooldown_remaining > 100:
+                    if extractor.cooldown_remaining > 100:
                         self._logger.debug(
                             f"  ⚠️  Extractor at {extractor.position} shows high "
                             f"cooldown={extractor.cooldown_remaining}, will try anyway"
@@ -981,8 +981,7 @@ class PhaseExecutor:
                 hearts_in_inventory = state.inventory.get("heart", 0)
 
                 # Reset delivery failure counter on success
-                if hasattr(state, "delivery_path_failures"):
-                    state.nav.delivery_path_failures = 0
+                state.nav.delivery_path_failures = 0
 
                 # Update hearts counter BEFORE deposit (inventory will be cleared after noop)
                 if hearts_in_inventory > 0:
@@ -1012,10 +1011,6 @@ class PhaseExecutor:
                     return action_name, f"navigate_to_chest_{chest_pos}"
                 else:
                     # DELIVERY STUCK RECOVERY: Track failures and clear obstacles
-                    # Initialize counter if not present
-                    if not hasattr(state, "delivery_path_failures"):
-                        state.nav.delivery_path_failures = 0
-
                     state.nav.delivery_path_failures += 1
 
                     # After 5 failures, clear dead-ends near chest to enable re-exploration
@@ -1155,7 +1150,7 @@ class PhaseExecutor:
         unavailable_for_revisit = []
 
         for extractor in scarce_extractors:
-            if hasattr(extractor, "cooldown_remaining") and extractor.cooldown_remaining > 0:
+            if extractor.cooldown_remaining > 0:
                 # Scarce resource on cooldown - schedule revisit
                 revisit_step = state.step_count + extractor.cooldown_remaining
                 state.discovery.extractors_to_revisit[extractor.position] = ExtractorRevisit(
@@ -1168,7 +1163,7 @@ class PhaseExecutor:
                 available_scarce.append(extractor)
 
         for extractor in abundant_extractors:
-            if not (hasattr(extractor, "cooldown_remaining") and extractor.cooldown_remaining > 0):
+            if extractor.cooldown_remaining <= 0:
                 available_abundant.append(extractor)
 
         # Log revisit scheduling

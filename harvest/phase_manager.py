@@ -136,13 +136,12 @@ class PhaseManager:
             True if should enter recharge
         """
         # Check if recharge is blacklisted (due to timeout/oscillation)
-        if hasattr(state, "recharge_blocked_until_step"):
-            if state.step_count < state.recharge_blocked_until_step:
-                self._logger.debug(
-                    f"  PHASE: RECHARGE blacklisted until step {state.recharge_blocked_until_step} "
-                    f"(current: {state.step_count})"
-                )
-                return False
+        if state.step_count < state.recharge_blocked_until_step:
+            self._logger.debug(
+                f"  PHASE: RECHARGE blacklisted until step {state.recharge_blocked_until_step} "
+                f"(current: {state.step_count})"
+            )
+            return False
 
         # Use defaults if no profile yet
         if mission_profile is None:

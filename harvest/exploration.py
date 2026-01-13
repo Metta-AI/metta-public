@@ -264,14 +264,7 @@ class ExplorationManager:
         # Check all tokens at target position
         for tok in state.current_obs.tokens:
             if tok.location == target_obs_pos and tok.feature.name == "tag":
-                # Handle both list and dict for tag_names (list during __init__, dict after initial_agent_state)
-                if isinstance(self._tag_names, dict):
-                    tag_name = self._tag_names.get(tok.value, "").lower()
-                elif isinstance(self._tag_names, list):
-                    # tag_names is a list - use index lookup
-                    tag_name = self._tag_names[tok.value].lower() if tok.value < len(self._tag_names) else ""
-                else:
-                    tag_name = ""
+                tag_name = self._tag_names.get(tok.value, "").lower()
 
                 # Block on walls and agents only
                 if "wall" in tag_name or tag_name == "agent":

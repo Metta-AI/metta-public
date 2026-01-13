@@ -123,18 +123,18 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self.resources = ResourceManager(self._logger)
         self.navigation = NavigationManager(self._logger)
         self.state_tracker = StateTracker(self._obs_hr, self._obs_wr, self._tag_names, self._logger)
-        self.map_manager: Optional[MapManager] = None  # Initialized on first step
-        self.maze_navigator: Optional[MazeNavigator] = None  # Initialized in initial_agent_state
+        self.map_manager: MapManager  # Initialized in initial_agent_state
+        self.maze_navigator: MazeNavigator  # Initialized in initial_agent_state
         self.team_coordinator = TeamCoordinator(agent_id, self._logger)
 
-        # Initialize new refactored managers
-        self.position_tracker: Optional[PositionTracker] = None  # Needs tag_names from initial_agent_state
-        self.oscillation_detector: Optional[OscillationDetector] = None
-        self.object_discovery: Optional[ObjectDiscovery] = None
-        self.phase_manager: Optional[PhaseManager] = None
-        self.station_finder: Optional[StationFinder] = None
-        self.pathfinding_manager: Optional[PathfindingManager] = None
-        self.phase_executor: Optional[PhaseExecutor] = None
+        # These are initialized in initial_agent_state() once tag_names is available
+        self.position_tracker: PositionTracker
+        self.oscillation_detector: OscillationDetector
+        self.object_discovery: ObjectDiscovery
+        self.phase_manager: PhaseManager
+        self.station_finder: StationFinder
+        self.pathfinding_manager: PathfindingManager
+        self.phase_executor: PhaseExecutor
 
     def initial_agent_state(self) -> HarvestState:
         """Initialize state for the agent."""
@@ -209,6 +209,33 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         )
         # Set heart_recipe on discovery state (moved from HarvestState to DiscoveryState)
         state.discovery.heart_recipe = heart_recipe
+
+        # Initialize MapManager now that we have map dimensions
+        self.map_manager = MapManager(
+            map_size,
+            map_size,
+            self._obs_hr,
+            self._obs_wr,
+            self._tag_names,
+            self._logger,
+        )
+
+        # Initialize PhaseExecutor now that we have map_manager
+        self.phase_executor = PhaseExecutor(
+            self.station_finder,
+            self.pathfinding_manager,
+            self.team_coordinator,
+            self._tag_names,
+            self.map_manager,
+            self.exploration,
+            self.deadend_manager,
+            self._actions,
+            self._move_deltas,
+            self._logger,
+        )
+
+        self._logger.info(f"  MAP: Initialized {map_size}x{map_size} map")
+
         return state
 
     def _should_log_this_step(self, state: HarvestState) -> bool:
@@ -264,39 +291,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Clear using_object_this_step flag for next step
         state.using_object_this_step = False
-        assert self.oscillation_detector is not None, "oscillation_detector not initialized"
-        assert self.object_discovery is not None, "object_discovery not initialized"
-        assert self.phase_manager is not None, "phase_manager not initialized"
-        assert self.station_finder is not None, "station_finder not initialized"
-        assert self.pathfinding_manager is not None, "pathfinding_manager not initialized"
-
-        # Initialize MapManager on first step
-        if self.map_manager is None:
-            self.map_manager = MapManager(
-                state.map_height,
-                state.map_width,
-                self._obs_hr,
-                self._obs_wr,
-                self._tag_names,
-                self._logger,
-            )
-            # Initialize phase_executor now that we have map_manager
-            self.phase_executor = PhaseExecutor(
-                self.station_finder,
-                self.pathfinding_manager,
-                self.team_coordinator,
-                self._tag_names,
-                self.map_manager,
-                self.exploration,
-                self.deadend_manager,
-                self._actions,
-                self._move_deltas,
-                self._logger,
-            )
-            self._logger.info(f"  MAP: Initialized {state.map_height}x{state.map_width} map")
-
-        # Ensure phase_executor is initialized
-        assert self.phase_executor is not None, "phase_executor not initialized"
 
         # Update inventory from observation
         read_inventory_from_obs(state, obs, obs_hr=self._obs_hr, obs_wr=self._obs_wr)
@@ -444,6 +438,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         desperate_action = self._detect_and_handle_nav_failures(state, current_pos)
         if desperate_action:
             return desperate_action
+
+        # MAP HEALING: Detect and fix false wall traps
+        # If agent is stuck for a long time with energy and hasn't found all resources,
+        # clear the local map to allow fresh observations to rebuild accurate map
+        self._detect_and_heal_false_wall_traps(state)
 
         # Only discover when triangulation succeeded to prevent pollution with drifted positions
         # EXCEPTION: If stuck badly (10+ consecutive failed moves), FORCE discovery to break deadlock
@@ -603,6 +602,82 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         # For now, disable and rely on landmark verification.
                         break
 
+    def _detect_and_heal_false_wall_traps(self, state: HarvestState):
+        """Detect when agent is trapped by false walls and heal the map.
+
+        Looks for situations where:
+        - Agent has been stuck for a long time (50+ consecutive failed moves)
+        - Agent still has energy (>10)
+        - Position has stabilized (3+ triangulations)
+        - Agent needs to collect more resources or craft hearts
+
+        When trapped, clears a radius around the agent back to UNKNOWN,
+        allowing fresh observations to rebuild an accurate local map.
+
+        Args:
+            state: Agent state
+        """
+        # Only heal if we've been stuck for a long time
+        if state.nav.consecutive_failed_moves < 50:
+            return
+
+        # Only heal if position has stabilized (to avoid clearing during early game)
+        if state.triangulation_success_count < 3:
+            return
+
+        # Only heal if we still have energy and work to do
+        if state.energy <= 10:
+            return
+
+        # Check if we still need to gather resources or craft hearts
+        needs_work = False
+        if state.discovery.heart_recipe is not None:
+            # Check if we have all required resources
+            for resource, amount in state.discovery.heart_recipe.items():
+                if resource == "energy":
+                    continue
+                current_amount = getattr(state, resource, 0)
+                if current_amount < amount:
+                    needs_work = True
+                    break
+            # Or if we have resources but no hearts yet
+            if not needs_work and state.hearts == 0:
+                needs_work = True
+        else:
+            # Don't know recipe yet, keep exploring
+            needs_work = True
+
+        if not needs_work:
+            return
+
+        # Check if agent is surrounded by walls (trapped)
+        trapped = True
+        current_pos = (state.row, state.col)
+        for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+            adj_r, adj_c = current_pos[0] + dr, current_pos[1] + dc
+            if self.map_manager.is_reachable_adjacent(adj_r, adj_c):
+                trapped = False
+                break
+
+        if not trapped:
+            return
+
+        # Agent is trapped! Heal the map
+        self._logger.error(
+            f"  🚨 FALSE WALL TRAP DETECTED at step {state.step_count}! "
+            f"Stuck for {state.nav.consecutive_failed_moves} steps with energy={state.energy}. "
+            f"Healing map in radius 5 around {current_pos}."
+        )
+
+        # Clear the local map
+        self.map_manager.heal_map_around_position(state.row, state.col, radius=5)
+
+        # Reset navigation failure counters to give fresh observations a chance
+        state.nav.consecutive_failed_moves = 0
+        state.nav.nav_failure_recovery_active = False
+        state.nav.cached_path = None
+        state.nav.cached_path_target = None
+
     def _detect_and_handle_nav_failures(
         self, state: HarvestState, current_pos: tuple[int, int]
     ) -> Optional[tuple[Action, HarvestState]]:
@@ -623,9 +698,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         Returns:
             Optional action/state tuple if desperate recovery triggered, else None
         """
-        assert self.oscillation_detector is not None
-        assert self.map_manager is not None
-
         # Periodically clear dead-end positions (they can become valid when new areas explored)
         if state.step_count % 100 == 0 and len(state.nav.dead_end_positions) > 0:
             cleared_count = len(state.nav.dead_end_positions)

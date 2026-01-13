@@ -402,6 +402,40 @@ class MapManager:
                     count += 1
         return count
 
+    def heal_map_around_position(self, center_row: int, center_col: int, radius: int = 5):
+        """Clear map cells in a radius around a position back to UNKNOWN.
+
+        Used when agent is trapped by false walls to allow fresh observations
+        to rebuild an accurate local map. Preserves stations and extractors.
+
+        Args:
+            center_row: Center position row
+            center_col: Center position column
+            radius: Radius to clear (default 5)
+        """
+        cleared_count = 0
+        for dr in range(-radius, radius + 1):
+            for dc in range(-radius, radius + 1):
+                r = center_row + dr
+                c = center_col + dc
+
+                if not self._is_valid_position(r, c):
+                    continue
+
+                cell_type = self.grid[r][c]
+
+                # Clear WALL and FREE cells back to UNKNOWN
+                # Preserve stations and extractors (they're real, verified objects)
+                if cell_type in (MapCellType.WALL, MapCellType.FREE):
+                    self.grid[r][c] = MapCellType.UNKNOWN
+                    self.updated_cells.add((r, c))
+                    cleared_count += 1
+
+        if cleared_count > 0:
+            self._logger.warning(
+                f"  MAP HEAL: Cleared {cleared_count} cells in radius {radius} around ({center_row}, {center_col})"
+            )
+
     def _is_valid_position(self, row: int, col: int) -> bool:
         """Check if position is within map bounds.
 

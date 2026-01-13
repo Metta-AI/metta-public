@@ -337,14 +337,13 @@ class TeamCoordinator:
         if teammate.last_seen_energy and teammate.last_seen_energy < 10:
             # Check if near a charger
             near_charger = False
-            if hasattr(state, "discovered_chargers"):
-                for charger_pos in state.discovery.discovered_chargers:
-                    dist = abs(charger_pos[0] - teammate.last_seen_position[0]) + abs(
-                        charger_pos[1] - teammate.last_seen_position[1]
-                    )
-                    if dist <= 2:
-                        near_charger = True
-                        break
+            for charger_pos in state.discovery.discovered_chargers:
+                dist = abs(charger_pos[0] - teammate.last_seen_position[0]) + abs(
+                    charger_pos[1] - teammate.last_seen_position[1]
+                )
+                if dist <= 2:
+                    near_charger = True
+                    break
 
             if not near_charger:
                 teammate.needs_help = True
@@ -469,11 +468,8 @@ class TeamCoordinator:
 
         # Calculate estimated steps to assembler
         estimated_steps = 10  # Placeholder
-        if hasattr(state, "stations") and "assembler" in state.discovery.stations:
-            assembler_pos = state.discovery.stations["assembler"]
-            if assembler_pos is None:
-                self._logger.error("Assembler position is None")
-                return
+        assembler_pos = state.discovery.stations["assembler"]
+        if assembler_pos is not None:
             dist = abs(assembler_pos[0] - state.row) + abs(assembler_pos[1] - state.col)
             estimated_steps = dist
 
