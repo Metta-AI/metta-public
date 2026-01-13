@@ -113,7 +113,7 @@ class TrainingFacilityStrategy(HarvestStrategy):
     def get_exploration_priority(self, state: HarvestState) -> str:
         """In training facility, prioritize finding all stations first."""
         # If we don't have all stations, find them
-        stations_found = sum(1 for s in state.discovery.stations.values() if s is not None)
+        stations_found = state.discovery.stations.count_discovered()
         if stations_found < 3:
             return "stations"
 
@@ -182,7 +182,7 @@ class OpenWorldStrategy(HarvestStrategy):
     def get_energy_reserve_for_exploration(self, state: HarvestState) -> int:
         """Need significant reserves in large maps."""
         # Reserve enough to return from max exploration distance
-        charger_pos = state.discovery.stations.get("charger")
+        charger_pos = state.discovery.stations.charger
         if charger_pos:
             current_distance = abs(state.row - charger_pos[0]) + abs(state.col - charger_pos[1])
             return max(40, current_distance + 20)
@@ -206,7 +206,7 @@ class DefaultStrategy(HarvestStrategy):
 
     def get_exploration_priority(self, state: HarvestState) -> str:
         """Balanced priority - find what's needed."""
-        stations_found = sum(1 for s in state.discovery.stations.values() if s is not None)
+        stations_found = state.discovery.stations.count_discovered()
         if stations_found < 3:
             return "stations"
 
@@ -219,7 +219,7 @@ class DefaultStrategy(HarvestStrategy):
     def should_return_to_base_for_safety(self, state: HarvestState) -> bool:
         """Return if significantly far from base with low energy."""
         if state.energy < 40:
-            charger_pos = state.discovery.stations.get("charger")
+            charger_pos = state.discovery.stations.charger
             if charger_pos:
                 distance = abs(state.row - charger_pos[0]) + abs(state.col - charger_pos[1])
                 if distance > state.energy - 20:

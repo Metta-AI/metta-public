@@ -336,11 +336,17 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         else:
             # Position uncertain or unstable - skip map update to prevent corruption
             reason = []
-            if state.triangulation_success_count < PositionTrackingThresholds.TRIANGULATION_SUCCESS_REQUIRED:
+            req = PositionTrackingThresholds.TRIANGULATION_SUCCESS_REQUIRED
+            if state.triangulation_success_count < req:
                 if not triangulated:
-                    reason.append(f"only {state.triangulation_success_count}/{PositionTrackingThresholds.TRIANGULATION_SUCCESS_REQUIRED} triangulations, no triangulation this step")
+                    reason.append(
+                        f"only {state.triangulation_success_count}/{req} triangulations, no tri this step"
+                    )
                 elif state.nav.consecutive_failed_moves >= RecoveryThresholds.FAILED_MOVES_CONCERN:
-                    reason.append(f"only {state.triangulation_success_count}/{PositionTrackingThresholds.TRIANGULATION_SUCCESS_REQUIRED} triangulations, {state.nav.consecutive_failed_moves} failed moves")
+                    reason.append(
+                        f"only {state.triangulation_success_count}/{req} triangulations, "
+                        f"{state.nav.consecutive_failed_moves} failed moves"
+                    )
             else:
                 reason.append("unexpected skip - debug needed")
 
@@ -540,8 +546,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 # Just log the failure, don't mark as wall
                 # (Agent should trust observations, not failed move attempts)
                 self._logger.debug(
-                    f"  ⏸️  Failed to reach {state.intended_target} "
-                    f"(attempt {state.nav.failed_move_attempts[(tr, tc)]})"
+                    f"  ⏸️  Failed to reach {state.intended_target} (attempt {state.nav.failed_move_attempts[(tr, tc)]})"
                 )
 
             # Clear cached path since we hit an obstacle (even if temporary)
@@ -585,8 +590,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             return
 
         # Check each known station type
-        for station_type in ["assembler", "chest", "charger"]:
-            known_pos = state.discovery.stations.get(station_type)
+        for station_type, known_pos in state.discovery.stations.items():
             if not known_pos:
                 continue
 
@@ -679,10 +683,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Clear station positions to force re-discovery at correct locations
         # The old positions may have been corrupted by early-game drift
-        old_assembler = state.discovery.stations.get("assembler")
-        old_chest = state.discovery.stations.get("chest")
-        state.discovery.stations["assembler"] = None
-        state.discovery.stations["chest"] = None
+        old_assembler = state.discovery.stations.assembler
+        old_chest = state.discovery.stations.chest
+        state.discovery.stations.assembler = None
+        state.discovery.stations.chest = None
         state.discovery.station_alternate_observations["assembler"].clear()
         state.discovery.station_alternate_observations["chest"].clear()
         self._logger.warning(
@@ -764,10 +768,16 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Position-based navigation failure detection - be less aggressive
         same_position_count = sum(1 for pos in state.nav.position_history if pos == current_pos)
         if same_position_count >= RecoveryThresholds.SAME_POSITION_THRESHOLD:
-            if state.using_object_this_step:
+            # CRITICAL: Don't count recharging as navigation failure
+            # Agent intentionally stays at charger until energy is full
+            is_recharging = state.phase == HarvestPhase.RECHARGE
+
+            if state.using_object_this_step or is_recharging:
                 # Intentionally stationary - reset counters
                 state.nav.consecutive_failed_moves = 0
                 state.nav.total_steps_without_motion = 0
+                if is_recharging and self._should_log_this_step(state):
+                    self._logger.debug(f"  RECHARGE: Staying at charger (energy={state.energy})")
             else:
                 # Navigation failing - increment failure counter
                 state.nav.consecutive_failed_moves = max(state.nav.consecutive_failed_moves, same_position_count)
@@ -965,8 +975,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             triangulated: Whether triangulation succeeded this step
         """
         current_pos = (state.row, state.col)
-        assembler_pos = state.discovery.stations.get("assembler")
-        chest_pos = state.discovery.stations.get("chest")
+        assembler_pos = state.discovery.stations.assembler
+        chest_pos = state.discovery.stations.chest
 
         # Clear breadcrumbs when agent is back at base (near assembler or chest)
         if assembler_pos:
@@ -1004,7 +1014,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 state.nav.last_breadcrumb_step = state.step_count
                 # Keep breadcrumbs list manageable
                 if len(state.nav.breadcrumbs) > PositionTrackingThresholds.MAX_BREADCRUMBS:
-                    state.nav.breadcrumbs = state.nav.breadcrumbs[-PositionTrackingThresholds.MAX_BREADCRUMBS:]
+                    state.nav.breadcrumbs = state.nav.breadcrumbs[-PositionTrackingThresholds.MAX_BREADCRUMBS :]
 
     def _get_vibe_for_phase(self, state: HarvestState) -> str:
         """Get the vibe to broadcast for the current phase.

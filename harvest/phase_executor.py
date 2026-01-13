@@ -17,8 +17,9 @@ import logging
 import random
 from typing import TYPE_CHECKING, Optional
 
-from .constants import PhaseTimeouts, RecoveryThresholds
+from .constants import RecoveryThresholds
 from .pathfinding_manager import PathfindingManager
+from .recovery import NavigationRecoveryManager
 from .state import ExtractorRevisit, HarvestPhase, HarvestState
 from .station_finder import StationFinder
 from .team_coordinator import TeamCoordinator
@@ -84,6 +85,14 @@ class PhaseExecutor:
         self.move_deltas = move_deltas
         self._logger = logger if logger is not None else logging.getLogger("PhaseExecutor")
 
+        # Create recovery manager for centralized nav failure handling
+        self.recovery_manager = NavigationRecoveryManager(
+            logger=self._logger,
+            pathfinding_manager=pathfinding_manager,
+            map_manager=map_manager,
+            deadend_manager=deadend_manager,
+        )
+
     def execute_phase(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
         """Execute the current phase and return the next action.
 
@@ -112,78 +121,14 @@ class PhaseExecutor:
             state.nav.cached_path_target = None
             # Note: Position will be updated by triangulation in next observation processing
 
-        # NAV FAILURE RECOVERY: Escalating recovery with termination fallback
+        # NAV FAILURE RECOVERY: Delegate to centralized recovery manager
         if state.nav.nav_failure_recovery_active:
-            nav_failure_duration = state.step_count - state.nav.nav_failure_recovery_start_step
+            recovery_action = self.recovery_manager.try_recovery_action(state)
+            if recovery_action:
+                return recovery_action
 
-            # ESCALATION LEVEL 1: Try exploration directions
-            if nav_failure_duration <= RecoveryThresholds.LEVEL_1_STEPS:
-                state.nav.cached_path = None
-                state.nav.cached_path_target = None
-
-                # Try exploration-based movement using map manager with dead-end escape
-                direction = self.pathfinding_manager.choose_exploration_direction(
-                    state, self.map_manager, self.deadend_manager
-                )
-                if direction is not None:
-                    # Found exploration direction - stay in recovery mode until we actually make progress
-                    # Don't exit recovery immediately or we'll toggle nav failure detection every step
-                    return (
-                        direction,
-                        f"nav_failure_recovery_L1_exploring_{nav_failure_duration}s",
-                    )
-
-            # ESCALATION LEVEL 2: Try random valid moves
-            elif nav_failure_duration <= RecoveryThresholds.LEVEL_2_STEPS:
-                import random
-
-                directions = ["north", "south", "east", "west"]
-                random.shuffle(directions)
-
-                for direction in directions:
-                    dr = -1 if direction == "north" else (1 if direction == "south" else 0)
-                    dc = -1 if direction == "west" else (1 if direction == "east" else 0)
-                    test_r, test_c = state.row + dr, state.col + dc
-
-                    # Check if direction is valid and not blocked
-                    if 0 <= test_r < state.map_height and 0 <= test_c < state.map_width:
-                        cell = state.occupancy[test_r][test_c] if state.occupancy else 0
-                        if cell != CellType.OBSTACLE.value:
-                            self._logger.warning(
-                                f"  🎲 ESCALATION L2: Random move {direction} "
-                                f"(nav failing {nav_failure_duration} steps)"
-                            )
-                            return (
-                                direction,
-                                f"nav_failure_recovery_random_{nav_failure_duration}",
-                            )
-
-            # ESCALATION LEVEL 3: Try navigating back to assembler/charger
-            elif nav_failure_duration <= RecoveryThresholds.LEVEL_3_STEPS:
-                assembler_pos = state.discovery.stations.get("assembler")
-                charger_pos = state.discovery.stations.get("charger")
-                target = assembler_pos if assembler_pos else charger_pos
-
-                if target:
-                    self._logger.error(
-                        f"  💀 ESCALATION L3: Attempting navigation to safe zone "
-                        f"(nav failing {nav_failure_duration} steps)"
-                    )
-                    action = self.pathfinding_manager.navigate_to_position(state, target, reach_adjacent=True)
-                    if action:
-                        return (
-                            action.name,
-                            f"nav_failure_recovery_return_to_base_{nav_failure_duration}",
-                        )
-
-            # No premature termination - let episode timeout handle it naturally
-            # Large maps like machina_1 need 100+ steps for legitimate navigation
-            if nav_failure_duration > RecoveryThresholds.LONG_RECOVERY_WARNING:
-                if not getattr(state, "termination_logged", False):
-                    self._logger.warning(
-                        f"  ⚠️  LONG RECOVERY: Stuck for {nav_failure_duration} steps, still trying to recover..."
-                    )
-                    state.termination_logged = True
+            # Log long recovery warnings
+            self.recovery_manager.check_and_log_long_recovery(state)
 
         # Dispatch to phase-specific handler
         if state.phase == HarvestPhase.GATHER:
@@ -591,9 +536,9 @@ class PhaseExecutor:
 
                 # Multiple extractors per resource - one will free up soon
                 # Try recharging if energy is low, otherwise wait
-                if state.energy < 150 and state.discovery.stations["charger"]:
+                if state.energy < 150 and state.discovery.stations.charger:
                     # Navigate to charger to recharge while waiting
-                    charger_pos = state.discovery.stations["charger"]
+                    charger_pos = state.discovery.stations.charger
                     action = self.pathfinding_manager.navigate_to_position(state, charger_pos)
                     if action:
                         return action.name, "recharging_while_waiting_for_extractors"
@@ -722,7 +667,7 @@ class PhaseExecutor:
             current_pos = (state.row, state.col)
             assembler_pos = self.station_finder.find_assembler_in_observation(obs, self.tag_names, current_pos)
             if not assembler_pos:
-                assembler_pos = state.discovery.stations.get("assembler")
+                assembler_pos = state.discovery.stations.assembler
 
             if assembler_pos:
                 # Stay near but not blocking the assembler
@@ -758,17 +703,17 @@ class PhaseExecutor:
         if assembler_pos:
             self._logger.debug(f"  ASSEMBLER DEBUG: Using observation position: {assembler_pos}")
             # Update discovered position if different (correct drift)
-            stored_pos = state.discovery.stations.get("assembler")
+            stored_pos = state.discovery.stations.assembler
             if stored_pos and stored_pos != assembler_pos:
                 distance = abs(stored_pos[0] - assembler_pos[0]) + abs(stored_pos[1] - assembler_pos[1])
                 if distance > 0:
                     self._logger.info(
                         f"  🔧 CORRECTED: Assembler position {stored_pos} → {assembler_pos} (drift: {distance} cells)"
                     )
-                    state.discovery.stations["assembler"] = assembler_pos
+                    state.discovery.stations.assembler = assembler_pos
         else:
             # Use stored position if not visible
-            assembler_pos = state.discovery.stations.get("assembler")
+            assembler_pos = state.discovery.stations.assembler
             if assembler_pos:
                 self._logger.debug(f"  ASSEMBLER: Using stored position: {assembler_pos} (not in observation)")
 
@@ -862,9 +807,9 @@ class PhaseExecutor:
                 # Clear immediately on first failure - don't waste time retrying wrong positions
                 if steps_in_assemble >= 1:
                     self._logger.error(
-                        f"  🚫 UNREACHABLE: Assembler at {assembler_pos} unreachable, clearing and will explore for new one"
+                        f"  🚫 UNREACHABLE: Assembler at {assembler_pos} unreachable, clearing"
                     )
-                    state.discovery.stations["assembler"] = None
+                    state.discovery.stations.assembler = None
                     state.assembler_blocked_until_step = state.step_count + 50
                     return "noop", "assembler_unreachable_cleared"
 
@@ -922,7 +867,7 @@ class PhaseExecutor:
                 # Remove it from discovered set and try another assembler next time
                 if assembler_pos in state.discovery.discovered_assemblers:
                     state.discovery.discovered_assemblers.remove(assembler_pos)
-                    state.discovery.stations["assembler"] = None  # Clear primary so it picks next nearest
+                    state.discovery.stations.assembler = None  # Clear primary so it picks next nearest
                     self._logger.error(
                         f"  🚫 UNREACHABLE: Removed assembler at {assembler_pos} from discovered set "
                         f"(path blocked, {len(state.discovery.discovered_assemblers)} assemblers remaining)"
@@ -930,8 +875,8 @@ class PhaseExecutor:
 
                     # If there are other assemblers, try exploration to find them
                     if state.discovery.discovered_assemblers:
-                        self._logger.info(f"  Trying next assembler on next ASSEMBLE attempt")
-                        return "noop", f"assembler_unreachable_trying_next"
+                        self._logger.info("  Trying next assembler on next ASSEMBLE attempt")
+                        return "noop", "assembler_unreachable_trying_next"
                     else:
                         self._logger.error("  No more assemblers! Force exploration...")
                         # Force back to GATHER to explore for new assemblers
@@ -972,17 +917,17 @@ class PhaseExecutor:
 
         if chest_pos:
             # Update discovered position if different (correct drift)
-            stored_pos = state.discovery.stations.get("chest")
+            stored_pos = state.discovery.stations.chest
             if stored_pos and stored_pos != chest_pos:
                 distance = abs(stored_pos[0] - chest_pos[0]) + abs(stored_pos[1] - chest_pos[1])
                 if distance > 0:
                     self._logger.info(
                         f"  🔧 CORRECTED: Chest position {stored_pos} → {chest_pos} (drift: {distance} cells)"
                     )
-                    state.discovery.stations["chest"] = chest_pos
+                    state.discovery.stations.chest = chest_pos
         else:
             # Use stored position if not visible
-            chest_pos = state.discovery.stations.get("chest")
+            chest_pos = state.discovery.stations.chest
 
         if chest_pos:
             # Calculate distance to chest
@@ -1096,18 +1041,30 @@ class PhaseExecutor:
         # Use the selected charger from state (should be set by phase_manager or energy manager)
         current_pos = (state.row, state.col)
 
+        # CRITICAL FIX: ALWAYS check observation first to handle position drift
+        # If charger visible in current observation, use that position (most accurate)
+        # Otherwise fall back to stored target or discovered chargers
         charger_pos: tuple[int, int] | None = None
-        if state.current_recharge_target:
+        charger_pos = self.station_finder.find_charger_in_observation(obs, self.tag_names, current_pos)
+
+        if charger_pos:
+            # Found charger in observation - use it and update target
+            if state.current_recharge_target and state.current_recharge_target != charger_pos:
+                distance = abs(state.current_recharge_target[0] - charger_pos[0]) + abs(
+                    state.current_recharge_target[1] - charger_pos[1]
+                )
+                old_pos = state.current_recharge_target
+                self._logger.info(f"  🔧 CORRECTED: Charger {old_pos} → {charger_pos} (drift: {distance})")
+            state.current_recharge_target = charger_pos
+        elif state.current_recharge_target:
+            # Not visible but we have a stored target - use it
             charger_pos = state.current_recharge_target
-        else:
-            # No charger selected - find one in observation or use discovered chargers
-            charger_pos = self.station_finder.find_charger_in_observation(obs, self.tag_names, current_pos)
-            if not charger_pos and state.discovery.discovered_chargers:
-                # Pick closest discovered charger
-                chargers = list(state.discovery.discovered_chargers)
-                chargers.sort(key=lambda c: abs(c[0] - current_pos[0]) + abs(c[1] - current_pos[1]))
-                charger_pos = chargers[0]
-                state.current_recharge_target = charger_pos
+        elif state.discovery.discovered_chargers:
+            # No target set - pick closest discovered charger
+            chargers = list(state.discovery.discovered_chargers)
+            chargers.sort(key=lambda c: abs(c[0] - current_pos[0]) + abs(c[1] - current_pos[1]))
+            charger_pos = chargers[0]
+            state.current_recharge_target = charger_pos
 
         if charger_pos:
             # Check if we're adjacent to charger
@@ -1164,7 +1121,7 @@ class PhaseExecutor:
             return None
 
         current_pos = (state.row, state.col)
-        assembler_pos = state.discovery.stations.get("assembler")
+        assembler_pos = state.discovery.stations.assembler
 
         # SCARCITY PRIORITIZATION: Separate scarce vs abundant resources
         scarce_extractors = []

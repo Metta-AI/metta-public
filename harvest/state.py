@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Iterator, Optional
 
 from .pathfinding_fast import PathCache
 
@@ -34,6 +34,92 @@ class HarvestPhase(Enum):
     ASSEMBLE = "assemble"  # Craft hearts at the assembler
     DELIVER = "deliver"  # Deposit hearts in the chest
     RECHARGE = "recharge"  # Restore energy at the charger
+
+
+class StationType(Enum):
+    """Types of stations in the harvest mission.
+
+    Provides type-safe station identification instead of string keys.
+    """
+
+    ASSEMBLER = "assembler"
+    CHEST = "chest"
+    CHARGER = "charger"
+
+
+@dataclass
+class StationLocations:
+    """Type-safe storage for station positions.
+
+    Replaces the stringly-typed dict[str, Position | None] with a proper
+    dataclass that provides compile-time type checking and IDE autocomplete.
+
+    Provides iteration methods for backward compatibility with code that
+    iterates over stations.
+    """
+
+    assembler: Position | None = None
+    chest: Position | None = None
+    charger: Position | None = None
+
+    def items(self) -> Iterator[tuple[str, Position | None]]:
+        """Iterate over station types and positions.
+
+        Yields:
+            Tuples of (station_type_str, position_or_none)
+        """
+        yield ("assembler", self.assembler)
+        yield ("chest", self.chest)
+        yield ("charger", self.charger)
+
+    def values(self) -> Iterator[Position | None]:
+        """Iterate over station positions.
+
+        Yields:
+            Position or None for each station type
+        """
+        yield self.assembler
+        yield self.chest
+        yield self.charger
+
+    def count_discovered(self) -> int:
+        """Count how many stations have been discovered.
+
+        Returns:
+            Number of stations with non-None positions
+        """
+        return sum(1 for pos in self.values() if pos is not None)
+
+    def get(self, station_type: StationType) -> Position | None:
+        """Get station position by type.
+
+        Args:
+            station_type: The station type to look up
+
+        Returns:
+            Position or None
+        """
+        if station_type == StationType.ASSEMBLER:
+            return self.assembler
+        elif station_type == StationType.CHEST:
+            return self.chest
+        elif station_type == StationType.CHARGER:
+            return self.charger
+        return None
+
+    def set(self, station_type: StationType, position: Position | None) -> None:
+        """Set station position by type.
+
+        Args:
+            station_type: The station type to set
+            position: The position, or None to clear
+        """
+        if station_type == StationType.ASSEMBLER:
+            self.assembler = position
+        elif station_type == StationType.CHEST:
+            self.chest = position
+        elif station_type == StationType.CHARGER:
+            self.charger = position
 
 
 @dataclass
@@ -213,10 +299,8 @@ class DiscoveryState:
     # Temporarily blacklisted extractors (short blacklist to try alternatives)
     blacklisted_extractors: dict[Position, int] = field(default_factory=dict)
 
-    # Discovered stations
-    stations: dict[str, Position | None] = field(
-        default_factory=lambda: {"assembler": None, "chest": None, "charger": None}
-    )
+    # Discovered stations (typed dataclass instead of stringly-typed dict)
+    stations: StationLocations = field(default_factory=StationLocations)
     discovered_assemblers: set[Position] = field(default_factory=set)
     discovered_chests: set[Position] = field(default_factory=set)
 

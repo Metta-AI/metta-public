@@ -468,7 +468,7 @@ class TeamCoordinator:
 
         # Calculate estimated steps to assembler
         estimated_steps = 10  # Placeholder
-        assembler_pos = state.discovery.stations["assembler"]
+        assembler_pos = state.discovery.stations.assembler
         if assembler_pos is not None:
             dist = abs(assembler_pos[0] - state.row) + abs(assembler_pos[1] - state.col)
             estimated_steps = dist

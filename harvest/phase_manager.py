@@ -61,11 +61,11 @@ class PhaseManager:
         station_positions: list[tuple[int, int]] = []
 
         # Collect all known station positions
-        if (charger := state.discovery.stations.get("charger")) is not None:
+        if (charger := state.discovery.stations.charger) is not None:
             station_positions.append(charger)
-        if (assembler := state.discovery.stations.get("assembler")) is not None:
+        if (assembler := state.discovery.stations.assembler) is not None:
             station_positions.append(assembler)
-        if (chest := state.discovery.stations.get("chest")) is not None:
+        if (chest := state.discovery.stations.chest) is not None:
             station_positions.append(chest)
 
         # Calculate max distance between any two stations
@@ -155,7 +155,7 @@ class PhaseManager:
         # Low energy - enter recharge phase
         if state.energy <= mission_profile.recharge_low:
             # Only if we have a charger
-            if state.discovery.stations["charger"] is not None or state.discovery.discovered_chargers:
+            if state.discovery.stations.charger is not None or state.discovery.discovered_chargers:
                 self._logger.info(f"  PHASE: Low energy ({state.energy}), entering RECHARGE")
                 return True
 
@@ -201,7 +201,7 @@ class PhaseManager:
                 steps_in_recharge > 100
                 and state.hearts > 0
                 and state.energy > 5
-                and state.discovery.stations["chest"] is not None
+                and state.discovery.stations.chest is not None
             ):
                 self._logger.info(
                     f"  PHASE: Opportunistic delivery - stuck in RECHARGE for {steps_in_recharge} steps "
@@ -215,7 +215,7 @@ class PhaseManager:
                 steps_in_recharge > 200
                 and self._has_crafting_resources(state)
                 and state.energy > 10
-                and state.discovery.stations["assembler"] is not None
+                and state.discovery.stations.assembler is not None
                 and state.assembler_blocked_until_step <= state.step_count
             ):
                 self._logger.info(
@@ -234,7 +234,7 @@ class PhaseManager:
 
         # If we have hearts, deliver them
         if state.hearts > 0:
-            if state.discovery.stations["chest"] is not None:
+            if state.discovery.stations.chest is not None:
                 return HarvestPhase.DELIVER
             else:
                 # Don't have chest yet, keep gathering to find it
@@ -251,9 +251,9 @@ class PhaseManager:
                 )
                 return HarvestPhase.GATHER
 
-            if state.discovery.stations["assembler"] is not None:
+            if state.discovery.stations.assembler is not None:
                 self._logger.info(
-                    f"  PHASE: Ready to craft! Has resources and assembler at {state.discovery.stations['assembler']}"
+                    f"  PHASE: Ready to craft! Has resources and assembler at {state.discovery.stations.assembler}"
                 )
                 return HarvestPhase.ASSEMBLE
             else:
@@ -421,15 +421,15 @@ class PhaseManager:
             True if should explore for stations
         """
         # Need assembler to craft
-        if state.discovery.stations["assembler"] is None:
+        if state.discovery.stations.assembler is None:
             return True
 
         # Need chest to deliver
-        if state.discovery.stations["chest"] is None:
+        if state.discovery.stations.chest is None:
             return True
 
         # Need charger to recharge
-        if state.discovery.stations["charger"] is None and not state.discovery.discovered_chargers:
+        if state.discovery.stations.charger is None and not state.discovery.discovered_chargers:
             return True
 
         return False

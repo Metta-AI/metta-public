@@ -92,7 +92,7 @@ class StationFinder:
             Position of nearest suitable charger, or None
         """
         if not state.discovery.discovered_chargers:
-            return state.discovery.stations.get("charger")
+            return state.discovery.stations.charger
 
         # Filter chargers by reliability if requested
         candidates = state.discovery.discovered_chargers

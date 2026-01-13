@@ -51,7 +51,20 @@ class ObjectDiscovery:
             tag_names: Mapping of tag IDs to names
         """
         if not obs.tokens:
+            self._logger.debug(f"  DISCOVERY: No tokens in observation (step {state.step_count})")
             return
+
+        # DEBUG: Track what we're scanning
+        tag_tokens = [tok for tok in obs.tokens if tok.feature.name == "tag"]
+        if tag_tokens:
+            tag_list = [tag_names.get(tok.value, f"unknown_{tok.value}").lower() for tok in tag_tokens]
+            self._logger.debug(
+                f"  DISCOVERY: Scanning {len(tag_tokens)} tags at step {state.step_count}: {', '.join(tag_list)}"
+            )
+        else:
+            self._logger.debug(
+                f"  DISCOVERY: No tag tokens in observation (step {state.step_count}, total tokens: {len(obs.tokens)})"
+            )
 
         for tok in obs.tokens:
             if tok.feature.name != "tag":
@@ -68,15 +81,25 @@ class ObjectDiscovery:
             # If position has drifted, calculated world positions will be wrong
             # Don't discover objects with negative or out-of-bounds positions
             if world_r < 0 or world_r >= state.map_height or world_c < 0 or world_c >= state.map_width:
-                self._logger.debug(f"  DRIFT: Rejecting {tag_name} at invalid position ({world_r}, {world_c})")
+                self._logger.warning(
+                    f"  DRIFT: Rejecting {tag_name} at invalid position ({world_r}, {world_c}) - "
+                    f"agent_pos=({state.row}, {state.col}), obs_pos=({obs_r}, {obs_c}), "
+                    f"map_bounds=(0-{state.map_height - 1}, 0-{state.map_width - 1})"
+                )
                 continue
 
             # Discover stations
             if "charger" in tag_name:
                 self._discover_charger(state, world_r, world_c)
             elif "assembler" in tag_name:
+                self._logger.debug(
+                    f"  DISCOVERY: Found assembler tag at obs({obs_r}, {obs_c}) → world({world_r}, {world_c})"
+                )
                 self._discover_assembler(state, world_r, world_c)
             elif "chest" in tag_name:
+                self._logger.debug(
+                    f"  DISCOVERY: Found chest tag at obs({obs_r}, {obs_c}) → world({world_r}, {world_c})"
+                )
                 self._discover_chest(state, world_r, world_c)
 
             # Discover extractors
@@ -121,8 +144,8 @@ class ObjectDiscovery:
         state.discovery.charger_info[pos] = ChargerInfo(position=pos)
 
         # Update primary station reference
-        if state.discovery.stations["charger"] is None:
-            state.discovery.stations["charger"] = pos
+        if state.discovery.stations.charger is None:
+            state.discovery.stations.charger = pos
             self._logger.info(f"  DISCOVER: Found charger at {pos} (primary)")
 
         self._logger.info(
@@ -140,12 +163,12 @@ class ObjectDiscovery:
         pos = (row, col)
 
         # Only keep ONE assembler position - always use most recent observation
-        if state.discovery.stations["assembler"] != pos:
+        if state.discovery.stations.assembler != pos:
             # CRITICAL: Detect position drift via conflicting station positions
             # If we discover the SAME station at a different position, our position
             # estimate has drifted.
-            if state.discovery.stations["assembler"] is not None:
-                old_pos = state.discovery.stations["assembler"]
+            if state.discovery.stations.assembler is not None:
+                old_pos = state.discovery.stations.assembler
                 distance = abs(pos[0] - old_pos[0]) + abs(pos[1] - old_pos[1])
 
                 # If "new" position is far from old, it's likely the SAME assembler
@@ -165,7 +188,7 @@ class ObjectDiscovery:
                             f"(seen {obs_count}x at new position - original was likely wrong)"
                         )
                         state.discovery.station_alternate_observations["assembler"].clear()
-                        state.discovery.stations["assembler"] = pos
+                        state.discovery.stations.assembler = pos
                         return
 
                     self._logger.debug(
@@ -174,9 +197,10 @@ class ObjectDiscovery:
                     )
                     return  # Don't update yet - need more observations
 
-            state.discovery.stations["assembler"] = pos
+            state.discovery.stations.assembler = pos
             # Clear alternate tracking when we successfully discover/update
             state.discovery.station_alternate_observations["assembler"].clear()
+            self._logger.info(f"  DISCOVER: Found assembler at {pos}")
 
     def _discover_chest(self, state: HarvestState, row: int, col: int):
         """Discover a chest (heart deposit location).
@@ -189,10 +213,10 @@ class ObjectDiscovery:
         pos = (row, col)
 
         # Only keep ONE chest position - always use most recent observation
-        if state.discovery.stations["chest"] != pos:
+        if state.discovery.stations.chest != pos:
             # CRITICAL: Detect position drift via conflicting station positions
-            if state.discovery.stations["chest"] is not None:
-                old_pos = state.discovery.stations["chest"]
+            if state.discovery.stations.chest is not None:
+                old_pos = state.discovery.stations.chest
                 distance = abs(pos[0] - old_pos[0]) + abs(pos[1] - old_pos[1])
 
                 # Only accept new position if within 2 cells of old
@@ -210,7 +234,7 @@ class ObjectDiscovery:
                             f"(seen {obs_count}x at new position - original was likely wrong)"
                         )
                         state.discovery.station_alternate_observations["chest"].clear()
-                        state.discovery.stations["chest"] = pos
+                        state.discovery.stations.chest = pos
                         return
 
                     self._logger.debug(
@@ -218,9 +242,10 @@ class ObjectDiscovery:
                     )
                     return  # Don't update yet - need more observations
 
-            state.discovery.stations["chest"] = pos
+            state.discovery.stations.chest = pos
             # Clear alternate tracking when we successfully discover/update
             state.discovery.station_alternate_observations["chest"].clear()
+            self._logger.info(f"  DISCOVER: Found chest at {pos}")
 
     def _discover_extractor(
         self,
@@ -281,9 +306,7 @@ class ObjectDiscovery:
                             del state.resource_claims[old_pos]
                             claim.extractor_position = pos
                             state.resource_claims[pos] = claim
-                            self._logger.info(
-                                f"  CLAIM UPDATE: Moved claim from {old_pos} to {pos}"
-                            )
+                            self._logger.info(f"  CLAIM UPDATE: Moved claim from {old_pos} to {pos}")
                     else:
                         self._logger.debug(
                             f"  🔧 DEDUP: Matched {resource_type} extractor at {pos} "
@@ -357,12 +380,19 @@ class ObjectDiscovery:
             obs: Current observation
             tag_names: Mapping of tag IDs to names
         """
+        # Only log first few times to avoid spam
+        if state.step_count <= 10:
+            recipe = state.discovery.heart_recipe
+            self._logger.info(f"  RECIPE: discover_heart_recipe at step {state.step_count}, recipe={recipe}")
+
         if state.discovery.heart_recipe is not None:
             return  # Already know the recipe
 
         if not obs.tokens:
+            self._logger.debug(f"  RECIPE: No tokens in observation (step {state.step_count})")
             return
 
+        assembler_count = 0
         for tok in obs.tokens:
             if tok.feature.name != "tag":
                 continue
@@ -370,8 +400,14 @@ class ObjectDiscovery:
             tag_name = tag_names.get(tok.value, "").lower()
 
             if "assembler" in tag_name:
+                assembler_count += 1
                 # Read protocol from assembler token
                 recipe = self._read_protocol_from_token(tok)
+
+                self._logger.info(
+                    f"  RECIPE: Found assembler token at step {state.step_count}, "
+                    f"read protocol: {recipe}, has_heart={recipe.get('heart', 0) > 0 if recipe else False}"
+                )
 
                 if recipe and recipe.get("heart", 0) > 0:
                     # Remove energy from recipe (not gatherable)
@@ -382,6 +418,11 @@ class ObjectDiscovery:
                         state.discovery.heart_recipe = recipe
                         self._logger.info(f"  DISCOVER: Learned heart recipe: {recipe}")
                         return
+                    else:
+                        self._logger.warning(f"  RECIPE: Invalid recipe (no gatherable resources): {recipe}")
+
+        if assembler_count == 0:
+            self._logger.debug(f"  RECIPE: No assembler tokens found at step {state.step_count}")
 
     def _read_protocol_from_token(self, token) -> dict[str, int]:
         """Read crafting protocol from assembler token.
@@ -394,6 +435,12 @@ class ObjectDiscovery:
         """
         recipe = {}
 
+        # DEBUG: Log all feature values to see what's available
+        all_features = [fv.feature.name for fv in token.feature_values]
+        self._logger.info(
+            f"  RECIPE: Token has {len(token.feature_values)} features: {all_features[:20]}"
+        )  # Limit to first 20
+
         for feature_value in token.feature_values:
             feature_name = feature_value.feature.name
 
@@ -403,6 +450,7 @@ class ObjectDiscovery:
                 amount = feature_value.value
                 if amount > 0:
                     recipe[resource] = amount
+                    self._logger.info(f"  RECIPE: protocol_output:{resource} = {amount}")
 
         return recipe
 

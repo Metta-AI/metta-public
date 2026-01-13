@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from .constants import PositionTrackingThresholds
-
 if TYPE_CHECKING:
     from mettagrid.simulator.interface import AgentObservation
 
@@ -81,7 +79,9 @@ class PositionTracker:
                 "germanium": [],
                 "silicon": [],
             }
-            state.discovery.stations = {"assembler": None, "chest": None, "charger": None}
+            state.discovery.stations.assembler = None
+            state.discovery.stations.chest = None
+            state.discovery.stations.charger = None
             state.discovery.charger_info.clear()  # Single source of truth for chargers
             state.triangulation_failure_count = 0
             state.nav.consecutive_failed_moves = 0
@@ -129,7 +129,9 @@ class PositionTracker:
                         "germanium": [],
                         "silicon": [],
                     }
-                    state.discovery.stations = {"assembler": None, "chest": None, "charger": None}
+                    state.discovery.stations.assembler = None
+                    state.discovery.stations.chest = None
+                    state.discovery.stations.charger = None
                     state.triangulation_failure_count = 0
                     return False  # Force dead reckoning after clearing landmarks
             else:
@@ -180,7 +182,9 @@ class PositionTracker:
                 "germanium": [],
                 "silicon": [],
             }
-            state.discovery.stations = {"assembler": None, "chest": None, "charger": None}
+            state.discovery.stations.assembler = None
+            state.discovery.stations.chest = None
+            state.discovery.stations.charger = None
             state.discovery.charger_info.clear()  # Single source of truth for chargers
             state.triangulation_failure_count = 0
 
