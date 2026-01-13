@@ -181,9 +181,7 @@ class NavigationRecoveryManager:
 
         return None
 
-    def _try_level_2_random(
-        self, state: HarvestState, duration: int
-    ) -> Optional[tuple[str, str]]:
+    def _try_level_2_random(self, state: HarvestState, duration: int) -> Optional[tuple[str, str]]:
         """Level 2 recovery: Try random valid moves.
 
         Args:
@@ -206,9 +204,7 @@ class NavigationRecoveryManager:
                 cell = state.occupancy[test_r][test_c] if state.occupancy else 0
                 # Use value comparison since cell_type is passed as a type
                 if cell != 2:  # OBSTACLE.value
-                    self._logger.warning(
-                        f"  NAV RECOVERY L2: Random move {direction} (nav failing {duration} steps)"
-                    )
+                    self._logger.warning(f"  NAV RECOVERY L2: Random move {direction} (nav failing {duration} steps)")
                     return (direction, f"nav_failure_recovery_random_{duration}")
 
         return None
@@ -248,7 +244,5 @@ class NavigationRecoveryManager:
 
         if duration > RecoveryThresholds.LONG_RECOVERY_WARNING:
             if not getattr(state, "termination_logged", False):
-                self._logger.warning(
-                    f"  NAV RECOVERY: Long recovery - stuck for {duration} steps, still trying..."
-                )
+                self._logger.warning(f"  NAV RECOVERY: Long recovery - stuck for {duration} steps, still trying...")
                 state.termination_logged = True

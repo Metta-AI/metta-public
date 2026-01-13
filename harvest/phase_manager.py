@@ -273,16 +273,27 @@ class PhaseManager:
             True if has all required resources
         """
         if state.discovery.heart_recipe is None:
+            self._logger.debug(f"  CRAFT CHECK: No recipe known yet")
             return False
 
+        missing = []
         for resource, amount in state.discovery.heart_recipe.items():
             if resource == "energy":
                 continue
 
             current_amount = getattr(state, resource, 0)
             if current_amount < amount:
-                return False
+                missing.append(f"{resource}:{current_amount}/{amount}")
 
+        if missing:
+            self._logger.debug(f"  CRAFT CHECK: Missing resources: {', '.join(missing)}")
+            return False
+
+        # Has all resources!
+        self._logger.info(
+            f"  CRAFT CHECK: ✓ Has all resources! "
+            f"C:{state.carbon}/10 O:{state.oxygen}/10 G:{state.germanium}/2 Si:{state.silicon}/30"
+        )
         return True
 
     def transition_phase(self, state: HarvestState, new_phase: HarvestPhase, reason: str = ""):
