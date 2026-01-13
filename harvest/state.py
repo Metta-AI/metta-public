@@ -416,6 +416,7 @@ class HarvestState:
     # TRIANGULATION TRACKING: Count steps since last successful triangulation
     steps_since_last_triangulation: int = 0
     triangulation_failure_count: int = 0
+    triangulation_success_count: int = 0  # Total successful triangulations (for early-game stability check)
 
     # RECHARGE PHASE TIMEOUT: Prevent infinite oscillation in recharge phase
     recharge_blocked_until_step: int = 0

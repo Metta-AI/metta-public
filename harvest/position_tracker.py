@@ -110,8 +110,11 @@ class PositionTracker:
             old_pos = (state.row, state.col)
             state.row, state.col = triangulated_pos
 
+            # Track successful triangulations for early-game stability check
+            state.triangulation_success_count += 1
+
             # Detect if triangulation keeps pulling us back to same spot (wrong landmarks)
-            if old_pos == triangulated_pos and hasattr(state, "triangulation_failure_count"):
+            if old_pos == triangulated_pos:
                 state.triangulation_failure_count += 1
                 if state.triangulation_failure_count > 20:
                     self._logger.error(
@@ -128,11 +131,8 @@ class PositionTracker:
                     state.discovery.stations = {"assembler": None, "chest": None, "charger": None}
                     state.triangulation_failure_count = 0
                     return False  # Force dead reckoning after clearing landmarks
-            elif old_pos != triangulated_pos:
+            else:
                 state.triangulation_failure_count = 0  # Reset counter on successful movement
-
-            if not hasattr(state, "triangulation_failure_count"):
-                state.triangulation_failure_count = 0
 
             # Log significant position corrections
             if old_pos != triangulated_pos:
@@ -510,14 +510,8 @@ class PositionTracker:
         # Add discovered extractors
         for resource_type, extractor_list in state.discovery.extractors.items():
             for extractor_info in extractor_list:
-                # ExtractorInfo object has .position attribute
-                if hasattr(extractor_info, "position"):
-                    extractor_pos = extractor_info.position
-                    if isinstance(extractor_pos, tuple) and len(extractor_pos) == 2:
-                        known_landmarks[extractor_pos] = f"{resource_type}_extractor"
-                elif isinstance(extractor_info, tuple) and len(extractor_info) == 2:
-                    # Fallback: extractor_info IS the position tuple
-                    known_landmarks[extractor_info] = f"{resource_type}_extractor"
+                extractor_pos = extractor_info.position
+                known_landmarks[extractor_pos] = f"{resource_type}_extractor"
 
         if not known_landmarks:
             return None  # No known landmarks yet

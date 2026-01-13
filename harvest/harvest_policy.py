@@ -239,10 +239,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         extractor_positions = []
         for _resource_type, extractor_list in state.discovery.extractors.items():
             for extractor_info in extractor_list:
-                if hasattr(extractor_info, "position"):
-                    pos = extractor_info.position
-                    dist = abs(current_pos[0] - pos[0]) + abs(current_pos[1] - pos[1])
-                    extractor_positions.append((pos, dist))
+                pos = extractor_info.position
+                dist = abs(current_pos[0] - pos[0]) + abs(current_pos[1] - pos[1])
+                extractor_positions.append((pos, dist))
 
         # Use closest 5 extractors to avoid overwhelming the filter
         extractor_positions.sort(key=lambda x: x[1])
@@ -302,10 +301,15 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Update inventory from observation
         read_inventory_from_obs(state, obs, obs_hr=self._obs_hr, obs_wr=self._obs_wr)
 
-        # Update map from current observation - ONLY when triangulation succeeded
+        # Update map from current observation - ONLY when position is reliable
         # This prevents map corruption from observations taken at wrong positions
-        # EXCEPTION: Also update when consecutive_failed_moves < 5 (early game / generally working)
-        if triangulated or state.nav.consecutive_failed_moves < 5:
+        # Conditions for map update:
+        # 1. Position stabilized (3+ successful triangulations), OR
+        # 2. Early game with triangulation this step AND navigation working (<5 failures)
+        position_stable = state.triangulation_success_count >= 3
+        early_game_ok = triangulated and state.nav.consecutive_failed_moves < 5
+
+        if position_stable or early_game_ok:
             self.map_manager.update_from_observation(state)
 
             # PERFORMANCE OPTIMIZATION: Incremental sync - only update cells that changed
@@ -329,8 +333,17 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             # Clear updated cells set after syncing (ready for next step)
             self.map_manager.updated_cells.clear()
         else:
-            # Position uncertain - skip map update to prevent corruption
-            self._logger.debug("  MAP: Skipped update (position uncertain, triangulation failed)")
+            # Position uncertain or unstable - skip map update to prevent corruption
+            reason = []
+            if state.triangulation_success_count < 3:
+                if not triangulated:
+                    reason.append(f"only {state.triangulation_success_count}/3 triangulations, no triangulation this step")
+                elif state.nav.consecutive_failed_moves >= 5:
+                    reason.append(f"only {state.triangulation_success_count}/3 triangulations, {state.nav.consecutive_failed_moves} failed moves")
+            else:
+                reason.append("unexpected skip - debug needed")
+
+            self._logger.debug(f"  MAP: Skipped update ({', '.join(reason) if reason else 'position uncertain'})")
             self.map_manager.updated_cells.clear()  # Clear anyway to prevent stale data
 
         # Detect mission profile early (step 3) for better initial thresholds
@@ -438,6 +451,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         stuck_badly = state.nav.consecutive_failed_moves >= 10
         if triangulated or state.nav.consecutive_failed_moves < 5 or stuck_badly:
             self.object_discovery.discover_objects_from_observation(state, obs, self._tag_names)
+            # Also try to learn heart recipe from assembler if we haven't yet
+            self.object_discovery.discover_heart_recipe(state, obs, self._tag_names)
             if stuck_badly and not triangulated:
                 self._logger.warning(
                     f"  DISCOVERY: Forced discovery despite position uncertainty "
@@ -468,10 +483,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Check if navigation failing in RECHARGE phase (similar to ASSEMBLE timeout)
         if state.phase == HarvestPhase.RECHARGE:
-            # Track when we entered recharge phase
-            if not hasattr(state, "recharge_phase_start_step"):
-                state.recharge_phase_start_step = state.step_count
-
+            # recharge_phase_start_step is set by phase_manager when entering RECHARGE
             steps_in_recharge = state.step_count - state.recharge_phase_start_step
             if steps_in_recharge > 100:
                 # Force transition to GATHER - can't reach charger or navigation failing
@@ -757,10 +769,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             self._logger.warning(f"  DRIFT CORRECTION: Clamped col {old_col} → {state.col}")
 
         move_deltas = DIRECTION_DELTAS
-
-        # Initialize triangulation interval counter
-        if not hasattr(state, "steps_since_last_triangulation"):
-            state.steps_since_last_triangulation = 0
 
         # PARTICLE FILTER: Initialize on first step
         if self.use_particle_filter and not self.particle_filter.initialized:
