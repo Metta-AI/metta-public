@@ -224,11 +224,12 @@ class PhaseManager:
 
             # CRITICAL FIX: Much more aggressive opportunistic crafting
             # If stuck for 50 steps with all resources, transition to ASSEMBLE
-            # Even with low energy (>3) - staying in RECHARGE isn't working
+            # Even with very low energy (>1) - staying in RECHARGE isn't working
+            # The agent can attempt to navigate to assembler even with low energy
             if (
                 steps_in_recharge > 50
                 and has_resources
-                and state.energy > 3
+                and state.energy > 1
                 and state.discovery.stations.assembler is not None
                 and state.assembler_blocked_until_step <= state.step_count
             ):
