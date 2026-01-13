@@ -294,11 +294,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             )
             self._logger.info("  PARTICLE FILTER: Initialized for robust position tracking")
 
-        # STEP 0: Try triangulation, but only every 10 steps OR when drift suspected
-        # Don't triangulate every step - it overrides normal movement!
+        # STEP 0: Try triangulation frequently to prevent drift accumulation
+        # Triangulate every 3 steps or when drift is suspected
         should_triangulate = (
-            state.steps_since_last_triangulation >= 10 or  # Periodic drift correction
-            state.consecutive_failed_moves > 5  # Drift suspected
+            state.steps_since_last_triangulation >= 3 or  # Frequent drift correction (was 10)
+            state.consecutive_failed_moves > 3  # Drift suspected (was 5)
         )
 
         triangulated = False
