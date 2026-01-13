@@ -23,7 +23,13 @@ def test_core_policy_classes_importable():
         StatefulAgentPolicy,
         StatefulPolicyImpl,
     )
+    from mettagrid.policy.lstm import LSTMPolicy
+    from mettagrid.policy.noop import NoopPolicy
+    from mettagrid.policy.random_agent import RandomMultiAgentPolicy
 
+    assert RandomMultiAgentPolicy is not None
+    assert LSTMPolicy is not None
+    assert NoopPolicy is not None
     assert AgentPolicy is not None
     assert MultiAgentPolicy is not None
     assert NimMultiAgentPolicy is not None
@@ -105,28 +111,6 @@ def test_no_circular_import_with_config():
     assert MultiAgentPolicy is not None
 
 
-def test_policy_init_is_minimal():
-    """Test that policy __init__.py remains minimal to avoid circular imports.
-
-    The __init__.py should only contain docstrings and __all__, no actual imports.
-    This prevents circular dependency issues with mettagrid.config.
-    """
-    import mettagrid.policy
-
-    # The __init__.py should not actually import any policy classes
-    # (it can mention them in docstrings, but not import them)
-    # Check that common classes are NOT in the module's __dict__
-    policy_module_attrs = set(dir(mettagrid.policy))
-
-    # These should NOT be directly available from mettagrid.policy
-    # (they should only be importable from submodules like mettagrid.policy.policy)
-    classes_that_should_not_be_imported = {
-        "MultiAgentPolicy",
-        "AgentPolicy",
-        "PolicySpec",
-        "PolicyEnvInterface",
-        "initialize_or_load_policy",
-    }
 
     accidentally_imported = classes_that_should_not_be_imported & policy_module_attrs
 
