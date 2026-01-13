@@ -302,29 +302,36 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Update inventory from observation
         read_inventory_from_obs(state, obs, obs_hr=self._obs_hr, obs_wr=self._obs_wr)
 
-        # Update map from current observation
-        self.map_manager.update_from_observation(state)
+        # Update map from current observation - ONLY when triangulation succeeded
+        # This prevents map corruption from observations taken at wrong positions
+        # EXCEPTION: Also update when consecutive_failed_moves < 5 (early game / generally working)
+        if triangulated or state.nav.consecutive_failed_moves < 5:
+            self.map_manager.update_from_observation(state)
 
-        # PERFORMANCE OPTIMIZATION: Incremental sync - only update cells that changed
-        # Instead of syncing all 250,000 cells (500x500), only sync the ~100-200 cells
-        # that were updated in the current observation. This reduces sync from O(N²) to O(k)
-        # where k is the observation window size (~121 cells for 11x11 observation).
-        for r, c in self.map_manager.updated_cells:
-            map_cell = self.map_manager.grid[r][c]
-            if map_cell == MapCellType.FREE:
-                state.occupancy[r][c] = CellType.FREE.value
-            elif map_cell in (MapCellType.WALL,):
-                state.occupancy[r][c] = CellType.OBSTACLE.value
-            elif map_cell == MapCellType.UNKNOWN:
-                state.occupancy[r][c] = CellType.FREE.value  # Treat unknown as free for pathfinding
-            else:
-                # Stations and extractors get special STATION designation
-                # Pathfinding can route TO them but not THROUGH them
-                # Agents move into station cells to use them
-                state.occupancy[r][c] = CellType.STATION.value
+            # PERFORMANCE OPTIMIZATION: Incremental sync - only update cells that changed
+            # Instead of syncing all 250,000 cells (500x500), only sync the ~100-200 cells
+            # that were updated in the current observation. This reduces sync from O(N²) to O(k)
+            # where k is the observation window size (~121 cells for 11x11 observation).
+            for r, c in self.map_manager.updated_cells:
+                map_cell = self.map_manager.grid[r][c]
+                if map_cell == MapCellType.FREE:
+                    state.occupancy[r][c] = CellType.FREE.value
+                elif map_cell in (MapCellType.WALL,):
+                    state.occupancy[r][c] = CellType.OBSTACLE.value
+                elif map_cell == MapCellType.UNKNOWN:
+                    state.occupancy[r][c] = CellType.FREE.value  # Treat unknown as free for pathfinding
+                else:
+                    # Stations and extractors get special STATION designation
+                    # Pathfinding can route TO them but not THROUGH them
+                    # Agents move into station cells to use them
+                    state.occupancy[r][c] = CellType.STATION.value
 
-        # Clear updated cells set after syncing (ready for next step)
-        self.map_manager.updated_cells.clear()
+            # Clear updated cells set after syncing (ready for next step)
+            self.map_manager.updated_cells.clear()
+        else:
+            # Position uncertain - skip map update to prevent corruption
+            self._logger.debug("  MAP: Skipped update (position uncertain, triangulation failed)")
+            self.map_manager.updated_cells.clear()  # Clear anyway to prevent stale data
 
         # Detect mission profile early (step 3) for better initial thresholds
         if state.mission_profile is None and state.step_count >= 3:
@@ -765,11 +772,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             )
             self._logger.info("  PARTICLE FILTER: Initialized for robust position tracking")
 
-        # Try triangulation every 10 steps OR when drift suspected
-        should_triangulate = (
-            state.steps_since_last_triangulation >= 10  # Periodic drift correction
-            or state.nav.consecutive_failed_moves > 5  # Drift suspected
-        )
+        # Try triangulation EVERY step to prevent position drift
+        # The overhead is minimal compared to position drift issues
+        should_triangulate = True
 
         triangulated = False
         if should_triangulate:
