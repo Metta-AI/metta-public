@@ -1,5 +1,3 @@
-import pytest
-
 from metta.protobuf.sim.policy_v1 import policy_pb2
 from metta.sim.policy_env_from_proto import policy_env_from_game_rules
 
@@ -7,13 +5,10 @@ from metta.sim.policy_env_from_proto import policy_env_from_game_rules
 def test_minimal_game_rules():
     game_rules = policy_pb2.GameRules(
         features=[
-            policy_pb2.GameRules.Feature(id=0, name="health", normalization=100.0),
-            policy_pb2.GameRules.Feature(id=1, name="energy", normalization=50.0),
+            policy_pb2.GameRules.Feature(name="health", normalization=100.0),
+            policy_pb2.GameRules.Feature(name="energy", normalization=50.0),
         ],
-        actions=[
-            policy_pb2.GameRules.Action(id=0, name="noop"),
-            policy_pb2.GameRules.Action(id=1, name="move_north"),
-        ],
+        action_names=["noop", "move_north"],
         num_agents=2,
         obs_width=5,
         obs_height=5,
@@ -28,8 +23,10 @@ def test_minimal_game_rules():
     assert env_interface.observation_space.shape == (100, 3)
 
     assert len(env_interface.obs_features) == 2
+    assert env_interface.obs_features[0].id == 0
     assert env_interface.obs_features[0].name == "health"
     assert env_interface.obs_features[0].normalization == 100.0
+    assert env_interface.obs_features[1].id == 1
     assert env_interface.obs_features[1].name == "energy"
 
     assert env_interface.action_names == ["noop", "move_north"]
@@ -39,11 +36,9 @@ def test_minimal_game_rules():
 def test_full_game_rules():
     game_rules = policy_pb2.GameRules(
         features=[
-            policy_pb2.GameRules.Feature(id=0, name="tag", normalization=10.0),
+            policy_pb2.GameRules.Feature(name="tag", normalization=10.0),
         ],
-        actions=[
-            policy_pb2.GameRules.Action(id=0, name="noop"),
-        ],
+        action_names=["noop"],
         num_agents=4,
         obs_width=7,
         obs_height=7,
@@ -81,11 +76,7 @@ def test_full_game_rules():
 def test_action_names_field():
     game_rules = policy_pb2.GameRules(
         features=[],
-        actions=[
-            policy_pb2.GameRules.Action(id=0, name="noop"),
-            policy_pb2.GameRules.Action(id=1, name="move_north"),
-            policy_pb2.GameRules.Action(id=2, name="move_south"),
-        ],
+        action_names=["noop", "move_north", "move_south"],
         num_agents=1,
         obs_width=3,
         obs_height=3,
@@ -98,63 +89,10 @@ def test_action_names_field():
     assert env_interface.action_space.n == 3
 
 
-def test_actions_sorted_by_id():
-    game_rules = policy_pb2.GameRules(
-        features=[],
-        actions=[
-            policy_pb2.GameRules.Action(id=2, name="move_south"),
-            policy_pb2.GameRules.Action(id=0, name="noop"),
-            policy_pb2.GameRules.Action(id=1, name="move_north"),
-        ],
-        num_agents=1,
-        obs_width=3,
-        obs_height=3,
-        max_observation_tokens=50,
-    )
-
-    env_interface = policy_env_from_game_rules(game_rules)
-
-    assert env_interface.action_names == ["noop", "move_north", "move_south"]
-
-
-def test_action_id_holes_rejected():
-    game_rules = policy_pb2.GameRules(
-        features=[],
-        actions=[
-            policy_pb2.GameRules.Action(id=0, name="noop"),
-            policy_pb2.GameRules.Action(id=2, name="move_south"),
-        ],
-        num_agents=1,
-        obs_width=3,
-        obs_height=3,
-        max_observation_tokens=50,
-    )
-
-    with pytest.raises(ValueError, match="Action IDs must be dense starting at 0"):
-        policy_env_from_game_rules(game_rules)
-
-
-def test_action_id_not_starting_at_zero_rejected():
-    game_rules = policy_pb2.GameRules(
-        features=[],
-        actions=[
-            policy_pb2.GameRules.Action(id=1, name="move_north"),
-            policy_pb2.GameRules.Action(id=2, name="move_south"),
-        ],
-        num_agents=1,
-        obs_width=3,
-        obs_height=3,
-        max_observation_tokens=50,
-    )
-
-    with pytest.raises(ValueError, match="Action IDs must be dense starting at 0"):
-        policy_env_from_game_rules(game_rules)
-
-
 def test_assembler_protocol_full_fields():
     game_rules = policy_pb2.GameRules(
         features=[],
-        actions=[policy_pb2.GameRules.Action(id=0, name="noop")],
+        action_names=["noop"],
         num_agents=1,
         obs_width=3,
         obs_height=3,

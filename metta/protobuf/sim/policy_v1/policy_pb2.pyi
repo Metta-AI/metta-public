@@ -46,23 +46,14 @@ class BatchStepResponse(_message.Message):
     def __init__(self, agent_actions: _Optional[_Iterable[_Union[AgentActions, _Mapping]]] = ...) -> None: ...
 
 class GameRules(_message.Message):
-    __slots__ = ("features", "actions", "num_agents", "obs_width", "obs_height", "tags", "max_observation_tokens", "assembler_protocols")
+    __slots__ = ("features", "action_names", "num_agents", "obs_width", "obs_height", "tags", "max_observation_tokens", "assembler_protocols")
     class Feature(_message.Message):
-        __slots__ = ("id", "name", "normalization")
-        ID_FIELD_NUMBER: _ClassVar[int]
+        __slots__ = ("name", "normalization")
         NAME_FIELD_NUMBER: _ClassVar[int]
         NORMALIZATION_FIELD_NUMBER: _ClassVar[int]
-        id: int
         name: str
         normalization: float
-        def __init__(self, id: _Optional[int] = ..., name: _Optional[str] = ..., normalization: _Optional[float] = ...) -> None: ...
-    class Action(_message.Message):
-        __slots__ = ("id", "name")
-        ID_FIELD_NUMBER: _ClassVar[int]
-        NAME_FIELD_NUMBER: _ClassVar[int]
-        id: int
-        name: str
-        def __init__(self, id: _Optional[int] = ..., name: _Optional[str] = ...) -> None: ...
+        def __init__(self, name: _Optional[str] = ..., normalization: _Optional[float] = ...) -> None: ...
     class ResourceAmount(_message.Message):
         __slots__ = ("resource", "amount")
         RESOURCE_FIELD_NUMBER: _ClassVar[int]
@@ -84,7 +75,7 @@ class GameRules(_message.Message):
         cooldown: int
         def __init__(self, input_resources: _Optional[_Iterable[_Union[GameRules.ResourceAmount, _Mapping]]] = ..., output_resources: _Optional[_Iterable[_Union[GameRules.ResourceAmount, _Mapping]]] = ..., min_agents: _Optional[int] = ..., vibes: _Optional[_Iterable[str]] = ..., cooldown: _Optional[int] = ...) -> None: ...
     FEATURES_FIELD_NUMBER: _ClassVar[int]
-    ACTIONS_FIELD_NUMBER: _ClassVar[int]
+    ACTION_NAMES_FIELD_NUMBER: _ClassVar[int]
     NUM_AGENTS_FIELD_NUMBER: _ClassVar[int]
     OBS_WIDTH_FIELD_NUMBER: _ClassVar[int]
     OBS_HEIGHT_FIELD_NUMBER: _ClassVar[int]
@@ -92,14 +83,14 @@ class GameRules(_message.Message):
     MAX_OBSERVATION_TOKENS_FIELD_NUMBER: _ClassVar[int]
     ASSEMBLER_PROTOCOLS_FIELD_NUMBER: _ClassVar[int]
     features: _containers.RepeatedCompositeFieldContainer[GameRules.Feature]
-    actions: _containers.RepeatedCompositeFieldContainer[GameRules.Action]
+    action_names: _containers.RepeatedScalarFieldContainer[str]
     num_agents: int
     obs_width: int
     obs_height: int
     tags: _containers.RepeatedScalarFieldContainer[str]
     max_observation_tokens: int
     assembler_protocols: _containers.RepeatedCompositeFieldContainer[GameRules.AssemblerProtocol]
-    def __init__(self, features: _Optional[_Iterable[_Union[GameRules.Feature, _Mapping]]] = ..., actions: _Optional[_Iterable[_Union[GameRules.Action, _Mapping]]] = ..., num_agents: _Optional[int] = ..., obs_width: _Optional[int] = ..., obs_height: _Optional[int] = ..., tags: _Optional[_Iterable[str]] = ..., max_observation_tokens: _Optional[int] = ..., assembler_protocols: _Optional[_Iterable[_Union[GameRules.AssemblerProtocol, _Mapping]]] = ...) -> None: ...
+    def __init__(self, features: _Optional[_Iterable[_Union[GameRules.Feature, _Mapping]]] = ..., action_names: _Optional[_Iterable[str]] = ..., num_agents: _Optional[int] = ..., obs_width: _Optional[int] = ..., obs_height: _Optional[int] = ..., tags: _Optional[_Iterable[str]] = ..., max_observation_tokens: _Optional[int] = ..., assembler_protocols: _Optional[_Iterable[_Union[GameRules.AssemblerProtocol, _Mapping]]] = ...) -> None: ...
 
 class PreparePolicyRequest(_message.Message):
     __slots__ = ("episode_id", "game_rules", "agent_ids", "observations_format")

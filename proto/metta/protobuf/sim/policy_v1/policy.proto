@@ -39,8 +39,8 @@ message AgentObservations {
         // holding the row and 0x0F holding the column. 0xFF means the
         // observation should be ignored.
         //
-        // The second byte is the feature_id, as seen in the
-        // GameRules.Feature message at the start of the episode.
+        // The second byte is the feature_id, which indexes into the
+        // GameRules.features list.
         //
         // The third byte is an unsigned value for the observation.
         TRIPLET_V1 = 1;
@@ -68,7 +68,7 @@ message BatchStepRequest {
 message AgentActions {
     int32 agent_id = 1 [json_name="agent_id"];
 
-    // action_id indexes into GameRules.Action
+    // action_id indexes into GameRules.action_names
     repeated int32 action_id = 2 [json_name="action_id"];
 }
 
@@ -80,40 +80,20 @@ message BatchStepResponse {
 // information a policy needs to interpret observations and produce actions.
 message GameRules {
     // Feature describes one type of observation that can appear in tokens.
-    // Each token in an observation has a feature_id that indexes into the
-    // features list, identifying what kind of thing is being observed
-    // (e.g., "health", "energy", "tag").
+    // The feature's index in the features list is its feature_id, which
+    // appears in observation tokens to identify what kind of thing is being
+    // observed (e.g., "health", "energy", "tag").
     message Feature {
-        // ID provides a short form reference to the Feature. This is the
-        // value that appears in observation tokens. Note that features may
-        // be renumbered between different game configurations.
-        int32 id = 1 [json_name="id"];
-
         // Name provides a human-readable and stable description of the
         // feature. Features with the same meaning will have the same name
         // across training and evaluation runs, surviving adjustments to
         // how the game is configured.
-        string name = 2 [json_name="name"];
+        string name = 1 [json_name="name"];
 
         // Normalization factor for the feature. Policies should divide raw
         // observation values by this factor to get normalized values in a
         // consistent range.
-        double normalization = 3 [json_name="normalization"];
-    }
-
-    // Action describes one discrete action a policy can take. The action's
-    // id determines which index the policy outputs to select this action.
-    message Action {
-        // ID is the action index. Actions must form a dense sequence
-        // starting at 0 (i.e., IDs 0, 1, 2, ... with no gaps). The policy
-        // outputs an index into this dense action list.
-        int32 id = 1 [json_name="id"];
-
-        // Name provides a human-readable and stable description of the
-        // action. Actions with the same effect will have the same name
-        // across training and evaluation runs, surviving adjustments to
-        // how the game is configured.
-        string name = 2 [json_name="name"];
+        double normalization = 2 [json_name="normalization"];
     }
 
     // ResourceAmount represents a named resource with an associated quantity.
@@ -150,10 +130,10 @@ message GameRules {
     // what type of observation it represents.
     repeated Feature features = 1 [json_name="features"];
 
-    // Available actions. Actions must have dense IDs starting at 0 (no gaps).
-    // The policy outputs an index corresponding to Action.id to select that
-    // action.
-    repeated Action actions = 2 [json_name="actions"];
+    // Available action names. The policy outputs an index into this list to
+    // select an action. Actions with the same effect have the same name
+    // across training and evaluation runs.
+    repeated string action_names = 2 [json_name="action_names"];
 
     // Number of agents in the game.
     int32 num_agents = 10 [json_name="num_agents"];
