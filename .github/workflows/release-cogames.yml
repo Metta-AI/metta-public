@@ -145,11 +145,64 @@ jobs:
         run: |
           pytest tests/ -v
 
+  dx-qa:
+    name: DX QA (User Journey Validation)
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout DX QA infrastructure
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            packages/cogames/devops/dx-qa
+          sparse-checkout-cone-mode: false
+
+      - name: Download wheel artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: cogames-dist
+          path: dist/
+
+      - name: List wheel artifact
+        run: ls -la dist/
+
+      # The cogames dependency tree is large (~4GB with PyTorch, etc.)
+      # Free disk space to avoid "No space left on device" during pip install
+      - name: Free up disk space
+        uses: jlumbroso/free-disk-space@main
+
+      - name: Build DX QA container
+        run: |
+          docker build \
+            -t cogames-dx-qa:local \
+            -f packages/cogames/devops/dx-qa/Dockerfile.dx-qa \
+            packages/cogames/devops/dx-qa/
+
+      - name: Run DX QA tests
+        run: |
+          # Run tests and capture timing data
+          docker run --rm \
+            -v ${{ github.workspace }}/dist:/dist:ro \
+            cogames-dx-qa:local 2>&1 | tee /tmp/dx-qa-output.log
+
+          # Extract timing data for SLO tracking
+          grep '\[TIMING\]' /tmp/dx-qa-output.log > /tmp/dx-qa-timing.log || true
+
+      - name: Upload timing data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dx-qa-timing
+          path: /tmp/dx-qa-timing.log
+          if-no-files-found: ignore
+
   publish:
     name: Publish to PyPI
     needs:
       - build
       - test
+      - dx-qa
     if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.publish == 'yes' }}
     runs-on: ubuntu-latest
     environment:
