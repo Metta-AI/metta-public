@@ -68,6 +68,15 @@ class ObjectDiscovery:
             world_r = obs_r - self._obs_hr + state.row
             world_c = obs_c - self._obs_wr + state.col
 
+            # CRITICAL FIX: Reject objects with invalid positions (position drift detection)
+            # If position has drifted, calculated world positions will be wrong
+            # Don't discover objects with negative or out-of-bounds positions
+            if world_r < 0 or world_r >= state.map_height or world_c < 0 or world_c >= state.map_width:
+                self._logger.debug(
+                    f"  DRIFT: Rejecting {tag_name} at invalid position ({world_r}, {world_c})"
+                )
+                continue
+
             # Discover stations
             if "charger" in tag_name:
                 self._discover_charger(state, world_r, world_c)

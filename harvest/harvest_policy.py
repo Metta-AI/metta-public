@@ -259,6 +259,22 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         state.current_obs = obs
         state.agent_occupancy.clear()
 
+        # CRITICAL FIX: Clamp position to valid bounds to prevent drift corruption
+        # If dead reckoning drifts negative, all discovered objects get wrong positions
+        # Clamping ensures position stays within [0, map_size) bounds
+        if state.row < 0 or state.row >= state.map_height:
+            old_row = state.row
+            state.row = max(0, min(state.map_height - 1, state.row))
+            self._logger.warning(
+                f"  DRIFT CORRECTION: Clamped row {old_row} → {state.row}"
+            )
+        if state.col < 0 or state.col >= state.map_width:
+            old_col = state.col
+            state.col = max(0, min(state.map_width - 1, state.col))
+            self._logger.warning(
+                f"  DRIFT CORRECTION: Clamped col {old_col} → {state.col}"
+            )
+
         # Update agent position based on last action AFTER verification
         move_deltas = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
 
@@ -390,6 +406,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     # Normal move within bounds - trust it succeeded
                     state.row = new_row
                     state.col = new_col
+
+                    # Double-check: clamp position again after update (defense in depth)
+                    state.row = max(0, min(state.map_height - 1, state.row))
+                    state.col = max(0, min(state.map_width - 1, state.col))
+
                     state.consecutive_failed_moves = 0
                     state.last_successful_move_step = state.step_count
                     self._logger.debug(f"  POSITION: Dead reckoning to ({state.row}, {state.col})")
