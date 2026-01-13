@@ -73,19 +73,16 @@ const Timeline: FC<{ job: JobRequest }> = ({ job }) => {
   )
 }
 
-const parsePolicyUri = (uri: string): { uuid: string } | null => {
+function parsePolicyVersionUuid(uri: string): string | null {
   const match = uri.match(/^metta:\/\/policy\/([0-9a-fA-F-]{36})$/)
-  if (match) {
-    return { uuid: match[1] }
-  }
-  return null
+  return match ? match[1] : null
 }
 
 const PolicyLink: FC<{ uri: string }> = ({ uri }) => {
-  const parsed = parsePolicyUri(uri)
-  if (parsed) {
+  const uuid = parsePolicyVersionUuid(uri)
+  if (uuid) {
     return (
-      <StyledLink to={`/policies/versions/${parsed.uuid}`} className="font-mono text-xs" title={uri}>
+      <StyledLink to={`/policies/versions/${uuid}`} className="font-mono text-xs" title={uri}>
         {uri}
       </StyledLink>
     )

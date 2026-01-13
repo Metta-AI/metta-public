@@ -41,16 +41,15 @@ def _resolve_policy_uris(policy_uris: list[str]) -> tuple[list[str], list[UUID]]
     policy_version_ids: list[UUID] = []
 
     for uri in policy_uris:
-        if not uri.startswith("metta://"):
-            normalized_uris.append(uri)
-            continue
-        try:
-            pv = resolver.get_policy_version(uri)
-            normalized_uris.append(f"metta://policy/{pv.id}")
-            policy_version_ids.append(pv.id)
-        except Exception as e:
-            logger.warning(f"Failed to resolve policy URI {uri}: {e}")
-            normalized_uris.append(uri)
+        if uri.startswith("metta://"):
+            try:
+                pv = resolver.get_policy_version(uri)
+                normalized_uris.append(f"metta://policy/{pv.id}")
+                policy_version_ids.append(pv.id)
+                continue
+            except Exception as e:
+                logger.warning(f"Failed to resolve policy URI {uri}: {e}")
+        normalized_uris.append(uri)
 
     return normalized_uris, policy_version_ids
 
@@ -64,16 +63,15 @@ def create_job_router() -> APIRouter:
         if not jobs:
             return []
 
-        # Resolve policy URIs and normalize them in job specs
         job_policy_version_ids: list[list[UUID]] = []
         for job_create in jobs:
             policy_uris = job_create.job.get("policy_uris", [])
-            if policy_uris:
-                normalized_uris, pv_ids = _resolve_policy_uris(policy_uris)
-                job_create.job["policy_uris"] = normalized_uris
-                job_policy_version_ids.append(pv_ids)
-            else:
+            if not policy_uris:
                 job_policy_version_ids.append([])
+                continue
+            normalized_uris, pv_ids = _resolve_policy_uris(policy_uris)
+            job_create.job["policy_uris"] = normalized_uris
+            job_policy_version_ids.append(pv_ids)
 
         # Create all jobs in db as pending
         db_jobs: list[JobRequest] = []
