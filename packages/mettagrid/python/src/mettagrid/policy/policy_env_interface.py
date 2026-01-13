@@ -16,7 +16,7 @@ class PolicyEnvInterface(BaseModel):
         "Each token has a feature ID that maps to a spec."
     )
     tags: list[str] = Field(
-        description="Alphabetically-sorted list of object tags (e.g., 'agent', 'wall', 'chest'). "
+        description="Object tag names (e.g., 'agent', 'wall', 'chest'). "
         "Tag IDs in observations are indices into this list."
     )
     action_names: list[str] = Field(
@@ -58,7 +58,7 @@ class PolicyEnvInterface(BaseModel):
 
     @property
     def tag_id_to_name(self) -> dict[int, str]:
-        """Tag ID to name mapping, derived from alphabetically-sorted tags list."""
+        """Tag ID to name mapping, derived from tags list."""
         return {i: name for i, name in enumerate(self.tags)}
 
     @staticmethod

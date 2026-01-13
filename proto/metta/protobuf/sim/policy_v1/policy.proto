@@ -166,11 +166,11 @@ message GameRules {
     // observe a rectangular region of this height centered on themselves.
     int32 obs_height = 12 [json_name="obs_height"];
 
-    // Object tag names in alphabetical order. When observations include
-    // the "tag" feature (Feature.name == "tag"), the observed value is an
-    // index into this list, identifying the type of object (e.g., "agent",
-    // "wall", "chest"). Alphabetical ordering ensures consistent tag IDs
-    // across different game configurations with the same object types.
+    // Object tag names. When observations include the "tag" feature
+    // (Feature.name == "tag"), the observed value is an index into this
+    // list, identifying the type of object (e.g., "agent", "wall", "chest").
+    // Policies should map tag names to indices rather than relying on any
+    // particular ordering.
     repeated string tags = 13 [json_name="tags"];
 
     // Maximum number of observation tokens per agent. Each token is 3 bytes
