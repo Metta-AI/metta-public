@@ -213,7 +213,15 @@ class PhaseManager:
             # prioritize completing the mission over optimal energy management
             has_resources = self._has_crafting_resources(state)
 
-            # Log stuck状态 for debugging
+            # Log stuck状态 for debugging - ALWAYS log when has resources!
+            if has_resources and steps_in_recharge > 10:
+                self._logger.warning(
+                    f"  ⚠️  RECHARGE WITH RESOURCES: {steps_in_recharge} steps, "
+                    f"energy={state.energy}, "
+                    f"assembler={state.discovery.stations.assembler}, "
+                    f"assembler_blocked_until={state.assembler_blocked_until_step}, current_step={state.step_count}"
+                )
+
             if steps_in_recharge > 50:
                 self._logger.warning(
                     f"  ⚠️  STUCK IN RECHARGE: {steps_in_recharge} steps, "
@@ -222,19 +230,19 @@ class PhaseManager:
                     f"assembler_blocked_until={state.assembler_blocked_until_step}, current_step={state.step_count}"
                 )
 
-            # CRITICAL FIX: Much more aggressive opportunistic crafting
-            # If stuck for 50 steps with all resources, transition to ASSEMBLE
+            # CRITICAL FIX: VERY aggressive opportunistic crafting
+            # If stuck for 20 steps with all resources, transition to ASSEMBLE
             # Even with very low energy (>1) - staying in RECHARGE isn't working
             # The agent can attempt to navigate to assembler even with low energy
             if (
-                steps_in_recharge > 50
+                steps_in_recharge > 20
                 and has_resources
                 and state.energy > 1
                 and state.discovery.stations.assembler is not None
                 and state.assembler_blocked_until_step <= state.step_count
             ):
                 self._logger.info(
-                    f"  PHASE: Opportunistic crafting (50+ steps) - stuck in RECHARGE for {steps_in_recharge} steps "
+                    f"  PHASE: Opportunistic crafting (20+ steps) - stuck in RECHARGE for {steps_in_recharge} steps "
                     f"with full resources (energy={state.energy}). Transitioning to ASSEMBLE."
                 )
                 return HarvestPhase.ASSEMBLE

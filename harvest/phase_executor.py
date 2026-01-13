@@ -120,6 +120,37 @@ class PhaseExecutor:
         # Observation is 11x11 centered on agent
         obs_center = 5
 
+        # CRITICAL: If we haven't moved for 3+ steps, the normal target-seeking is failing
+        # Try ALL four directions to find one that's actually clear
+        if state.nav.consecutive_failed_moves >= 3:
+            self._logger.warning(f"  👁️  OBS NAV: Stuck for {state.nav.consecutive_failed_moves} steps, trying all directions")
+
+            # Try each direction and check if it's blocked
+            directions = ["north", "south", "east", "west"]
+            import random
+            random.shuffle(directions)
+
+            for direction in directions:
+                check_r = obs_center + (1 if direction == "south" else (-1 if direction == "north" else 0))
+                check_c = obs_center + (1 if direction == "east" else (-1 if direction == "west" else 0))
+
+                # Check if blocked by wall
+                is_blocked = False
+                for tok in obs.tokens:
+                    if tok.feature.name == "tag" and tok.location == (check_r, check_c):
+                        tag_name = self.tag_names.get(tok.value, "").lower()
+                        if "wall" in tag_name:
+                            is_blocked = True
+                            break
+
+                if not is_blocked:
+                    self._logger.info(f"  👁️  OBS NAV: Found clear direction: {direction}")
+                    return direction, f"obs_nav_unstuck_{direction}"
+
+            # All directions blocked - return None to fallback to random
+            self._logger.warning("  👁️  OBS NAV: All directions blocked, using random fallback")
+            return None
+
         # Find useful objects in observation
         # CRITICAL: Keep ALL visible extractors, not just last one - prevents oscillation!
         visible_extractors_all = {
