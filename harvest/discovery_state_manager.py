@@ -37,20 +37,32 @@ class DiscoveryStateManager:
         discovery: DiscoveryState,
         station_type: str,
         position: Position,
+        mark_certain: bool = True,
     ) -> None:
         """Set a station position.
+
+        When a station is visually confirmed (e.g., seen in observation),
+        setting it automatically clears the uncertainty flag, restoring
+        confidence in its position.
 
         Args:
             discovery: Discovery state
             station_type: "assembler", "chest", or "charger"
             position: Station position
+            mark_certain: If True, clear uncertainty flag (default: True)
         """
         if station_type == "assembler":
             discovery.stations.assembler = position
+            if mark_certain:
+                discovery.stations.assembler_uncertain = False
         elif station_type == "chest":
             discovery.stations.chest = position
+            if mark_certain:
+                discovery.stations.chest_uncertain = False
         elif station_type == "charger":
             discovery.stations.charger = position
+            if mark_certain:
+                discovery.stations.charger_uncertain = False
         else:
             raise ValueError(f"Unknown station type: {station_type}")
 
@@ -70,10 +82,36 @@ class DiscoveryStateManager:
             discovery.stations.charger = None
 
     @staticmethod
-    def clear_all_stations(discovery: DiscoveryState) -> None:
-        """Clear all station positions.
+    def mark_all_stations_uncertain(discovery: DiscoveryState) -> None:
+        """Mark all station positions as uncertain due to position drift.
+
+        CRITICAL: Don't clear positions! Keep them for approximate navigation.
+        The agent can still navigate toward uncertain positions and re-discover
+        landmarks visually. This is FAR better than forgetting them entirely.
 
         Used when position drift is detected and landmarks are suspect.
+
+        Args:
+            discovery: Discovery state
+        """
+        # Mark all known stations as uncertain (but keep their positions!)
+        if discovery.stations.assembler is not None:
+            discovery.stations.assembler_uncertain = True
+        if discovery.stations.chest is not None:
+            discovery.stations.chest_uncertain = True
+        if discovery.stations.charger is not None:
+            discovery.stations.charger_uncertain = True
+
+        # Clear alternate observations since position is unreliable
+        discovery.station_alternate_observations["assembler"].clear()
+        discovery.station_alternate_observations["chest"].clear()
+
+    @staticmethod
+    def clear_all_stations(discovery: DiscoveryState) -> None:
+        """Clear all station positions (DEPRECATED - use mark_all_stations_uncertain instead).
+
+        LEGACY METHOD: This method is deprecated. Use mark_all_stations_uncertain()
+        to preserve positions instead of deleting them.
 
         Args:
             discovery: Discovery state
@@ -81,6 +119,9 @@ class DiscoveryStateManager:
         discovery.stations.assembler = None
         discovery.stations.chest = None
         discovery.stations.charger = None
+        discovery.stations.assembler_uncertain = False
+        discovery.stations.chest_uncertain = False
+        discovery.stations.charger_uncertain = False
         discovery.station_alternate_observations["assembler"].clear()
         discovery.station_alternate_observations["chest"].clear()
 
@@ -386,13 +427,15 @@ class DiscoveryStateManager:
     def reset_on_drift(discovery: DiscoveryState) -> None:
         """Reset discovery state when position drift is detected.
 
-        Clears all position-dependent data that may be corrupted.
+        CRITICAL CHANGE: Mark stations as UNCERTAIN instead of clearing them!
+        This allows the agent to navigate toward approximate positions and
+        re-discover landmarks visually, which is essential for large maps.
 
         Args:
             discovery: Discovery state
         """
         DiscoveryStateManager.clear_all_extractors(discovery)
-        DiscoveryStateManager.clear_all_stations(discovery)
+        DiscoveryStateManager.mark_all_stations_uncertain(discovery)  # Changed from clear_all_stations
         DiscoveryStateManager.clear_charger_info(discovery)
 
     @staticmethod

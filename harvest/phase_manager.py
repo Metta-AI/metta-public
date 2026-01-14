@@ -335,9 +335,19 @@ class PhaseManager:
                 state.assembler_blocked_until_step = 0
 
             if state.discovery.stations.assembler is not None:
-                self._logger.info(
-                    f"  ✅ PHASE: Ready to craft! Has resources and assembler at {state.discovery.stations.assembler}"
-                )
+                # Check if assembler position is uncertain
+                if state.discovery.stations.assembler_uncertain:
+                    # Position is uncertain but we have an approximate location
+                    # Navigate there and use observation-based re-discovery
+                    self._logger.warning(
+                        f"  🔍 PHASE: Assembler position UNCERTAIN at {state.discovery.stations.assembler}, "
+                        f"entering ASSEMBLE to navigate + visually re-discover"
+                    )
+                else:
+                    # Position is certain - normal crafting
+                    self._logger.info(
+                        f"  ✅ PHASE: Ready to craft! Has resources and assembler at {state.discovery.stations.assembler}"
+                    )
                 return HarvestPhase.ASSEMBLE
             else:
                 # Don't have assembler yet, keep gathering to find it

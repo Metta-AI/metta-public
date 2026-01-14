@@ -96,8 +96,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._obs_hr = policy_env_info.obs_height // 2
         self._obs_wr = policy_env_info.obs_width // 2
 
-        # Action lookup
-        self._actions = policy_env_info.actions
+        # Action configuration
+        self._action_names = policy_env_info.action_names
         self._move_deltas = DIRECTION_DELTAS
 
         # Feature parsing config
@@ -216,19 +216,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         )
         self.use_particle_filter = True  # Enable particle filter for position tracking
 
-        # Convert ActionsConfig to dict for PathfindingManager
-        # Always use direct Move() construction for proper typing
-        action_dict: dict[str, Action] = {
-            "north": self._actions.move.Move("north"),
-            "south": self._actions.move.Move("south"),
-            "east": self._actions.move.Move("east"),
-            "west": self._actions.move.Move("west"),
-        }
-
-        self.pathfinding_manager = PathfindingManager(self._logger, action_dict, self._move_deltas)
+        # Initialize pathfinding manager
+        self.pathfinding_manager = PathfindingManager(self._logger, self._move_deltas)
 
         # Initialize comprehensive dead-end escape manager
-        self.deadend_manager = DeadEndEscapeManager(self._logger, action_dict, self._move_deltas)
+        self.deadend_manager = DeadEndEscapeManager(self._logger, self._move_deltas)
 
         # Get heart recipe from mission adapter (Phase 3: extracted at init time)
         heart_recipe = None
@@ -278,7 +270,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             self.map_manager,
             self.exploration,
             self.deadend_manager,
-            self._actions,
             self._move_deltas,
             self._rng,  # Pass deterministic RNG
             self._logger,
@@ -517,7 +508,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         if state.current_glyph != desired_vibe:
             state.current_glyph = desired_vibe
             self._logger.info(f"  VIBE CHANGE: {state.current_glyph} → {desired_vibe}")
-            action = change_vibe_action(desired_vibe, actions=self._actions)
+            action = change_vibe_action(desired_vibe)
             state.last_action = action
             return action, state
 
@@ -762,18 +753,27 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Clear the local map
         self.map_manager.heal_map_around_position(state.row, state.col, radius=5)
 
-        # Clear station positions to force re-discovery at correct locations
-        # The old positions may have been corrupted by early-game drift
-        old_assembler = state.discovery.stations.assembler
-        old_chest = state.discovery.stations.chest
-        DiscoveryStateManager.clear_station(state.discovery, "assembler")
-        DiscoveryStateManager.clear_station(state.discovery, "chest")
-        DiscoveryStateManager.clear_alternate_observations(state.discovery, "assembler")
-        DiscoveryStateManager.clear_alternate_observations(state.discovery, "chest")
-        self._logger.warning(
-            f"  MAP HEAL: Cleared station positions (assembler: {old_assembler}, chest: {old_chest}) "
-            f"to force re-discovery"
-        )
+        # CRITICAL: Mark station positions as UNCERTAIN instead of clearing
+        # This allows the agent to navigate toward approximate positions and
+        # re-discover them visually, which is essential for large maps.
+        belief_conf = state.belief.position.confidence if state.belief else 0.0
+        if belief_conf >= 0.5:
+            # High confidence - positions might be wrong, mark as uncertain for re-verification
+            old_assembler = state.discovery.stations.assembler
+            old_chest = state.discovery.stations.chest
+            DiscoveryStateManager.mark_all_stations_uncertain(state.discovery)
+            DiscoveryStateManager.clear_alternate_observations(state.discovery, "assembler")
+            DiscoveryStateManager.clear_alternate_observations(state.discovery, "chest")
+            self._logger.warning(
+                f"  MAP HEAL: Marked station positions as UNCERTAIN (assembler: {old_assembler}, chest: {old_chest}) "
+                f"for re-verification (belief_conf={belief_conf:.2f})"
+            )
+        else:
+            # Low confidence - keep station positions, they're probably correct
+            self._logger.info(
+                f"  MAP HEAL: Kept station positions (assembler: {state.discovery.stations.assembler}, "
+                f"chest: {state.discovery.stations.chest}) - belief_conf={belief_conf:.2f} too low to trust trap detection"
+            )
 
         # Reset navigation failure counters to give fresh observations a chance
         NavigationStateManager.reset_failure_counters(state.nav)
@@ -996,7 +996,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                             self._logger.warning(
                                 f"  🚀 NUCLEAR MOVE: Moving {direction} using observation (map corrupted)"
                             )
-                            action = self._actions.move.Move(direction)
+                            action = Action(name=f"move_{direction}")
                             state.last_action = action
                             return action, state
 
@@ -1022,7 +1022,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         f"  🎲 DESPERATE: Random walk {random_dir} after "
                         f"{state.nav.total_steps_without_motion} steps without motion"
                     )
-                    action = self._actions.move.Move(random_dir)
+                    action = Action(name=f"move_{random_dir}")
                     state.last_action = action
                     return action, state
 
@@ -1254,7 +1254,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
     def _convert_action_name_to_action(self, action_name: str) -> Action:
         """Convert action name string to Action object."""
         if action_name == "noop":
-            return self._actions.noop.Noop()
+            return Action(name="noop")
         elif action_name in (
             "north",
             "south",
@@ -1264,16 +1264,14 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             # Handle both "north" and "move_north" formats
             direction = action_name.replace("move_", "")
             if direction in ("north", "south", "east", "west"):
-                # Cast to literal type since we've validated it above
-                valid_direction = cast(Literal["north", "south", "east", "west"], direction)
-                return self._actions.move.Move(valid_direction)
-            return self._actions.noop.Noop()
+                return Action(name=f"move_{direction}")
+            return Action(name="noop")
         elif action_name.startswith("vibe:"):
             vibe_name = action_name[5:]
-            return change_vibe_action(vibe_name, actions=self._actions)
+            return change_vibe_action(vibe_name)
         else:
             self._logger.warning(f"Unknown action name: {action_name}")
-            return self._actions.noop.Noop()
+            return Action(name="noop")
 
 
 class HarvestPolicy(MultiAgentPolicy):

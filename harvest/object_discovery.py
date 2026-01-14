@@ -55,6 +55,22 @@ class ObjectDiscovery:
             self._logger.debug(f"  DISCOVERY: No tokens in observation (step {state.step_count})")
             return
 
+        # CRITICAL: Check belief confidence before storing discoveries
+        # When confidence is low, our position estimate is unreliable, so world
+        # coordinates calculated from observation positions will be WRONG.
+        # HOWEVER: For initial discovery (when assembler/chest is None), we need
+        # to be more lenient - some early-game exploration always has low conf.
+        # Use different thresholds:
+        # - Initial discovery: >= 0.15 (need SOME confidence, but allow early-game)
+        # - Update existing: >= 0.30 (more strict to prevent corruption)
+        belief_conf = state.belief.position.confidence if state.belief else 0.0
+        assembler_known = state.discovery.stations.assembler is not None
+        chest_known = state.discovery.stations.chest is not None
+
+        # Thresholds
+        initial_threshold = 0.15  # Allow initial discovery at lower confidence
+        update_threshold = 0.30  # Require higher confidence to update existing
+
         # DEBUG: Track what we're scanning
         tag_tokens = [tok for tok in obs.tokens if tok.feature.name == "tag"]
         if tag_tokens:
@@ -90,18 +106,42 @@ class ObjectDiscovery:
                 continue
 
             # Discover stations
+            # NOTE: Use different confidence thresholds for initial discovery vs update:
+            # - Initial discovery (assembler/chest is None): allow at lower confidence (0.15)
+            # - Update existing: require higher confidence (0.30) to prevent corruption
+            # Chargers are OK at any confidence since we use multiple and deduplicate.
             if "charger" in tag_name:
                 self._discover_charger(state, world_r, world_c)
             elif "assembler" in tag_name:
-                self._logger.debug(
-                    f"  DISCOVERY: Found assembler tag at obs({obs_r}, {obs_c}) → world({world_r}, {world_c})"
-                )
-                self._discover_assembler(state, world_r, world_c)
+                # Determine threshold based on whether we already have an assembler
+                threshold = update_threshold if assembler_known else initial_threshold
+                if belief_conf < threshold:
+                    self._logger.debug(
+                        f"  DISCOVERY: SKIPPING assembler {'update' if assembler_known else 'initial'} at "
+                        f"obs({obs_r}, {obs_c}) → world({world_r}, {world_c}) "
+                        f"due to low belief confidence ({belief_conf:.2f} < {threshold:.2f})"
+                    )
+                else:
+                    self._logger.debug(
+                        f"  DISCOVERY: Found assembler tag at obs({obs_r}, {obs_c}) → world({world_r}, {world_c}) "
+                        f"(belief_conf={belief_conf:.2f}, {'update' if assembler_known else 'initial'})"
+                    )
+                    self._discover_assembler(state, world_r, world_c)
             elif "chest" in tag_name:
-                self._logger.debug(
-                    f"  DISCOVERY: Found chest tag at obs({obs_r}, {obs_c}) → world({world_r}, {world_c})"
-                )
-                self._discover_chest(state, world_r, world_c)
+                # Determine threshold based on whether we already have a chest
+                threshold = update_threshold if chest_known else initial_threshold
+                if belief_conf < threshold:
+                    self._logger.debug(
+                        f"  DISCOVERY: SKIPPING chest {'update' if chest_known else 'initial'} at "
+                        f"obs({obs_r}, {obs_c}) → world({world_r}, {world_c}) "
+                        f"due to low belief confidence ({belief_conf:.2f} < {threshold:.2f})"
+                    )
+                else:
+                    self._logger.debug(
+                        f"  DISCOVERY: Found chest tag at obs({obs_r}, {obs_c}) → world({world_r}, {world_c}) "
+                        f"(belief_conf={belief_conf:.2f}, {'update' if chest_known else 'initial'})"
+                    )
+                    self._discover_chest(state, world_r, world_c)
 
             # Discover extractors
             elif "carbon_extractor" in tag_name:

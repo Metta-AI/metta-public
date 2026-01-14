@@ -58,11 +58,22 @@ class StationLocations:
 
     Provides iteration methods for backward compatibility with code that
     iterates over stations.
+
+    Uncertainty tracking: When position drift is detected, stations are marked
+    as "uncertain" rather than cleared. This allows the agent to:
+    1. Keep the approximate position for navigation
+    2. Prioritize re-discovering uncertain landmarks visually
+    3. Restore certainty when re-found through observation
     """
 
     assembler: Position | None = None
     chest: Position | None = None
     charger: Position | None = None
+
+    # Uncertainty flags - True means position is uncertain due to drift
+    assembler_uncertain: bool = False
+    chest_uncertain: bool = False
+    charger_uncertain: bool = False
 
     def items(self) -> Iterator[tuple[str, Position | None]]:
         """Iterate over station types and positions.
@@ -398,6 +409,13 @@ class NavigationState:
     dead_end_positions: set[Position] = field(default_factory=set)
     junction_positions: dict[Position, int] = field(default_factory=dict)
     tried_directions_from_junction: dict[Position, set[str]] = field(default_factory=dict)
+
+    # Systematic search pattern for finding assembler
+    # Used when belief_conf is low and we need to methodically search the area
+    search_pattern_active: bool = False
+    search_pattern_steps: int = 0
+    search_pattern_leg_length: int = 5
+    search_pattern_legs_completed: int = 0
     backtrack_target_junction: Optional[Position] = None
     backtrack_path: Optional[list[Position]] = None
     in_dead_end_corridor: bool = False

@@ -24,6 +24,7 @@ from .recovery import NavigationRecoveryManager
 from .state import ExtractorRevisit, HarvestPhase, HarvestState
 from .station_finder import StationFinder
 from .team_coordinator import TeamCoordinator
+from .map import MapCellType
 from .types import CellType
 from .utils import move_into_cell
 
@@ -237,20 +238,29 @@ class PhaseExecutor:
             dc = target_c - obs_center
             manhattan_dist = abs(dr) + abs(dc)
 
-            # CRITICAL: If target is ADJACENT (distance 1), use NOOP to interact!
-            # This is the missing piece - we were moving toward targets but never interacting
+            # CRITICAL: If target is ADJACENT (distance 1), MOVE INTO IT to interact!
+            # The assembler/chest/extractor onUse() is triggered when agent moves INTO the cell.
             if manhattan_dist == 1:
+                # Determine direction to move into target
+                if dr == -1:
+                    direction = "move_north"
+                elif dr == 1:
+                    direction = "move_south"
+                elif dc == -1:
+                    direction = "move_west"
+                else:
+                    direction = "move_east"
                 self._logger.info(
-                    f"  👁️  OBS NAV: ADJACENT to {target_name} at obs{target}, using NOOP to interact"
+                    f"  👁️  OBS NAV: ADJACENT to {target_name} at obs{target}, moving {direction} INTO it to interact"
                 )
-                return "noop", f"obs_nav_interact_{target_name}"
+                return direction, f"obs_nav_interact_{target_name}"
 
-            # If target is at same position (distance 0), also use NOOP
+            # If target is at same position (distance 0), move off to re-approach
             if manhattan_dist == 0:
                 self._logger.info(
-                    f"  👁️  OBS NAV: ON {target_name} at obs{target}, using NOOP to interact"
+                    f"  👁️  OBS NAV: ON {target_name} at obs{target}, moving north to step off and re-approach"
                 )
-                return "noop", f"obs_nav_on_{target_name}"
+                return "move_north", f"obs_nav_step_off_{target_name}"
 
             # Target is far away - move toward it
             # Try both directions in order of priority (vertical vs horizontal)
@@ -503,7 +513,8 @@ class PhaseExecutor:
         # Raised threshold from 0.01 to 0.30: even with conf=0.10, position is wrong enough
         # that pathfinding walks into walls repeatedly (82% move failure!)
         # Observation-driven nav checks for walls and avoids them
-        if state.belief.position.confidence < 0.30:
+        belief_conf = state.belief.position.confidence if state.belief else 0.0
+        if belief_conf < 0.30:
             # Note: If position confidence improved, reset search pattern so we can use normal nav
             pass  # Logic below handles low confidence case
         else:
@@ -511,11 +522,11 @@ class PhaseExecutor:
             if state.nav.search_pattern_active:
                 self._logger.info(
                     f"  🔍 SEARCH PATTERN: Position confidence improved to "
-                    f"{state.belief.position.confidence:.2f}, resetting pattern"
+                    f"{belief_conf:.2f}, resetting pattern"
                 )
                 state.nav.search_pattern_active = False
 
-        if state.belief.position.confidence < 0.30:
+        if belief_conf < 0.30:
             # SPECIAL CASE: In ASSEMBLE phase with all resources and known assembler,
             # try "blind navigation" toward assembler even with position lost
             # The stored position might be slightly wrong, but moving in the general direction
@@ -530,9 +541,9 @@ class PhaseExecutor:
                 # Previous bug: Agent at (249,248) with assembler at (246,246), but corrupted
                 # state.row/col matched assembler position by chance, so blind nav used NOOP
                 # thinking it was at assembler - but was actually at oxygen extractor!
-                if state.belief.position.confidence < 0.10:
+                if belief_conf < 0.10:
                     self._logger.warning(
-                        f"  🚨 POSITION COMPLETELY LOST (conf={state.belief.position.confidence:.2f}), "
+                        f"  🚨 POSITION COMPLETELY LOST (conf={belief_conf:.2f}), "
                         "using ONLY observation-based navigation to find assembler!"
                     )
                     # ONLY use observation - stored coordinates are meaningless
@@ -556,18 +567,31 @@ class PhaseExecutor:
                 # Assembler not visible - use blind navigation toward stored position
                 manhattan_dist = abs(dr) + abs(dc)
 
-                # CRITICAL: Check if adjacent to or at assembler position
+                # CRITICAL: If adjacent to assembler (distance 1), MOVE INTO IT to trigger crafting!
+                # The assembler's onUse() is triggered when agent moves INTO the assembler cell.
                 if manhattan_dist == 1:
+                    assembler_r, assembler_c = state.discovery.stations.assembler
+                    if dr == -1:
+                        direction = "move_north"
+                    elif dr == 1:
+                        direction = "move_south"
+                    elif dc == -1:
+                        direction = "move_west"
+                    else:
+                        direction = "move_east"
                     self._logger.info(
-                        f"  🎯 BLIND NAV: ADJACENT to assembler at {state.discovery.stations.assembler}, using NOOP!"
+                        f"  🎯 BLIND NAV: ADJACENT to assembler at {state.discovery.stations.assembler}, "
+                        f"moving {direction} INTO it to craft!"
                     )
-                    return "noop", "blind_nav_interact_assembler"
+                    return direction, "blind_nav_craft_at_assembler"
 
                 if manhattan_dist == 0:
+                    # AT assembler - move off so we can move back in to trigger it
                     self._logger.info(
-                        f"  🎯 BLIND NAV: AT assembler position {state.discovery.stations.assembler}, using NOOP!"
+                        f"  🎯 BLIND NAV: ON assembler position {state.discovery.stations.assembler}, "
+                        f"moving north to step off then re-approach"
                     )
-                    return "noop", "blind_nav_at_assembler"
+                    return "move_north", "blind_nav_step_off_assembler"
 
                 # IMPROVED: Alternate between moving on vertical and horizontal axes
                 # This ensures progress on both axes instead of just one
@@ -1380,7 +1404,11 @@ class PhaseExecutor:
             # Use stored position if not visible
             assembler_pos = state.discovery.stations.assembler
             if assembler_pos:
-                self._logger.debug(f"  ASSEMBLER: Using stored position: {assembler_pos} (not in observation)")
+                # Trust the stored position - it was recorded when belief was high
+                # Don't clear it just because we can't see it right now (walls may block view)
+                self._logger.debug(
+                    f"  ASSEMBLER: Using stored position: {assembler_pos} (not in observation)"
+                )
 
         if assembler_pos:
             # Check distance to assembler
@@ -1505,8 +1533,9 @@ class PhaseExecutor:
                     for dc in range(-clear_radius, clear_radius + 1):
                         check_r, check_c = assembler_pos[0] + dr, assembler_pos[1] + dc
                         if 0 <= check_r < state.map_height and 0 <= check_c < state.map_width:
-                            if self.map_manager.grid[check_r][check_c] == CellType.OBSTACLE:
-                                self.map_manager.grid[check_r][check_c] = CellType.UNKNOWN
+                            if self.map_manager.grid[check_r][check_c] == MapCellType.WALL:
+                                # Reset corrupted walls to FREE so pathfinding can try again
+                                self.map_manager.grid[check_r][check_c] = MapCellType.FREE
                                 cleared_count += 1
 
                 if cleared_count > 0:
@@ -1775,9 +1804,10 @@ class PhaseExecutor:
         """
         # DON'T USE SMART RECOVERY when belief confidence is too low
         # Position estimate is unreliable, so navigation will fail
-        if state.belief.position.confidence < 0.3:
+        belief_conf = state.belief.position.confidence if state.belief else 0.0
+        if belief_conf < 0.3:
             self._logger.debug(
-                f"  🧠 SMART GATHER RECOVERY: Skipping - belief_conf={state.belief.position.confidence:.2f} too low"
+                f"  🧠 SMART GATHER RECOVERY: Skipping - belief_conf={belief_conf:.2f} too low"
             )
             return None  # Let agent explore and re-localize
 
@@ -1889,9 +1919,10 @@ class PhaseExecutor:
         """
         # DON'T USE SMART RECOVERY when belief confidence is too low
         # Position estimate is unreliable, so navigation will fail
-        if state.belief.position.confidence < 0.3:
+        belief_conf = state.belief.position.confidence if state.belief else 0.0
+        if belief_conf < 0.3:
             self._logger.debug(
-                f"  🧠 SMART ASSEMBLE RECOVERY: Skipping - belief_conf={state.belief.position.confidence:.2f} too low"
+                f"  🧠 SMART ASSEMBLE RECOVERY: Skipping - belief_conf={belief_conf:.2f} too low"
             )
             return None  # Let agent explore and re-localize
 
@@ -1923,23 +1954,14 @@ class PhaseExecutor:
                 )
                 DiscoveryStateManager.set_station(state.discovery, "assembler", assembler_pos)
         else:
-            # CRITICAL: No assembler visible in observation!
-            # If we're supposedly close to stored assembler but can't see it, the stored position is likely WRONG
-            # (discovered when position belief was inaccurate). Don't blindly try to craft there.
+            # Use stored assembler position if not visible in observation
+            # Trust the stored position - walls may block view even when close
             stored_pos = state.discovery.stations.assembler
             if stored_pos:
-                stored_dist = abs(current_pos[0] - stored_pos[0]) + abs(current_pos[1] - stored_pos[1])
-                if stored_dist <= 2:
-                    # We're supposedly adjacent/close but can't see the assembler - stored position is WRONG!
-                    self._logger.warning(
-                        f"  🧠 SMART ASSEMBLE RECOVERY: Can't see assembler at stored pos {stored_pos} "
-                        f"(dist={stored_dist}). Position may be wrong - clearing discovery."
-                    )
-                    DiscoveryStateManager.set_station(state.discovery, "assembler", None)
-                    return None  # Force exploration to find the real assembler
-                else:
-                    # We're far from stored assembler - use it for navigation
-                    assembler_pos = stored_pos
+                assembler_pos = stored_pos
+                self._logger.debug(
+                    f"  🧠 SMART ASSEMBLE RECOVERY: Using stored assembler position {assembler_pos}"
+                )
             else:
                 return None  # Assembler not discovered
 
