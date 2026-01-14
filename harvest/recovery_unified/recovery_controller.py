@@ -94,13 +94,15 @@ class RecoveryController:
     # Recovery exit threshold
     RECOVERY_EXIT_CONFIDENCE = 0.2
 
-    def __init__(self, logger: Optional[logging.Logger] = None):
+    def __init__(self, logger: Optional[logging.Logger] = None, rng=None):
         """Initialize recovery controller.
 
         Args:
             logger: Optional logger for debugging
+            rng: Random number generator for deterministic behavior
         """
         self._logger = logger or logging.getLogger("RecoveryController")
+        self._rng = rng if rng is not None else random.Random()
 
         # State machine
         self.state = RecoveryState.NOMINAL
@@ -319,7 +321,7 @@ class RecoveryController:
 
     def _random_recovery_action(self, state: HarvestState) -> RecoveryAction:
         """Random recovery: desperate random moves."""
-        direction = random.choice(self._exploration_directions)
+        direction = self._rng.choice(self._exploration_directions)
         return RecoveryAction(
             action_type="move",
             direction=direction,

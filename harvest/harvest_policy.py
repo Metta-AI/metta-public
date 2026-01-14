@@ -87,6 +87,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._agent_id = agent_id
         self._policy_env_info = policy_env_info
 
+        # DETERMINISM: Create seeded random generator for this agent
+        # Use agent_id as seed to ensure different agents have different but deterministic behavior
+        self._rng = random.Random(agent_id)
+
         # Observation grid dimensions
         self._obs_hr = policy_env_info.obs_height // 2
         self._obs_wr = policy_env_info.obs_width // 2
@@ -132,10 +136,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Initialize managers (existing architecture)
         # Note: _tag_names will be properly initialized in initial_agent_state with tag_id_to_name
         self._tag_names: dict[int, str] = {}
-        self.exploration = ExplorationManager(self._obs_hr, self._obs_wr, self._tag_names)
+        self.exploration = ExplorationManager(self._obs_hr, self._obs_wr, self._tag_names, self._rng)
         self.energy = EnergyManager()
         self.resources = ResourceManager(self._logger)
-        self.navigation = NavigationManager(self._logger)
+        self.navigation = NavigationManager(self._logger, self._rng)
         self.state_tracker = StateTracker(self._obs_hr, self._obs_wr, self._tag_names, self._logger)
         self.map_manager: MapManager  # Initialized in initial_agent_state
         self.maze_navigator: MazeNavigator  # Initialized in initial_agent_state
@@ -156,7 +160,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Unified recovery controller (Phase 2 refactoring)
         # Runs alongside existing recovery systems for gradual migration
-        self.recovery_controller = RecoveryController(self._logger)
+        self.recovery_controller = RecoveryController(self._logger, self._rng)
 
         # Mission adapter (Phase 3 refactoring)
         # Extracts configuration from environment at initialization
@@ -193,6 +197,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             motion_noise_std=ParticleFilterParams.MOTION_NOISE_STD,
             sensor_noise_std=ParticleFilterParams.SENSOR_NOISE_STD,
             logger=self._logger,
+            rng=self._rng,
         )
         self.use_particle_filter = True  # Enable particle filter for position tracking
 
@@ -260,6 +265,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             self.deadend_manager,
             self._actions,
             self._move_deltas,
+            self._rng,  # Pass deterministic RNG
             self._logger,
         )
 
@@ -841,7 +847,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     self._logger.debug(f"  NAV FAILURE: same position for {same_position_count} steps")
         else:
             # Moving or oscillating - only fully reset if making good progress
-            if same_position_count <= RecoveryThresholds.GOOD_MOVEMENT_THRESHOLD:
+            # DON'T reset if agent is actually stuck (high total_steps_without_motion)
+            if same_position_count <= RecoveryThresholds.GOOD_MOVEMENT_THRESHOLD and state.nav.total_steps_without_motion < 10:
                 NavigationStateManager.record_successful_move(state.nav, state.step_count)
 
                 # Only exit navigation failure recovery if we've been in recovery for a while AND making progress
@@ -953,6 +960,31 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     state.nav.total_steps_without_motion = 0
                     NavigationStateManager.reset_failure_counters(state.nav)
 
+                    # CRITICAL: Force immediate movement using OBSERVATION (ground truth)
+                    # Don't wait for pathfinding - just move in any valid direction from observation
+                    directions: list[Literal["north", "south", "east", "west"]] = [
+                        "north",
+                        "south",
+                        "east",
+                        "west",
+                    ]
+                    self._rng.shuffle(directions)
+                    for direction in directions:
+                        dr, dc = self._move_deltas.get(direction, (0, 0))
+                        test_r, test_c = state.row + dr, state.col + dc
+                        # Use OBSERVATION (state.occupancy), not corrupted map
+                        if (
+                            0 <= test_r < state.map_height
+                            and 0 <= test_c < state.map_width
+                            and state.occupancy[test_r][test_c] != CellType.OBSTACLE.value
+                        ):
+                            self._logger.warning(
+                                f"  🚀 NUCLEAR MOVE: Moving {direction} using observation (map corrupted)"
+                            )
+                            action = self._actions.move.Move(direction)
+                            state.last_action = action
+                            return action, state
+
             # After LEVEL_3 steps, try random walk as desperate recovery
             if state.nav.total_steps_without_motion > RecoveryThresholds.LEVEL_3_STEPS:
                 directions: list[Literal["north", "south", "east", "west"]] = [
@@ -961,7 +993,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     "east",
                     "west",
                 ]
-                random_dir = random.choice(directions)
+                random_dir = self._rng.choice(directions)
                 dr, dc = self._move_deltas.get(random_dir, (0, 0))
                 test_r, test_c = state.row + dr, state.col + dc
 

@@ -79,6 +79,7 @@ class ParticleFilterLocalizer:
         motion_noise_std: float = 0.3,
         sensor_noise_std: float = 2.0,
         logger=None,
+        rng=None,
     ):
         """Initialize particle filter.
 
@@ -87,11 +88,13 @@ class ParticleFilterLocalizer:
             motion_noise_std: Standard deviation of motion noise (cells)
             sensor_noise_std: Standard deviation of sensor noise (cells)
             logger: Optional logger for debugging
+            rng: Random number generator for deterministic behavior
         """
         self.num_particles = num_particles
         self.motion_noise_std = motion_noise_std
         self.sensor_noise_std = sensor_noise_std
         self._logger = logger if logger is not None else logging.getLogger("ParticleFilterLocalizer")
+        self._rng = rng if rng is not None else random.Random()
 
         self.particles: list[Particle] = []
         self.initialized = False
@@ -120,8 +123,8 @@ class ParticleFilterLocalizer:
 
         for _ in range(self.num_particles):
             # Sample position from uniform distribution around initial
-            r_offset = random.randint(-uncertainty_radius, uncertainty_radius)
-            c_offset = random.randint(-uncertainty_radius, uncertainty_radius)
+            r_offset = self._rng.randint(-uncertainty_radius, uncertainty_radius)
+            c_offset = self._rng.randint(-uncertainty_radius, uncertainty_radius)
 
             r = max(0, min(init_row + r_offset, map_height - 1))
             c = max(0, min(init_col + c_offset, map_width - 1))
@@ -154,8 +157,8 @@ class ParticleFilterLocalizer:
 
         # Re-cluster all particles around the known position
         for particle in self.particles:
-            r_offset = random.randint(-radius, radius)
-            c_offset = random.randint(-radius, radius)
+            r_offset = self._rng.randint(-radius, radius)
+            c_offset = self._rng.randint(-radius, radius)
 
             particle.row = row + r_offset
             particle.col = col + c_offset
@@ -189,8 +192,8 @@ class ParticleFilterLocalizer:
         for particle in self.particles:
             # Sample noise from Gaussian distribution
             # Noise represents uncertainty in dead reckoning
-            noise_r = int(random.gauss(0, self.motion_noise_std))
-            noise_c = int(random.gauss(0, self.motion_noise_std))
+            noise_r = int(self._rng.gauss(0, self.motion_noise_std))
+            noise_c = int(self._rng.gauss(0, self.motion_noise_std))
 
             # Apply motion with noise
             new_r = particle.row + dr + noise_r
@@ -282,7 +285,7 @@ class ParticleFilterLocalizer:
         # Low-variance systematic resampling
         # Sample positions uniformly with single random offset
         step = cumsum[-1] / self.num_particles
-        random_offset = random.uniform(0, step)
+        random_offset = self._rng.uniform(0, step)
         positions = [random_offset + i * step for i in range(self.num_particles)]
 
         # Sample particles

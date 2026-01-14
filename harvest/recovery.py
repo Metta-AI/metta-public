@@ -67,6 +67,7 @@ class NavigationRecoveryManager:
         pathfinding_manager: PathfindingManager,
         map_manager: MapManager,
         deadend_manager: DeadEndEscapeManager,
+        rng,  # random.Random instance
     ):
         """Initialize recovery manager.
 
@@ -75,11 +76,13 @@ class NavigationRecoveryManager:
             pathfinding_manager: For exploration and navigation
             map_manager: For map queries
             deadend_manager: For dead-end escape logic
+            rng: Random number generator for determinism
         """
         self._logger = logger
         self._pathfinding_manager = pathfinding_manager
         self._map_manager = map_manager
         self._deadend_manager = deadend_manager
+        self._rng = rng
 
     def get_current_level(self, state: HarvestState) -> RecoveryLevel:
         """Determine current recovery level based on duration.
@@ -182,7 +185,7 @@ class NavigationRecoveryManager:
             Tuple of (action_name, reason) - ALWAYS returns a direction, never None
         """
         directions = ["north", "south", "east", "west"]
-        random.shuffle(directions)
+        self._rng.shuffle(directions)
 
         # Just try moving in a random direction
         # Don't check state.occupancy - it's based on wrong position
@@ -226,7 +229,7 @@ class NavigationRecoveryManager:
             Tuple of (action_name, reason) or None
         """
         directions = ["north", "south", "east", "west"]
-        random.shuffle(directions)
+        self._rng.shuffle(directions)
 
         for direction in directions:
             dr = -1 if direction == "north" else (1 if direction == "south" else 0)

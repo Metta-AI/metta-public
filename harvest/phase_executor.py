@@ -59,6 +59,7 @@ class PhaseExecutor:
         deadend_manager,  # DeadEndEscapeManager
         actions,  # PolicyEnvInterface.actions
         move_deltas: dict[str, tuple[int, int]],
+        rng,  # random.Random instance for determinism
         logger=None,  # Logger instance (optional)
     ):
         """Initialize the phase executor with manager dependencies.
@@ -73,6 +74,7 @@ class PhaseExecutor:
             deadend_manager: Comprehensive dead-end escape manager
             actions: Action lookup dict
             move_deltas: Direction to (row, col) delta mapping
+            rng: Random number generator for deterministic behavior
             logger: Logger instance for warnings/info
         """
         self.station_finder = station_finder
@@ -84,6 +86,7 @@ class PhaseExecutor:
         self.deadend_manager = deadend_manager
         self.actions = actions
         self.move_deltas = move_deltas
+        self._rng = rng
         self._logger = logger if logger is not None else logging.getLogger("PhaseExecutor")
 
         # Create recovery manager for centralized nav failure handling
@@ -92,6 +95,7 @@ class PhaseExecutor:
             pathfinding_manager=pathfinding_manager,
             map_manager=map_manager,
             deadend_manager=deadend_manager,
+            rng=self._rng,
         )
 
     def _observation_driven_navigation(
@@ -128,7 +132,7 @@ class PhaseExecutor:
             # Try each direction and check if it's blocked
             directions = ["north", "south", "east", "west"]
             import random
-            random.shuffle(directions)
+            self._rng.shuffle(directions)
 
             for direction in directions:
                 check_r = obs_center + (1 if direction == "south" else (-1 if direction == "north" else 0))
@@ -342,7 +346,7 @@ class PhaseExecutor:
         # Why? When position tracking is wrong, ALL map checks are wrong too!
         # The environment will reject invalid moves, but at least we're TRYING
         directions = ["north", "south", "east", "west"]
-        random.shuffle(directions)
+        self._rng.shuffle(directions)
 
         chosen_direction = directions[0]
         self._logger.info(f"  🎲 Trying {chosen_direction} (letting environment validate)")
@@ -486,16 +490,19 @@ class PhaseExecutor:
             self.recovery_manager.check_and_log_long_recovery(state)
 
         # Dispatch to phase-specific handler
+        # Execute phase-specific logic
         if state.phase == HarvestPhase.GATHER:
-            return self.do_gather(state, obs)
+            action, reason = self.do_gather(state, obs)
         elif state.phase == HarvestPhase.ASSEMBLE:
-            return self.do_assemble(state, obs)
+            action, reason = self.do_assemble(state, obs)
         elif state.phase == HarvestPhase.DELIVER:
-            return self.do_deliver(state, obs)
+            action, reason = self.do_deliver(state, obs)
         elif state.phase == HarvestPhase.RECHARGE:
-            return self.do_recharge(state, obs)
+            action, reason = self.do_recharge(state, obs)
         else:
             return "noop", f"Unknown phase: {state.phase}"
+
+        return action, reason
 
     def do_gather(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
         """Execute GATHER phase: collect all resources (carbon, oxygen, germanium, silicon) from extractors.
@@ -1063,6 +1070,24 @@ class PhaseExecutor:
         # before trying to find new frontier targets. This prevents rapid
         # switching between frontier and directional exploration.
 
+        # CRITICAL: Abandon commitments if repeatedly failing to move
+        # This prevents wasting 30+ steps walking into walls
+        if state.nav.consecutive_failed_moves >= 3:
+            if state.committed_frontier_target is not None:
+                self._logger.warning(
+                    f"  ⚠️ ABANDON FRONTIER: Failed {state.nav.consecutive_failed_moves} moves, "
+                    f"clearing commitment to {state.committed_frontier_target}"
+                )
+                state.committed_frontier_target = None
+                state.frontier_target_commitment_steps = 0
+            if state.committed_exploration_direction is not None:
+                self._logger.warning(
+                    f"  ⚠️ ABANDON DIRECTION: Failed {state.nav.consecutive_failed_moves} moves, "
+                    f"clearing commitment to {state.committed_exploration_direction}"
+                )
+                state.committed_exploration_direction = None
+                state.committed_direction_steps = 0
+
         # 1. If we have a committed frontier target, continue pursuing it
         if state.committed_frontier_target is not None:
             action = self.pathfinding_manager.navigate_to_position(state, state.committed_frontier_target)
@@ -1114,7 +1139,7 @@ class PhaseExecutor:
         if carbon_needed or oxygen_needed or germanium_needed or silicon_needed:
             # Try each direction to find one that works
             directions = ["north", "south", "east", "west"]
-            random.shuffle(directions)
+            self._rng.shuffle(directions)
             for test_dir in directions:
                 # Try this direction - pathfinding will validate if it's passable
                 return test_dir, "random_exploration_fallback"
@@ -2045,3 +2070,50 @@ class PhaseExecutor:
             if self.map_manager.is_traversable(nr, nc):
                 count += 1
         return count
+
+    def _is_move_safe_in_observation(self, action: str, obs: "AgentObservation") -> bool:
+        """Check if a move direction is safe by looking at observation (ground truth).
+
+        Args:
+            action: Direction to move ("north", "south", "east", "west")
+            obs: Current observation
+
+        Returns:
+            True if move is safe, False if would hit a wall
+        """
+        # Get observation center (agent's position in observation grid)
+        # Observation is 11x11 centered on agent
+        obs_center = 5
+
+        # Calculate target cell in observation
+        dr = -1 if action == "north" else (1 if action == "south" else 0)
+        dc = -1 if action == "west" else (1 if action == "east" else 0)
+        target_r = obs_center + dr
+        target_c = obs_center + dc
+
+        # Check if target cell has a wall
+        for tok in obs.tokens:
+            if tok.feature.name == "tag" and tok.location == (target_r, target_c):
+                tag_name = self.tag_names.get(tok.value, "").lower()
+                if "wall" in tag_name:
+                    return False  # Wall detected!
+        return True  # No wall found, move is safe
+
+    def _find_safe_direction_in_observation(self, obs: "AgentObservation") -> Optional[str]:
+        """Find any safe direction to move by checking observation.
+
+        Args:
+            obs: Current observation
+
+        Returns:
+            Safe direction, or None if all blocked
+        """
+        import random
+        directions = ["north", "south", "east", "west"]
+        self._rng.shuffle(directions)
+
+        for direction in directions:
+            if self._is_move_safe_in_observation(direction, obs):
+                return direction
+
+        return None  # All directions blocked

@@ -17,13 +17,15 @@ if TYPE_CHECKING:
 class NavigationManager:
     """Manages navigation and navigation failure recovery."""
 
-    def __init__(self, logger):
+    def __init__(self, logger, rng):
         """Initialize navigation manager.
 
         Args:
             logger: Logger instance for debug output
+            rng: Random number generator for deterministic behavior
         """
         self._logger = logger
+        self._rng = rng
 
     def calculate_direction_to(self, state: HarvestState, target: tuple[int, int]) -> str:
         """Calculate which direction to move toward target.
@@ -91,11 +93,11 @@ class NavigationManager:
 
             # Reorder: preferred first, then others random
             all_dirs.remove(preferred)
-            random.shuffle(all_dirs)
+            self._rng.shuffle(all_dirs)
             all_dirs.insert(0, preferred)
         else:
             # No charger - just shuffle randomly
-            random.shuffle(all_dirs)
+            self._rng.shuffle(all_dirs)
 
         # Rotate through directions each step to try different ones
         # Use step_count to pick different direction each time

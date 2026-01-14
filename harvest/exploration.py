@@ -19,17 +19,19 @@ if TYPE_CHECKING:
 class ExplorationManager:
     """Manages exploration strategy with corridor detection and dead-end avoidance."""
 
-    def __init__(self, obs_hr: int, obs_wr: int, tag_names: dict):
+    def __init__(self, obs_hr: int, obs_wr: int, tag_names: dict, rng):
         """Initialize exploration manager.
 
         Args:
             obs_hr: Observation half-height radius
             obs_wr: Observation half-width radius
             tag_names: Mapping of tag IDs to names
+            rng: Random number generator for deterministic behavior
         """
         self._obs_hr = obs_hr
         self._obs_wr = obs_wr
         self._tag_names = tag_names
+        self._rng = rng
 
         # IMPROVEMENT #3: Incremental frontier cache for O(N) performance
         self._frontier_cache: set[tuple[int, int]] = set()
@@ -117,7 +119,7 @@ class ExplorationManager:
                 score -= 10  # Light penalty to discourage but allow reversal when needed
 
             # Add randomness to help escape local minima
-            score += random.random() * 20
+            score += self._rng.random() * 20
 
             direction_scores.append((direction, score))
 
@@ -199,21 +201,20 @@ class ExplorationManager:
         self._frontier_dirty = True
 
     def _rebuild_frontier_cache(self, state: "HarvestState", map_manager: "MapManager"):
-        """Rebuild the frontier cache incrementally.
+        """Rebuild the frontier cache with a limited search radius.
 
-        IMPROVEMENT #3: Instead of scanning the entire map every time,
-        only scan cells that could be frontiers (explored cells near unknown territory).
+        PERFORMANCE FIX: The old implementation scanned up to 500k cells on large maps.
+        Now we use a fixed small radius (50 cells) which gives ~10k cells max.
+        This is still plenty for finding nearby frontiers.
 
-        Performance: O(E) where E = number of explored cells, vs O(W*H) for full scan.
+        Performance: O(R²) where R = search_radius (50), so ~10,000 cells max.
         """
-
         self._frontier_cache.clear()
 
-        # Strategy: Only check recently explored cells (within observable range)
-        # This is much faster than scanning the entire map
-        # Scale search radius with map size for open-world missions
-        map_diagonal = int((state.map_height**2 + state.map_width**2) ** 0.5)
-        search_radius = max(200, map_diagonal // 2)  # At least 200, or half diagonal
+        # PERFORMANCE: Use a small fixed radius instead of scaling with map size
+        # 50 cells is plenty - if there's no frontier within 50 cells, we have bigger problems
+        # This reduces worst case from ~500k cells to ~10k cells (50x speedup!)
+        search_radius = 50
 
         start_r = max(0, state.row - search_radius)
         end_r = min(state.map_height, state.row + search_radius + 1)
