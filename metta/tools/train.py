@@ -193,7 +193,7 @@ class TrainTool(Tool):
         record_heartbeat()
 
         # ------------------------------------------------------------------
-        # Policy asset registry: load/create all declared policies.
+        # Policy asset registry: load/create all declared policies and add them to the registry.
         # ------------------------------------------------------------------
         loaded_policies: dict[str, Policy] = {}
         for policy_name, asset in self.policy_assets.items():

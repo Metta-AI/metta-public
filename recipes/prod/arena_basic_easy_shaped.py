@@ -119,6 +119,19 @@ def train(
     if policy_architecture is None:
         policy_architecture = ViTDefaultConfig()
 
+    trainer_cfg.trajectory_isolation = TrajectoryIsolationConfig(
+        slices=[
+            TrajectoryIsolationSliceConfig(
+                name="all",
+                env_ratio=1.0,
+                policies=["learner0"],
+                losses=["ppo_actor", "ppo_critic"],
+            )
+        ]
+    )
+
+    # trainer_cfg init auto creates losses and policy assets. Trainer in trainer.py init then creates TI from its cfg
+
     tt = TrainTool(
         trainer=trainer_cfg,
         training_env=training_env_cfg,
@@ -126,17 +139,6 @@ def train(
         policy_architecture=policy_architecture,
         losses=trainer_cfg.losses,
         torch_profiler=TorchProfilerConfig(),
-    )
-
-    trainer_cfg.trajectory_isolation = TrajectoryIsolationConfig(
-        slices=[
-            TrajectoryIsolationSliceConfig(
-                name="all",
-                env_ratio=1.0,
-                policies=["primary"],
-                losses=[],
-            )
-        ]
     )
 
     # Enable optional teacher phases (e.g., sliced_cloner) when provided.

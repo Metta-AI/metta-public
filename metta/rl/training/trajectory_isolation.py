@@ -23,19 +23,6 @@ class SamplingConfig(Config):
     prio_beta0: float = Field(default=0.6, ge=0, le=1.0)
 
 
-class TrajectoryIsolationLossRef(Config):
-    """Reference a configured loss by key, with a stable unique name.
-
-    Notes:
-    - `loss` should match a key on `TrainerConfig.losses` (e.g. "ppo_actor").
-    - `name` should be unique across the entire TrajectoryIsolationConfig so it can be
-      used as a stable metric / logging namespace.
-    """
-
-    name: str = Field(min_length=1)
-    loss: str = Field(min_length=1)
-
-
 class TrajectoryIsolationSliceConfig(Config):
     """Declarative slice definition for trajectory isolation.
 
@@ -46,7 +33,7 @@ class TrajectoryIsolationSliceConfig(Config):
     name: str = Field(min_length=1)
     env_ratio: float = Field(gt=0.0, le=1.0)  # can be updated by the scheduler from epoch to epoch
     policies: list[str] = Field(min_length=1)
-    losses: list[TrajectoryIsolationLossRef] = Field(default_factory=list)
+    losses: list[str] = Field(default_factory=list)
     sampling: SamplingConfig = Field(default_factory=SamplingConfig)
 
     @model_validator(mode="after")
@@ -55,10 +42,9 @@ class TrajectoryIsolationSliceConfig(Config):
         if len(set(self.policies)) != len(self.policies):
             raise ValueError(f"Duplicate policy reference(s) in slice '{self.name}': {self.policies}")
 
-        # loss names should be unique (within the slice)
-        loss_names = [lr.name for lr in self.losses]
-        if len(set(loss_names)) != len(loss_names):
-            raise ValueError(f"Duplicate loss name(s) in slice '{self.name}': {loss_names}")
+        # loss refs should be unique (within the slice)
+        if len(set(self.losses)) != len(self.losses):
+            raise ValueError(f"Duplicate loss reference(s) in slice '{self.name}': {self.losses}")
 
         return self
 
@@ -81,7 +67,7 @@ class TrajectoryIsolationConfig(Config):
         # Loss names must be globally unique across slices.
         all_loss_names: list[str] = []
         for s in self.slices:
-            all_loss_names.extend(lr.name for lr in s.losses)
+            all_loss_names.extend(s.losses)
         if len(set(all_loss_names)) != len(all_loss_names):
             raise ValueError(f"Duplicate loss name(s) across slices: {all_loss_names}")
 
@@ -107,10 +93,10 @@ class TrajectoryIsolationConfig(Config):
                     f"(available: {sorted(available_policies)})"
                 )
 
-            missing_losses = [lr for lr in s.losses if lr.loss not in available_losses]
+            missing_losses = [loss for loss in s.losses if loss not in available_losses]
             if missing_losses:
                 missing.append(
-                    f"slice '{s.name}' references missing loss key(s): {[lr.loss for lr in missing_losses]} "
+                    f"slice '{s.name}' references missing loss key(s): {missing_losses} "
                     f"(available: {sorted(available_losses)})"
                 )
 
@@ -168,7 +154,7 @@ class TrajectoryIsolator(TrainerComponent):
         rules: list[ScheduleRule] | None = None,
     ) -> None:
         super().__init__(epoch_interval=1, step_interval=0)
-        self.config = config or TrajectoryIsolationConfig()
+        self.config = config
         self.rules: list[ScheduleRule] = list(rules or [])
 
         # Keep random assignments stable across epochs to preserve env->slice continuity.
@@ -177,6 +163,10 @@ class TrajectoryIsolator(TrainerComponent):
 
         # Derived per-epoch runtime slices (do not mutate config objects).
         self._slice_plan: list[TrajectoryIsolationSliceRuntime] = []
+
+        # Precomputed per-epoch values (updated in update_slice_ids).
+        self._all_policies: set[str] = set()
+        self._policy_to_slices: dict[str, list[TrajectoryIsolationSliceRuntime]] = {}
 
         # Latest per-slice TensorDict views created during rollout prep (ephemeral).
         self._latest_slice_tds: dict[str, TensorDict] = {}
@@ -265,6 +255,14 @@ class TrajectoryIsolator(TrainerComponent):
             lower = upper
 
         self._slice_plan = plan
+
+        # Precompute values that depend only on slice_plan (used multiple times per epoch).
+        self._all_policies = {p for s in self._slice_plan for p in s.cfg.policies}
+        self._policy_to_slices = {}
+        for policy in self._all_policies:
+            self._policy_to_slices[policy] = [
+                s for s in self._slice_plan if policy in s.cfg.policies
+            ]
         return
 
     # ----------------- Rollout Methods -----------------
@@ -286,14 +284,15 @@ class TrajectoryIsolator(TrainerComponent):
             self._latest_slice_tds[runtime_slice.name] = slice_td
 
             # for each loss in each slice, run the loss's preprocess_tds method
-            for loss in runtime_slice.cfg.losses:
+            for loss_key in runtime_slice.cfg.losses:
+                loss = self.context.losses[loss_key]
                 loss.rollout_preprocess(slice_td, self.context)  # losses should expect the format of the td here
 
-        # for each policy, find the slices it is in, get the tds, and stitch tds together
-        all_policies = {p for s in self._slice_plan for p in s.cfg.policies}
-        for policy in all_policies:
+        # for each policy, find the slices it is in, get the tds, and stitch tds together,
+        # then forward the policy in one shot
+        for policy in self._all_policies:
             slices_with_policy = [
-                s for s in self._slice_plan if policy in s.cfg.policies and s.name in self._latest_slice_tds
+                s for s in self._policy_to_slices[policy] if s.name in self._latest_slice_tds
             ]
             if not slices_with_policy:
                 continue
@@ -301,7 +300,7 @@ class TrajectoryIsolator(TrainerComponent):
             tds_with_policy = [self._latest_slice_tds[s.name] for s in slices_with_policy]
             stitched_td = torch.cat(tds_with_policy, dim=0)
             with torch.no_grad():
-                self.context.policy_assets[policy].forward(stitched_td)
+                self.context.policy_assets.get(policy).forward(stitched_td)
 
             # Split the results back out to _latest_slice_tds
             split_sizes = [td.shape[0] for td in tds_with_policy]
@@ -309,6 +308,11 @@ class TrajectoryIsolator(TrainerComponent):
 
             for s, updated_td in zip(slices_with_policy, split_tds, strict=True):
                 self._latest_slice_tds[s.name] = updated_td
+
+        for runtime_slice in self._slice_plan:
+            for loss_key in runtime_slice.cfg.losses:
+                loss = self.context.losses[loss_key]
+                loss.rollout_postprocess(slice_td, self.context)  # losses should expect the format of the td here
 
         # write back to world_td
         for runtime_slice in self._slice_plan:

@@ -100,16 +100,16 @@ def train(
     curriculum = curriculum or make_curriculum(enable_detailed_slice_logging=enable_detailed_slice_logging)
 
     contrastive_config = ContrastiveConfig(
-        enabled=enable_contrastive,
         temperature=temperature,
         contrastive_coef=contrastive_coef,
         embedding_dim=128,
         use_projection_head=True,
     )
 
-    trainer_config = TrainerConfig(
-        losses=LossesConfig(contrastive=contrastive_config),
-    )
+    trainer_config = TrainerConfig()
+    # Start with defaults (ppo_actor, ppo_critic); optionally add contrastive.
+    if enable_contrastive:
+        trainer_config.losses["contrastive"] = contrastive_config
 
     return TrainTool(
         trainer=trainer_config,

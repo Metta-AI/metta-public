@@ -186,7 +186,12 @@ class Trainer:
         )
         self._context.policy_assets = policy_assets
 
-        trajectory_isolator = TrajectoryIsolator()
+        # Validate trajectory isolation references once all inputs exist.
+        # This is cross-object validation: slice policy/loss names must exist in the
+        # policy registry / losses config.
+        self._cfg.trajectory_isolation.validate_references(policy_assets=policy_assets.configs, losses=losses_cfg)
+
+        trajectory_isolator = TrajectoryIsolator(config=self._cfg.trajectory_isolation)
         self.register(trajectory_isolator)
 
         self.core_loop = CoreTrainingLoop(
@@ -200,20 +205,10 @@ class Trainer:
         self._losses = losses
         self._context.losses = losses
 
-        # Validate trajectory isolation references once all inputs exist.
-        # This is cross-object validation: slice policy/loss names must exist in the
-        # policy registry / losses config.
-        self._cfg.trajectory_isolation.validate_references(policy_assets=policy_assets.configs, losses=losses_cfg)
-
         for loss in losses.values():
             loss.attach_context(self._context)
 
         self._prev_agent_step_for_step_callbacks: int = 0
-
-        # Trajectory isolation runtime controller (no-op unless configured).
-        trajectory_isolator = TrajectoryIsolator(config=self._cfg.trajectory_isolation)
-        # Register for lifecycle callbacks; TrajectoryIsolator.register attaches to context.
-        self.register(trajectory_isolator)
 
     @property
     def context(self) -> ComponentContext:

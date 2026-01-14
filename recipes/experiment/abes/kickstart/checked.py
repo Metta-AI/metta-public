@@ -9,9 +9,7 @@ from metta.cogworks.curriculum.curriculum import (
     CurriculumConfig,
 )
 from metta.cogworks.curriculum.learning_progress_algorithm import LearningProgressConfig
-from metta.rl.loss.losses import LossesConfig
-from metta.rl.loss.ppo_actor import PPOActorConfig
-from metta.rl.loss.ppo_critic import PPOCriticConfig
+from metta.rl.policy_assets import PolicyAssetConfig
 from metta.rl.loss.sl_checkpointed_kickstarter import SLCheckpointedKickstarterConfig
 from metta.rl.trainer_config import TorchProfilerConfig, TrainerConfig
 from metta.rl.training import (
@@ -107,21 +105,19 @@ def train(
 
     eval_simulations = simulations()
 
-    loss_config = LossesConfig(
-        ppo_actor=PPOActorConfig(enabled=True),
-        ppo_critic=PPOCriticConfig(enabled=True),
-        sl_checkpointed_kickstarter=SLCheckpointedKickstarterConfig(
-            enabled=True,
-            teacher_uri="s3://softmax-public/policies/av.teach.24checks.11.10.10/av.teach.24checks.11.10.10:v8016.mpt",
-            checkpointed_interval=24,
-            epochs_per_checkpoint=1,
-            terminating_epoch=334,
-            final_checkpoint=8016,
-        ),
+    trainer_cfg = TrainerConfig()
+    trainer_cfg.policy_assets["teacher0"] = PolicyAssetConfig(
+        uri="s3://softmax-public/policies/av.teach.24checks.11.10.10/av.teach.24checks.11.10.10:v8016.mpt",
+        checkpoint=False,
+        trainable=False,
     )
 
-    trainer_cfg = TrainerConfig(
-        losses=loss_config,
+    trainer_cfg.losses["sl_checkpointed_kickstarter"] = SLCheckpointedKickstarterConfig(
+        teacher="teacher0",
+        checkpointed_interval=24,
+        epochs_per_checkpoint=1,
+        terminating_epoch=334,
+        final_checkpoint=8016,
     )
 
     if policy_architecture is None:

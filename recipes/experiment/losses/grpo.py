@@ -3,6 +3,8 @@
 from metta.agent.policies.vit_grpo import ViTGRPOConfig
 from metta.rl.loss.grpo import GRPOConfig
 from metta.rl.loss.losses import LossesConfig
+from metta.rl.loss.ppo_actor import PPOActorConfig
+from metta.rl.loss.ppo_critic import PPOCriticConfig
 from metta.rl.policy_assets import OptimizerConfig
 from metta.rl.trainer_config import TrainerConfig
 from metta.rl.training import EvaluatorConfig, TrainingEnvironmentConfig
@@ -53,7 +55,13 @@ def train(
     )
 
     trainer_config = TrainerConfig(
-        losses=LossesConfig(grpo=grpo_config),
+        losses=LossesConfig(
+            losses={
+                "ppo_actor": PPOActorConfig(),
+                "ppo_critic": PPOCriticConfig(),
+                "grpo": grpo_config,
+            }
+        ),
         total_timesteps=50_000_000_000,
     )
 
@@ -88,7 +96,11 @@ def train_shaped(rewards: bool = True, converters: bool = True) -> TrainTool:
     )
 
     loss_config = LossesConfig(
-        grpo=grpo_config,
+        losses={
+            "ppo_actor": PPOActorConfig(),
+            "ppo_critic": PPOCriticConfig(),
+            "grpo": grpo_config,
+        }
     )
 
     # Configure optimizer
@@ -138,7 +150,11 @@ def basic_easy_shaped() -> TrainTool:
     )
 
     loss_config = LossesConfig(
-        grpo=grpo_config,
+        losses={
+            "ppo_actor": PPOActorConfig(),
+            "ppo_critic": PPOCriticConfig(),
+            "grpo": grpo_config,
+        }
     )
 
     # Configure optimizer

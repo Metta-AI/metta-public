@@ -5,6 +5,7 @@ from typing import Literal, Mapping
 from pydantic import Field, model_validator
 
 from metta.agent.policy import Policy, PolicyArchitecture
+from metta.agent.policies.vit import ViTDefaultConfig
 from mettagrid.base_config import Config
 
 
@@ -32,7 +33,7 @@ class PolicyAssetConfig(Config):
     """
 
     uri: str | None = None
-    architecture: PolicyArchitecture | None = None
+    architecture: PolicyArchitecture | None = ViTDefaultConfig
 
     # Whether this policy should be checkpointed during training.
     checkpoint: bool = True
@@ -40,7 +41,6 @@ class PolicyAssetConfig(Config):
     # Whether this policy is trainable (affects parameter freezing and optimizer creation).
     trainable: bool = True
 
-    # Optimizer configuration for this policy. Defaults to the standard optimizer config.
     # Set to None for frozen/non-trainable policies or to disable optimization.
     optimizer: OptimizerConfig | None = Field(default_factory=OptimizerConfig)
 
@@ -65,6 +65,19 @@ class PolicyAssetRegistry:
         self._configs = dict(configs)
         self._policies = dict(policies)
 
+        # Validate that configs and policies have matching keys
+        config_keys = set(self._configs.keys())
+        policy_keys = set(self._policies.keys())
+        if config_keys != policy_keys:
+            missing_in_policies = config_keys - policy_keys
+            missing_in_configs = policy_keys - config_keys
+            errors = []
+            if missing_in_policies:
+                errors.append(f"configs without policies: {sorted(missing_in_policies)}")
+            if missing_in_configs:
+                errors.append(f"policies without configs: {sorted(missing_in_configs)}")
+            raise ValueError(f"PolicyAssetRegistry configs and policies keys must match. {', '.join(errors)}")
+
     @property
     def policies(self) -> dict[str, Policy]:
         return self._policies
@@ -74,7 +87,13 @@ class PolicyAssetRegistry:
         return self._configs
 
     def get(self, name: str) -> Policy:
+        if name not in self._policies:
+            available = sorted(self._policies.keys())
+            raise KeyError(f"Policy '{name}' not found in PolicyAssetRegistry. Available policies: {available}")
         return self._policies[name]
 
     def get_config(self, name: str) -> PolicyAssetConfig:
+        if name not in self._configs:
+            available = sorted(self._configs.keys())
+            raise KeyError(f"Policy config '{name}' not found in PolicyAssetRegistry. Available configs: {available}")
         return self._configs[name]
