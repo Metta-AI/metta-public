@@ -15,7 +15,7 @@ Tests for this file are in tests/test_export_docs.py in the cogames package.
 
 import subprocess
 from pathlib import Path
-from typing import Annotated, Optional, TypedDict
+from typing import Annotated, TypedDict
 
 import typer
 import nbformat
@@ -290,22 +290,10 @@ def export_notebook(*, nb_path: Path, should_rerun: bool) -> None:
 # endregion
 # region Define Typer app.
 
-def _validate_rerun_flags(*, rerun: Optional[bool], skip_rerun: Optional[bool]) -> bool:
-    """Validate that exactly one of --rerun or --skip-rerun was provided."""
-    if rerun is None and skip_rerun is None:
-        typer.echo("Error: must specify either --rerun or --skip-rerun", err=True)
-        raise typer.Exit(1)
-    if rerun is not None and skip_rerun is not None:
-        typer.echo("Error: cannot specify both --rerun and --skip-rerun", err=True)
-        raise typer.Exit(1)
-    return rerun is True
-
-
 @app.command()
 def file(
     nb_path: Annotated[Path, typer.Argument(help="Path to .ipynb file")],
-    rerun: Annotated[Optional[bool], typer.Option("--rerun", help="Re-run notebook before export")] = None,
-    skip_rerun: Annotated[Optional[bool], typer.Option("--skip-rerun", help="Skip re-running notebook")] = None,
+    skip_rerun: Annotated[bool, typer.Option("--skip-rerun", help="Skip re-running notebook")] = False,
 ):
     """Export a single notebook to markdown."""
 
@@ -316,20 +304,17 @@ def file(
         typer.echo(f"Error: expected .ipynb file, got {nb_path.suffix}", err=True)
         raise typer.Exit(1)
 
-    should_rerun = _validate_rerun_flags(rerun=rerun, skip_rerun=skip_rerun)
-
     typer.echo(f"Exporting {nb_path.name}...")
-    export_notebook(nb_path=nb_path, should_rerun=should_rerun)
+    export_notebook(nb_path=nb_path, should_rerun=not skip_rerun)
     typer.echo(f"Done! Exported {nb_path.name}")
 
 
 @app.command()
 def all(
-    rerun: Annotated[Optional[bool], typer.Option("--rerun", help="Re-run notebooks before export")] = None,
-    skip_rerun: Annotated[Optional[bool], typer.Option("--skip-rerun", help="Skip re-running notebooks")] = None,
+    skip_rerun: Annotated[bool, typer.Option("--skip-rerun", help="Skip re-running notebooks")] = False,
 ):
     """Export README.ipynb and all notebooks in tutorials/ folder."""
-    should_rerun = _validate_rerun_flags(rerun=rerun, skip_rerun=skip_rerun)
+    should_rerun = not skip_rerun
 
     cogames_root_path = Path(__file__).resolve().parent.parent
     nb_paths: list[Path] = []

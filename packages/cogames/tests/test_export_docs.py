@@ -343,3 +343,82 @@ def test_export_hide_input_markdown_display():
         # Match code blocks that are empty or contain only whitespace
         empty_code_block = re.search(r"```(?:python)?\s*```", md)
         assert not empty_code_block, f"Found empty code block in markdown:\n{md}"
+
+
+def test_export_with_rerun_executes_notebook():
+    """Test that should_rerun=True executes the notebook and produces output."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        # Create a notebook with code but NO outputs
+        cell = new_code_cell("print('executed output')")
+        # Explicitly no outputs - the notebook hasn't been run yet
+        cell.outputs = []
+
+        nb = _create_notebook(cells=[cell])
+        notebook_path = tmp_path / "test.ipynb"
+        nbformat.write(nb, notebook_path)
+
+        # Export with should_rerun=True - this should execute the notebook
+        export_notebook(nb_path=notebook_path, should_rerun=True)
+
+        # Read the exported markdown
+        md_path = tmp_path / "test.md"
+        md = md_path.read_text()
+
+        # The output should appear because the notebook was executed
+        assert "executed output" in md
+
+
+def test_export_without_rerun_preserves_existing_output():
+    """Test that should_rerun=False doesn't execute, keeping existing outputs."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        # Create a notebook with pre-existing output
+        cell = new_code_cell("print('this would print something else if re-run')")
+        cell.outputs = [
+            new_output(output_type="stream", name="stdout", text="pre-existing output")
+        ]
+
+        nb = _create_notebook(cells=[cell])
+        notebook_path = tmp_path / "test.ipynb"
+        nbformat.write(nb, notebook_path)
+
+        # Export with should_rerun=False - should NOT execute
+        export_notebook(nb_path=notebook_path, should_rerun=False)
+
+        # Read the exported markdown
+        md_path = tmp_path / "test.md"
+        md = md_path.read_text()
+
+        # The pre-existing output should be preserved (not re-run)
+        assert "pre-existing output" in md
+
+
+def test_export_without_rerun_no_output_when_not_run():
+    """Test that should_rerun=False with no outputs results in no output in markdown."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        # Create a notebook with code but NO outputs (never been run)
+        # Use a unique marker that only appears in output, not in the code itself
+        cell = new_code_cell("x = 123 + 456\nprint(x)")
+        cell.outputs = []
+
+        nb = _create_notebook(cells=[cell])
+        notebook_path = tmp_path / "test.ipynb"
+        nbformat.write(nb, notebook_path)
+
+        # Export with should_rerun=False - should NOT execute
+        export_notebook(nb_path=notebook_path, should_rerun=False)
+
+        # Read the exported markdown
+        md_path = tmp_path / "test.md"
+        md = md_path.read_text()
+
+        # The code should be present
+        assert "x = 123 + 456" in md
+        assert "print(x)" in md
+        # But "579" (the result of 123+456) should NOT appear since we didn't run it
+        assert "579" not in md
