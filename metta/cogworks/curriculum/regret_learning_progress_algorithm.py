@@ -102,6 +102,7 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
         # Update tracking
         self._update_mask: np.ndarray = np.array([])
         self._counter: Dict[int, int] = {}
+        self._task_ids: List[int] = []
 
     def score_tasks(self, task_ids: List[int]) -> Dict[int, float]:
         """Score tasks by their regret learning progress."""
@@ -116,6 +117,9 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
         Returns:
             Higher score for tasks where regret is decreasing fastest
         """
+        if self.hypers.use_bidirectional and self._stale_dist:
+            self._invalidate_score_cache()
+
         # Return cached score if valid
         if task_id in self._cache_valid_tasks and task_id in self._score_cache:
             return self._score_cache[task_id]
@@ -196,38 +200,40 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
             return
 
         # Initialize or update fast and slow EMAs
-        if self._r_fast is None or len(self._r_fast) != num_tasks:
-            self._r_fast = np.zeros(num_tasks)
-            self._r_slow = np.zeros(num_tasks)
+        old_task_ids = self._task_ids
+        old_index = {task_id: idx for idx, task_id in enumerate(old_task_ids)}
 
-            self._r_fast[self._update_mask] = mean_regrets[self._update_mask]
-            self._r_slow[self._update_mask] = mean_regrets[self._update_mask]
-        else:
-            # Resize arrays if needed
-            if len(self._r_fast) != num_tasks:
-                new_r_fast = np.zeros(num_tasks)
-                new_r_slow = np.zeros(num_tasks)
+        new_r_fast = np.zeros(num_tasks)
+        new_r_slow = np.zeros(num_tasks)
 
-                min_len = min(len(self._r_fast), num_tasks)
-                new_r_fast[:min_len] = self._r_fast[:min_len]
-                new_r_slow[:min_len] = self._r_slow[:min_len]
+        if self._r_fast is not None and self._r_slow is not None:
+            for idx, task_id in enumerate(task_ids):
+                old_idx = old_index.get(task_id)
+                if old_idx is not None and old_idx < len(self._r_fast):
+                    new_r_fast[idx] = self._r_fast[old_idx]
+                    new_r_slow[idx] = self._r_slow[old_idx]
 
-                self._r_fast = new_r_fast
-                self._r_slow = new_r_slow
+        for idx, task_id in enumerate(task_ids):
+            if task_id not in old_index and self._update_mask[idx]:
+                new_r_fast[idx] = mean_regrets[idx]
+                new_r_slow[idx] = mean_regrets[idx]
 
-            # Update EMAs
-            if self._r_fast is not None and self._r_slow is not None:
-                # Fast EMA
-                self._r_fast[self._update_mask] = mean_regrets[
-                    self._update_mask
-                ] * self.hypers.regret_ema_timescale + self._r_fast[self._update_mask] * (
-                    1.0 - self.hypers.regret_ema_timescale
-                )
-                # Slow EMA (5x slower)
-                slow_timescale = self.hypers.regret_ema_timescale * 0.2
-                self._r_slow[self._update_mask] = mean_regrets[self._update_mask] * slow_timescale + self._r_slow[
-                    self._update_mask
-                ] * (1.0 - slow_timescale)
+        self._r_fast = new_r_fast
+        self._r_slow = new_r_slow
+        self._task_ids = task_ids
+
+        # Update EMAs
+        # Fast EMA
+        self._r_fast[self._update_mask] = mean_regrets[
+            self._update_mask
+        ] * self.hypers.regret_ema_timescale + self._r_fast[self._update_mask] * (
+            1.0 - self.hypers.regret_ema_timescale
+        )
+        # Slow EMA (5x slower)
+        slow_timescale = self.hypers.regret_ema_timescale * 0.2
+        self._r_slow[self._update_mask] = mean_regrets[self._update_mask] * slow_timescale + self._r_slow[
+            self._update_mask
+        ] * (1.0 - slow_timescale)
 
         self._stale_dist = True
 
@@ -361,8 +367,11 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
             self._counter.pop(task_id, None)
             self._stale_dist = True
 
-        self._score_cache.pop(task_id, None)
-        self._cache_valid_tasks.discard(task_id)
+        if self.hypers.use_bidirectional:
+            self._invalidate_score_cache()
+        else:
+            self._score_cache.pop(task_id, None)
+            self._cache_valid_tasks.discard(task_id)
         self.invalidate_cache()
 
     def update_task_performance(self, task_id: int, score: float) -> None:
@@ -392,9 +401,11 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
             # Update regret progress
             self._update_regret_progress()
             self._stale_dist = True
+            self._invalidate_score_cache()
 
         # Invalidate cache
-        self._cache_valid_tasks.discard(task_id)
+        if not self.hypers.use_bidirectional:
+            self._cache_valid_tasks.discard(task_id)
         self.invalidate_cache()
 
     def on_task_created(self, task: CurriculumTask) -> None:
@@ -406,6 +417,10 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
         slice_values = task.get_slice_values()
         if slice_values:
             self.slice_analyzer.update_task_completion(task._task_id, slice_values, 0.5)
+
+        if self.hypers.use_bidirectional:
+            self._stale_dist = True
+            self._invalidate_score_cache()
 
         self.invalidate_cache()
 
@@ -513,6 +528,7 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
                     "task_dist": self._task_dist.tolist() if self._task_dist is not None else None,
                     "stale_dist": self._stale_dist,
                     "update_mask": self._update_mask.tolist(),
+                    "task_ids": list(self._task_ids),
                     "score_cache": self._score_cache,
                     "cache_valid_tasks": list(self._cache_valid_tasks),
                 }
@@ -533,7 +549,13 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
             self._task_dist = np.array(state["task_dist"]) if state["task_dist"] is not None else None
             self._stale_dist = state["stale_dist"]
             self._update_mask = np.array(state["update_mask"])
+            self._task_ids = state.get("task_ids", sorted(self._regret_outcomes.keys()))
             self._score_cache = state.get("score_cache", {})
             self._cache_valid_tasks = set(state.get("cache_valid_tasks", []))
 
         self._stats_cache_valid = False
+
+    def _invalidate_score_cache(self) -> None:
+        """Invalidate cached scores for all tasks (distribution-dependent)."""
+        self._score_cache.clear()
+        self._cache_valid_tasks.clear()
