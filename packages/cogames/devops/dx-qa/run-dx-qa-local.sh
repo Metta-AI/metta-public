@@ -20,13 +20,13 @@ DIST_DIR="$PROJECT_ROOT/dist"
 
 # Timing function for SLO data collection
 time_step() {
-    local step_name="$1"
-    local start_time="$2"
-    local end_time
-    end_time=$(date +%s.%N)
-    local duration
-    duration=$(echo "$end_time - $start_time" | bc 2>/dev/null || echo "N/A")
-    echo "[TIMING] $step_name: ${duration}s"
+  local step_name="$1"
+  local start_time="$2"
+  local end_time
+  end_time=$(date +%s.%N)
+  local duration
+  duration=$(echo "$end_time - $start_time" | bc 2> /dev/null || echo "N/A")
+  echo "[TIMING] $step_name: ${duration}s"
 }
 
 echo "=== cogames Local DX QA ==="
@@ -35,14 +35,14 @@ echo ""
 
 # Cleanup function for both success and failure
 cleanup() {
-    echo ""
-    echo "Cleaning up..."
-    # Deactivate venv if active (check if function exists)
-    if type deactivate &>/dev/null 2>&1; then
-        deactivate 2>/dev/null || true
-    fi
-    rm -rf "$CLEAN_ENV"
-    echo "Cleanup complete."
+  echo ""
+  echo "Cleaning up..."
+  # Deactivate venv if active (check if function exists)
+  if type deactivate &> /dev/null 2>&1; then
+    deactivate 2> /dev/null || true
+  fi
+  rm -rf "$CLEAN_ENV"
+  echo "Cleanup complete."
 }
 
 # Set trap for cleanup on exit (success or failure)
@@ -50,31 +50,31 @@ trap cleanup EXIT
 
 # Check for required tools
 check_prerequisites() {
-    local missing=()
+  local missing=()
 
-    if ! command -v bats &>/dev/null; then
-        missing+=("bats (install with: brew install bats-core)")
-    fi
+  if ! command -v bats &> /dev/null; then
+    missing+=("bats (install with: brew install bats-core)")
+  fi
 
-    if ! python -c "import build" &>/dev/null 2>&1; then
-        missing+=("build (install with: pip install build)")
-    fi
+  if ! python -c "import build" &> /dev/null 2>&1; then
+    missing+=("build (install with: pip install build)")
+  fi
 
-    if ! command -v twine &>/dev/null; then
-        missing+=("twine (install with: pip install twine)")
-    fi
+  if ! command -v twine &> /dev/null; then
+    missing+=("twine (install with: pip install twine)")
+  fi
 
-    if [ ${#missing[@]} -ne 0 ]; then
-        echo "[ERROR] Missing prerequisites:"
-        for tool in "${missing[@]}"; do
-            echo "  - $tool"
-        done
-        echo ""
-        echo "Install all prerequisites with:"
-        echo "  brew install bats-core"
-        echo "  pip install build twine"
-        exit 1
-    fi
+  if [ ${#missing[@]} -ne 0 ]; then
+    echo "[ERROR] Missing prerequisites:"
+    for tool in "${missing[@]}"; do
+      echo "  - $tool"
+    done
+    echo ""
+    echo "Install all prerequisites with:"
+    echo "  brew install bats-core"
+    echo "  pip install build twine"
+    exit 1
+  fi
 }
 
 check_prerequisites
@@ -111,8 +111,8 @@ echo "[4/5] Installing from local wheel..."
 # Find the wheel file
 WHEEL_FILE=$(find "$DIST_DIR" -name "cogames-*.whl" | head -n 1)
 if [ -z "$WHEEL_FILE" ]; then
-    echo "[ERROR] No wheel file found in $DIST_DIR"
-    exit 1
+  echo "[ERROR] No wheel file found in $DIST_DIR"
+  exit 1
 fi
 echo "Installing: $WHEEL_FILE"
 pip install "$WHEEL_FILE"

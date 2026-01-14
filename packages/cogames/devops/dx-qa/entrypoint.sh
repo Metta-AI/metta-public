@@ -8,13 +8,13 @@ set -e
 
 # Timing function for SLO data collection
 time_step() {
-    local step_name="$1"
-    local start_time="$2"
-    local end_time
-    end_time=$(date +%s.%N)
-    local duration
-    duration=$(echo "$end_time - $start_time" | bc 2>/dev/null || echo "N/A")
-    echo "[TIMING] $step_name: ${duration}s"
+  local step_name="$1"
+  local start_time="$2"
+  local end_time
+  end_time=$(date +%s.%N)
+  local duration
+  duration=$(echo "$end_time - $start_time" | bc 2> /dev/null || echo "N/A")
+  echo "[TIMING] $step_name: ${duration}s"
 }
 
 echo "=== cogames CI DX QA ==="
@@ -23,10 +23,10 @@ echo "Python version: $(python --version)"
 echo ""
 
 # Check that wheel exists
-if ! ls /dist/cogames-*.whl 1>/dev/null 2>&1; then
-    echo "[ERROR] No cogames wheel found at /dist/"
-    echo "Make sure to mount the dist directory: docker run -v \$(pwd)/dist:/dist ..."
-    exit 1
+if ! ls /dist/cogames-*.whl 1> /dev/null 2>&1; then
+  echo "[ERROR] No cogames wheel found at /dist/"
+  echo "Make sure to mount the dist directory: docker run -v \$(pwd)/dist:/dist ..."
+  exit 1
 fi
 
 # Install the wheel artifact
