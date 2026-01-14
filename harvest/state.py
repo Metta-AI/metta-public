@@ -402,6 +402,14 @@ class NavigationState:
     backtrack_path: Optional[list[Position]] = None
     in_dead_end_corridor: bool = False
 
+    # Systematic search pattern - expanding square spiral for finding assembler when lost
+    search_pattern_active: bool = False
+    search_pattern_start_pos: Optional[Position] = None
+    search_pattern_steps: int = 0  # Steps taken in current leg
+    search_pattern_direction_idx: int = 0  # Current direction (0=N, 1=E, 2=S, 3=W)
+    search_pattern_leg_length: int = 1  # Current leg length (1, 1, 2, 2, 3, 3, ...)
+    search_pattern_legs_completed: int = 0  # Number of legs completed
+
 
 @dataclass
 class HarvestState:
