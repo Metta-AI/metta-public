@@ -9,6 +9,7 @@ import numpy as np
 from pydantic import (
     ModelWrapValidatorHandler,
     SerializeAsAny,
+    field_serializer,
     model_serializer,
     model_validator,
 )
@@ -28,26 +29,6 @@ class GridTransform(StrEnum):
     FLIP_V = auto()
     TRANSPOSE = auto()
     TRANSPOSE_ALT = auto()
-
-    @classmethod
-    def __get_pydantic_core_schema__(cls, source_type, handler):
-        """Custom Pydantic schema to avoid serialization warnings.
-
-        By default, StrEnum serialization can emit PydanticSerializationUnexpectedValue
-        warnings in certain Pydantic versions when used with wrap serializers.
-        This schema ensures the enum is always serialized as its string value.
-        """
-        from pydantic_core import core_schema
-
-        return core_schema.no_info_after_validator_function(
-            cls,
-            core_schema.str_schema(),
-            serialization=core_schema.plain_serializer_function_ser_schema(
-                lambda x: x.value if isinstance(x, cls) else x,
-                info_arg=False,
-                return_schema=core_schema.str_schema(),
-            ),
-        )
 
     @property
     def transpose(self) -> bool:
@@ -135,6 +116,11 @@ class SceneConfig(Config):
 
     # Transform relative to the area that this scene config receives in `create`.
     transform: GridTransform = GridTransform.IDENTITY
+
+    @field_serializer("transform")
+    def _ser_transform(self, value: GridTransform):
+        # Emit as the enum value (str) to avoid UnexpectedValue warnings during dumps
+        return value.value
 
     def model_dump(self, **kwargs) -> dict[str, Any]:
         kwargs.setdefault("serialize_as_any", True)
