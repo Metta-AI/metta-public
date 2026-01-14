@@ -7,18 +7,17 @@ from tensordict import TensorDict
 from torch import Tensor
 from torchrl.data import Composite, UnboundedContinuous
 
-from metta.agent.policy import Policy
 from metta.rl.loss.loss import Loss, LossConfig
-from metta.rl.training import ComponentContext
+from metta.rl.policy_assets import PolicyAssetRegistry
+from metta.rl.training import ComponentContext, TrainingEnvironment
 
 if TYPE_CHECKING:
     from metta.rl.trainer_config import TrainerConfig
 
 
 class KickstarterConfig(LossConfig):
-    # Explicit multi-policy wiring (no implicit URI loading).
-    policy: str = Field(default="primary")
-    teacher: str = Field(default="teacher")
+    student: str = Field(default="learner0") # key in the policy_assets dict
+    teacher: str = Field(default="teacher0") # key in the policy_assets dict
     action_loss_coef: float = Field(default=0.6, ge=0, le=1.0)
     value_loss_coef: float = Field(default=1.0, ge=0, le=1.0)
     temperature: float = Field(default=2.0, gt=0)
@@ -33,16 +32,13 @@ class KickstarterConfig(LossConfig):
         instance_name: str,
     ) -> "Kickstarter":
         """Create Kickstarter loss instance."""
-        student_policy = policy_assets.get(self.policy)
-        teacher_policy = policy_assets.get(self.teacher)
         return Kickstarter(
-            student_policy,
+            policy_assets,
             trainer_cfg,
             vec_env,
             device,
             instance_name,
             self,
-            teacher_policy=teacher_policy,
         )
 
 
@@ -55,21 +51,15 @@ class Kickstarter(Loss):
 
     def __init__(
         self,
-        policy: Policy,
+        policy_assets: PolicyAssetRegistry,
         trainer_cfg: "TrainerConfig",
-        vec_env: Any,
+        env: TrainingEnvironment,
         device: torch.device,
         instance_name: str,
         cfg: "KickstarterConfig",
-        *,
-        teacher_policy: Policy,
     ):
-        super().__init__(policy, trainer_cfg, vec_env, device, instance_name, cfg)
-        self.teacher_policy = teacher_policy
-        self.teacher_policy.to(self.device)
-        self.teacher_policy.eval()
-        for param in self.teacher_policy.parameters():
-            param.requires_grad = False
+        super().__init__(policy_assets, trainer_cfg, env, device, instance_name, cfg)
+        self.teacher_policy = policy_assets.get(cfg.teacher)
 
     def get_experience_spec(self) -> Composite:
         # Get action space size for logits shape
@@ -87,24 +77,7 @@ class Kickstarter(Loss):
     def run_rollout_postprocess(self, td: TensorDict, context: ComponentContext) -> None:
         if torch.rand(1) < self.cfg.teacher_led_proportion:
             # overwrite student actions w teacher actions with some probability. anneal this.
-            td["actions"] = td["teacher"]["actions"]
-
-    # def run_rollout(self, td: TensorDict, context: ComponentContext) -> None:
-    #     with torch.no_grad():
-    #         teacher_td = td.clone()
-    #         self.teacher_policy.forward(teacher_td)
-    #         teacher_actions = teacher_td["actions"]
-    #         td["teacher_logits"] = teacher_td["logits"]
-    #         td["teacher_values"] = teacher_td["values"]
-    #         self.policy.forward(td)
-
-    #     # Store experience
-    #     env_slice = self._training_env_id(context)
-    #     self.replay.store(data_td=td, env_id=env_slice)
-
-    #     if torch.rand(1) < self.cfg.teacher_led_proportion:
-    #         # overwrite student actions w teacher actions with some probability. anneal this.
-    #         td["actions"] = teacher_actions
+            td["actions"] = td[self.cfg.teacher]["actions"]
 
     def policy_output_keys(self, policy_td: Optional[TensorDict] = None) -> set[str]:
         return {"logits", "values"}

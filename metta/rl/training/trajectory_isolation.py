@@ -300,6 +300,7 @@ class TrajectoryIsolator(TrainerComponent):
             tds_with_policy = [self._latest_slice_tds[s.name] for s in slices_with_policy]
             stitched_td = torch.cat(tds_with_policy, dim=0)
             with torch.no_grad():
+                self.context.policy_assets.get(policy).reset_memory()
                 self.context.policy_assets.get(policy).forward(stitched_td)
 
             # Split the results back out to _latest_slice_tds
@@ -310,6 +311,14 @@ class TrajectoryIsolator(TrainerComponent):
                 self._latest_slice_tds[s.name] = updated_td
 
         for runtime_slice in self._slice_plan:
+            # move the actions given by the first policy in the slice's policy list to the outer td. The environment
+            # consumes actions read from the outer td. losses can override this behavior in their rollout postprocess
+            # method.
+            slice_td = self._latest_slice_tds[runtime_slice.name]
+            first_policy_name = runtime_slice.cfg.policies[0]
+            slice_td["actions"] = slice_td[first_policy_name]["actions"]
+
+            # run all losses' rollout_postprocess methods
             for loss_key in runtime_slice.cfg.losses:
                 loss = self.context.losses[loss_key]
                 loss.rollout_postprocess(slice_td, self.context)  # losses should expect the format of the td here

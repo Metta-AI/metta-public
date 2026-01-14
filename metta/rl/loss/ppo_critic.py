@@ -10,6 +10,7 @@ from torchrl.data import Composite, UnboundedContinuous, UnboundedDiscrete
 from metta.agent.policy import Policy
 from metta.rl.loss.loss import Loss, LossConfig, analyze_loss_alignment
 from metta.rl.training import ComponentContext, TrainingEnvironment
+from metta.rl.policy_assets import PolicyAssetRegistry
 
 
 class PPOCriticConfig(LossConfig):
@@ -20,40 +21,28 @@ class PPOCriticConfig(LossConfig):
 
     def create(
         self,
-        policy_assets: Any,
+        policy_assets: PolicyAssetRegistry,
         trainer_cfg: Any,
         env: TrainingEnvironment,
         device: torch.device,
         instance_name: str,
     ) -> "PPOCritic":
-        policy = policy_assets.get(self.policy)
-        return PPOCritic(policy, trainer_cfg, env, device, instance_name, self)
+        return PPOCritic(policy_assets, trainer_cfg, env, device, instance_name, self)
 
 
 class PPOCritic(Loss):
     """PPO value loss."""
 
-    __slots__ = (
-        "burn_in_steps",
-        "burn_in_steps_iter",
-    )
-
     def __init__(
         self,
-        policy: Policy,
+        policy_assets: PolicyAssetRegistry,
         trainer_cfg: Any,
         env: TrainingEnvironment,
         device: torch.device,
         instance_name: str,
         cfg: "PPOCriticConfig",
     ):
-        super().__init__(policy, trainer_cfg, env, device, instance_name, cfg)
-
-        if hasattr(self.policy, "burn_in_steps"):
-            self.burn_in_steps = self.policy.burn_in_steps
-        else:
-            self.burn_in_steps = 0
-        self.burn_in_steps_iter = 0
+        super().__init__(policy_assets, trainer_cfg, env, device, instance_name, cfg)
 
     def get_experience_spec(self) -> Composite:
         act_space = self.env.single_action_space
@@ -67,22 +56,6 @@ class PPOCritic(Loss):
             dones=scalar_f32,
             truncateds=scalar_f32,
         )
-
-    # def run_rollout(self, td: TensorDict, context: ComponentContext) -> None:
-    #     with torch.no_grad():
-    #         # If another loss already produced actions (e.g., sliced_cloner teacher slice),
-    #         # reuse them to avoid overwriting while still computing values/logprobs.
-    #         if "actions" in td.keys():
-    #             self.policy.forward(td, action=td["actions"])
-    #         else:
-    #             self.policy.forward(td)
-
-    #     if self.burn_in_steps_iter < self.burn_in_steps:
-    #         self.burn_in_steps_iter += 1
-    #         return
-
-    #     env_slice = self._training_env_id(context)
-    #     self.replay.store(data_td=td, env_id=env_slice)
 
     def policy_output_keys(self, policy_td: Optional[TensorDict] = None) -> set[str]:
         return {"values"}
@@ -126,16 +99,6 @@ class PPOCritic(Loss):
             v_loss = v_loss_vec.mean()
 
             shared_loss_data["ppo_val_loss_vec"] = v_loss_vec
-
-            # 12-21-25 av experimental code. cute but delete later (compare with Kickstarter value loss if available)
-            if "ks_val_loss_vec" in shared_loss_data:
-                analyze_loss_alignment(
-                    shared_data=shared_loss_data,
-                    name1="ks_val",
-                    name2="ppo_val",
-                    params=list(self.policy.parameters()),
-                    tracker=self.loss_tracker,
-                )
 
             # Update values in experience buffer
             update_td = TensorDict(

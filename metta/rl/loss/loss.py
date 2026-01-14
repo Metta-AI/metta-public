@@ -10,7 +10,6 @@ from tensordict import TensorDict
 from torch import Tensor
 from torchrl.data import Composite
 
-from metta.agent.policy import Policy
 from metta.rl.training import ComponentContext, Experience, TrainingEnvironment
 from mettagrid.base_config import Config
 
@@ -109,13 +108,9 @@ def analyze_loss_alignment(
 
 
 class LossConfig(Config):
-    enabled: bool = Field(default=True)
-    # Name of the policy asset this loss should use.
-    policy: str = Field(default="primary")
-
     def create(
         self,
-        policy_assets: "PolicyAssetRegistry",
+        policy_assets: PolicyAssetRegistry,
         trainer_cfg: "TrainerConfig",
         env: TrainingEnvironment,
         device: torch.device,
@@ -128,14 +123,13 @@ class LossConfig(Config):
 class Loss:
     """Base class coordinating rollout and training behaviour for concrete losses."""
 
-    policy: Policy
+    policy_assets: PolicyAssetRegistry
     trainer_cfg: "TrainerConfig"
     env: TrainingEnvironment
     device: torch.device
     instance_name: str
     cfg: LossConfig
 
-    policy_experience_spec: Composite | None = None
     replay: Experience | None = None
     loss_tracker: dict[str, list[float]] | None = None
     _zero_tensor: Tensor | None = None
@@ -144,7 +138,6 @@ class Loss:
     _state_attrs: set[str] = field(default_factory=set, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self.policy_experience_spec = self.policy.get_agent_experience_spec()
         self.loss_tracker = defaultdict(list)
         self._zero_tensor = torch.tensor(0.0, device=self.device, dtype=torch.float32)
         self.register_state_attr("loss_tracker")
@@ -177,7 +170,6 @@ class Loss:
     def on_rollout_start(self, context: ComponentContext | None = None) -> None:
         """Called before starting a rollout phase."""
         self._ensure_context(context)
-        self.policy.reset_memory()
 
     def rollout_preprocess(self, td: TensorDict, context: ComponentContext | None = None) -> TensorDict:
         """Called before starting a rollout phase."""

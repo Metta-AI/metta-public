@@ -1,17 +1,9 @@
-from typing import TYPE_CHECKING
-
-import torch
 from pydantic import Field
 
-from metta.rl.loss.loss import Loss, LossConfig
+from metta.rl.loss.loss import LossConfig
 from metta.rl.loss.ppo_actor import PPOActorConfig
 from metta.rl.loss.ppo_critic import PPOCriticConfig
-from metta.rl.policy_assets import PolicyAssetRegistry
-from metta.rl.training import TrainingEnvironment
 from mettagrid.base_config import Config
-
-if TYPE_CHECKING:
-    from metta.rl.trainer_config import TrainerConfig
 
 
 class LossesConfig(Config):
@@ -33,19 +25,6 @@ class LossesConfig(Config):
     @property
     def loss_configs(self) -> dict[str, LossConfig]:
         return self._configs()
-
-    def init_losses(
-        self,
-        policy_assets: PolicyAssetRegistry,
-        trainer_cfg: "TrainerConfig",
-        env: TrainingEnvironment,
-        device: torch.device,
-    ) -> dict[str, Loss]:
-        # Losses run in the order they are listed here.
-        return {
-            loss_name: loss_cfg.create(policy_assets, trainer_cfg, env, device, loss_name)
-            for loss_name, loss_cfg in self._configs().items()
-        }
 
     def __iter__(self):
         """Iterate over (name, config) pairs for all loss configs (in insertion order)."""

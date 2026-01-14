@@ -16,6 +16,8 @@ from metta.cogworks.curriculum.curriculum import (
 )
 from metta.cogworks.curriculum.learning_progress_algorithm import LearningProgressConfig
 from metta.common.wandb.context import WandbConfig
+from metta.rl.policy_assets import PolicyAssetConfig
+from metta.rl.loss.kickstarter import KickstarterConfig
 from metta.rl.trainer_config import TorchProfilerConfig, TrainerConfig
 from metta.rl.training import CheckpointerConfig, EvaluatorConfig, TrainingEnvironmentConfig
 from metta.rl.training.scheduler import LossRunGate, SchedulerConfig, ScheduleRule
@@ -107,55 +109,61 @@ def train(
     curriculum: Optional[CurriculumConfig] = None,
     enable_detailed_slice_logging: bool = False,
     policy_architecture: Optional[PolicyArchitecture] = None,
-    teacher: TeacherConfig | None = None,
+    # teacher: TeacherConfig | None = None,
 ) -> TrainTool:
     curriculum = curriculum or make_curriculum(enable_detailed_slice_logging=enable_detailed_slice_logging)
 
     eval_simulations = simulations()
     trainer_cfg = TrainerConfig()
     training_env_cfg = TrainingEnvironmentConfig(curriculum=curriculum)
-    teacher = teacher or TeacherConfig()  # Disabled by default unless policy_uri is provided.
+    # teacher = teacher or TeacherConfig()  # Disabled by default unless policy_uri is provided.
 
     if policy_architecture is None:
         policy_architecture = ViTDefaultConfig()
+
+    trainer_cfg.policy_assets = {
+        "learner0": PolicyAssetConfig(architecture=policy_architecture),
+        "teacher0": PolicyAssetConfig(
+            uri="s3://softmax-public/policies/av.student.11.26.28/av.student.11.26.28:v4000.mpt",
+        ),
+    }
+    trainer_cfg.losses["kickstarter"] = KickstarterConfig()
 
     trainer_cfg.trajectory_isolation = TrajectoryIsolationConfig(
         slices=[
             TrajectoryIsolationSliceConfig(
                 name="all",
                 env_ratio=1.0,
-                policies=["learner0"],
-                losses=["ppo_actor", "ppo_critic"],
+                policies=["learner0", "teacher0"],
+                losses=["ppo_actor", "ppo_critic", "kickstarter"],
             )
         ]
     )
-
-    # trainer_cfg init auto creates losses and policy assets. Trainer in trainer.py init then creates TI from its cfg
 
     tt = TrainTool(
         trainer=trainer_cfg,
         training_env=training_env_cfg,
         evaluator=EvaluatorConfig(simulations=eval_simulations, epoch_interval=300),
-        policy_architecture=policy_architecture,
+        policy_assets=trainer_cfg.policy_assets,
         losses=trainer_cfg.losses,
         torch_profiler=TorchProfilerConfig(),
     )
 
     # Enable optional teacher phases (e.g., sliced_cloner) when provided.
-    scheduler_run_gates: list[LossRunGate] = []
-    scheduler_rules: list[ScheduleRule] = []
-    apply_teacher_phase(
-        losses=trainer_cfg.losses,
-        training_env_cfg=training_env_cfg,
-        scheduler_rules=scheduler_rules,
-        scheduler_run_gates=scheduler_run_gates,
-        teacher_cfg=teacher,
-        policy_assets=tt.policy_assets,
-        default_steps=teacher.steps or 1_000_000_000,
-    )
+    # scheduler_run_gates: list[LossRunGate] = []
+    # scheduler_rules: list[ScheduleRule] = []
+    # apply_teacher_phase(
+    #     losses=trainer_cfg.losses,
+    #     training_env_cfg=training_env_cfg,
+    #     scheduler_rules=scheduler_rules,
+    #     scheduler_run_gates=scheduler_run_gates,
+    #     teacher_cfg=teacher,
+    #     policy_assets=tt.policy_assets,
+    #     default_steps=teacher.steps or 1_000_000_000,
+    # )
 
-    if scheduler_run_gates or scheduler_rules:
-        tt.scheduler = SchedulerConfig(run_gates=scheduler_run_gates, rules=scheduler_rules)
+    # if scheduler_run_gates or scheduler_rules:
+    #     tt.scheduler = SchedulerConfig(run_gates=scheduler_run_gates, rules=scheduler_rules)
     return tt
 
 

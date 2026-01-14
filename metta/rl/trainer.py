@@ -104,7 +104,10 @@ class Trainer:
             if is_schedulefree_optimizer(optimizer):
                 self._schedulefree_optimizers[name] = optimizer
 
-        losses = losses_cfg.init_losses(policy_assets, self._cfg, self._env, self._device)
+        losses = {
+            loss_name: loss_cfg.create(policy_assets, self._cfg, self._env, self._device, loss_name)
+            for loss_name, loss_cfg in losses_cfg.losses.items()
+        }
 
         for pol in self._policy_assets.policies.values():
             if any(p.requires_grad for p in pol.parameters()):

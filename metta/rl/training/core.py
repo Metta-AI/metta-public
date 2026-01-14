@@ -139,10 +139,8 @@ class CoreTrainingLoop:
             with context.stopwatch("_rollout.inference"):
                 context.training_env_id = training_env_id
                 self.trajectory_isolator.prep_rollout_tds(world_td)
-
-                # for loss in self.losses.values():
-                #     loss.rollout(td, context)
-            self.experience.store(data_td=world_td, env_id=training_env_id)
+                
+            self.experience.store(data_td=world_td, env_id=training_env_id) # av update
 
             avg_reward = context.state.avg_reward
             beta = float(context.config.advantage.reward_centering.beta)
