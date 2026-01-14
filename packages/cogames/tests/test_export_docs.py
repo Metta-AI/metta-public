@@ -303,3 +303,43 @@ def test_export_cleans_metadata():
 
         # Execution count should be stripped
         assert nb_after.cells[0].execution_count is None
+
+
+def test_export_hide_input_markdown_display():
+    """Test that #| hide-input with display(Markdown()) doesn't leave empty code blocks.
+
+    This tests the case where a cell uses display(Markdown(...)) to render markdown,
+    and we want to hide the code but show the rendered markdown output.
+    The exported markdown should NOT contain empty code blocks like ```\\n\\n```.
+    """
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        cell = new_code_cell("#| hide-input\nfrom IPython.display import display, Markdown\ndisplay(Markdown('# Generated Heading'))")
+        # Simulate the output from display(Markdown(...))
+        cell.outputs = [
+            new_output(
+                output_type="display_data",
+                data={
+                    "text/markdown": "# Generated Heading",
+                    "text/plain": "<IPython.core.display.Markdown object>",
+                },
+                metadata={},
+            )
+        ]
+
+        nb = _create_notebook(cells=[cell])
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        # Code should be hidden
+        assert "hide-input" not in md
+        assert "display(Markdown" not in md
+
+        # Markdown output should be rendered directly (not in a code block)
+        assert "# Generated Heading" in md
+
+        # Should NOT have empty code blocks (with or without language identifier)
+        import re
+        # Match code blocks that are empty or contain only whitespace
+        empty_code_block = re.search(r"```(?:python)?\s*```", md)
+        assert not empty_code_block, f"Found empty code block in markdown:\n{md}"

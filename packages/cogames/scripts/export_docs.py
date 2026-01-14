@@ -20,7 +20,7 @@ from typing import Annotated, Optional, TypedDict
 import typer
 import nbformat
 from nbconvert import MarkdownExporter
-from nbconvert.preprocessors import Preprocessor
+from nbconvert.preprocessors import Preprocessor, TagRemovePreprocessor
 from nbstripout import strip_output
 
 app = typer.Typer(help="Export Jupyter notebooks to GitHub-flavored markdown.")
@@ -56,8 +56,9 @@ class DirectivePreprocessor(Preprocessor):
             cell.metadata["remove_cell"] = True
 
         elif directive == "hide-input":
-            # Keep outputs, hide code
-            cell.source = ""
+            # Keep outputs, hide code using TagRemovePreprocessor
+            cell.source = rest_source
+            cell.metadata.setdefault("tags", []).append("remove_input")
 
         elif directive == "hide-output":
             # Keep code, hide outputs
@@ -100,11 +101,16 @@ class DirectivePreprocessor(Preprocessor):
 def post_process_collapse(*, md: str, nb: nbformat.NotebookNode) -> str:
     """Wrap collapsed cells in <details> tags."""
 
-    # Build list of (collapse_input, collapse_output) for each code cell
+    # Build list of (collapse_input, collapse_output) for each code cell that has visible code.
+    # Skip cells with "remove_input" tag since their code block is removed from markdown.
     collapse_info = []
     for cell in nb.cells:
         if cell.cell_type == "code" and cell.source.strip():
             meta = cell.get("metadata", {})
+            tags = meta.get("tags", [])
+            # Skip cells whose input is removed (no code block in markdown)
+            if "remove_input" in tags:
+                continue
             collapse_info.append((
                 meta.get("collapse_input", False),
                 meta.get("collapse_output", False),
@@ -227,6 +233,12 @@ def _get_notebook_output(*, nb_path: Path) -> tuple[str, NotebookResources]:
 
     exporter = MarkdownExporter()
     exporter.register_preprocessor(DirectivePreprocessor, enabled=True)
+
+    # Register TagRemovePreprocessor to properly hide input for #| hide-input cells.
+    # This removes the code block entirely rather than leaving an empty code block.
+    tag_remove_preprocessor = TagRemovePreprocessor()
+    tag_remove_preprocessor.remove_input_tags = {"remove_input"}
+    exporter.register_preprocessor(tag_remove_preprocessor, enabled=True)
 
     nb = nbformat.read(nb_path, as_version=4)
     md, resources = exporter.from_notebook_node(nb=nb, resources={
