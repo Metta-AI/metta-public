@@ -35,7 +35,7 @@ class RegretTracker:
     def track_task_creation(self, task_id: int) -> None:
         """Track task creation."""
         timestamp = time.time()
-        initial_regret = 0.0
+        initial_regret = self.optimal_value
         self._task_regret[task_id] = (timestamp, 0, 0.0, initial_regret, initial_regret)
         self._regret_ema[task_id] = (0.0, 0.0, 0)
         self._task_creation_order.append((timestamp, task_id))
