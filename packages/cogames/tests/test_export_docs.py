@@ -1,0 +1,272 @@
+"""Tests for export_docs.py notebook-to-markdown export functionality."""
+
+import sys
+import tempfile
+from pathlib import Path
+
+import nbformat
+from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook, new_output
+
+# Add scripts directory to path so we can import export_docs
+sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+
+from export_docs import export_notebook
+
+def _create_notebook(*, cells: list[nbformat.NotebookNode]) -> nbformat.NotebookNode:
+    """Create a notebook with the given cells."""
+    nb = new_notebook()
+    nb.cells = cells
+    # Set kernel and language metadata so nbconvert outputs ```python instead of just ```
+    nb.metadata.kernelspec = {
+        "name": "python3",
+        "display_name": "Python 3",
+        "language": "python",
+    }
+    nb.metadata.language_info = {
+        "name": "python",
+        "file_extension": ".py",
+    }
+    return nb
+
+
+def _export_and_read(*, nb: nbformat.NotebookNode, tmp_path: Path) -> tuple[str, Path]:
+    """Save notebook, export it, and return the markdown content and files directory."""
+    notebook_path = tmp_path / "test.ipynb"
+    nbformat.write(nb, notebook_path)
+    export_notebook(nb_path=notebook_path, should_rerun=False)
+
+    md_path = tmp_path / "test.md"
+    md = md_path.read_text()
+    files_dir = tmp_path / "test_files"
+    return md, files_dir
+
+
+def test_export_basic():
+    """Test basic notebook export with code and markdown cells."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        nb = _create_notebook(cells=[
+            new_markdown_cell("# Hello World"),
+            new_code_cell("print('hello')"),
+        ])
+
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        assert "# Hello World" in md
+        assert "```python" in md
+        assert "print('hello')" in md
+
+
+def test_export_hide_directive():
+    """Test that #| hide removes entire cell from output."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        hidden_cell = new_code_cell("#| hide\nsecret_code()")
+        visible_cell = new_code_cell("visible_code()")
+
+        nb = _create_notebook(cells=[hidden_cell, visible_cell])
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        assert "secret_code" not in md
+        assert "visible_code" in md
+
+
+def test_export_hide_input_directive():
+    """Test that #| hide-input removes code but keeps output."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        cell = new_code_cell("#| hide-input\nhidden_code()")
+        # Add output to the cell
+        cell.outputs = [
+            new_output(output_type="stream", name="stdout", text="output text here")
+        ]
+
+        nb = _create_notebook(cells=[cell])
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        # Code should be hidden
+        assert "hidden_code" not in md
+        # Output should be present
+        assert "output text here" in md
+
+
+def test_export_hide_output_directive():
+    """Test that #| hide-output removes output but keeps code."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        cell = new_code_cell("#| hide-output\nshown_code()")
+        # Add output that should be hidden
+        cell.outputs = [
+            new_output(output_type="stream", name="stdout", text="hidden output")
+        ]
+
+        nb = _create_notebook(cells=[cell])
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        # Code should be shown (minus the directive line)
+        assert "shown_code" in md
+        # Output should be hidden
+        assert "hidden output" not in md
+
+
+def test_export_collapse_input_directive():
+    """Test that #| collapse-input wraps code in <details> tag."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        cell = new_code_cell("#| collapse-input\ncollapsed_code()")
+
+        nb = _create_notebook(cells=[cell])
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        # Code should be wrapped in details
+        assert "<details>" in md
+        assert "<summary>Code</summary>" in md
+        assert "collapsed_code" in md
+        assert "</details>" in md
+
+
+def test_export_collapse_output_directive():
+    """Test that #| collapse-output wraps output in <details> tag."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        cell = new_code_cell("#| collapse-output\nsome_code()")
+        cell.outputs = [
+            new_output(output_type="stream", name="stdout", text="collapsed output here")
+        ]
+
+        nb = _create_notebook(cells=[cell])
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        # Code should be visible normally
+        assert "some_code" in md
+        # Output should be wrapped in details
+        assert "<details>" in md
+        assert "<summary>Output</summary>" in md
+        assert "collapsed output here" in md
+
+
+def test_export_empty_cells_removed():
+    """Test that empty code cells are removed from output."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        nb = _create_notebook(cells=[
+            new_code_cell(""),  # Empty cell
+            new_code_cell("actual_code()"),
+        ])
+
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        # Should only have one code block
+        assert md.count("```python") == 1
+        assert "actual_code" in md
+
+
+def test_export_image_output():
+    """Test that image outputs are written to {stem}_files directory."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        # Create a minimal 1x1 red PNG image (base64 encoded)
+        png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+
+        cell = new_code_cell("import matplotlib.pyplot as plt")
+        # Add a display_data output with PNG image using new_output helper
+        cell.outputs = [
+            new_output(
+                output_type="display_data",
+                data={"image/png": png_b64},
+                metadata={},
+            )
+        ]
+
+        nb = _create_notebook(cells=[cell])
+        md, files_dir = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        # Markdown should reference image in the {stem}_files subdirectory
+        assert "![png](test_files/" in md
+        assert ".png)" in md
+
+        # Image file should exist on disk
+        assert files_dir.exists()
+        png_files = list(files_dir.glob("*.png"))
+        assert len(png_files) == 1
+
+
+def test_export_multiple_images():
+    """Test that multiple images are all written correctly."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+
+        cell1 = new_code_cell("plt.plot([1,2,3])")
+        cell1.outputs = [new_output(output_type="display_data", data={"image/png": png_b64}, metadata={})]
+
+        cell2 = new_code_cell("plt.plot([4,5,6])")
+        cell2.outputs = [new_output(output_type="display_data", data={"image/png": png_b64}, metadata={})]
+
+        nb = _create_notebook(cells=[cell1, cell2])
+        md, files_dir = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        # Both images should be referenced in markdown
+        assert md.count("![png]") == 2
+
+        # Both image files should exist
+        png_files = list(files_dir.glob("*.png"))
+        assert len(png_files) == 2
+
+
+def test_export_mixed_directives():
+    """Test notebook with multiple cells using different directives."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        cells = [
+            new_markdown_cell("# Introduction"),
+            new_code_cell("#| hide\nsetup_code()"),
+            new_code_cell("visible_code()"),
+            new_code_cell("#| hide-input\ncompute()"),
+            new_code_cell("#| collapse-input\nlong_code()"),
+        ]
+        # Add output to hide-input cell
+        cells[3].outputs = [new_output(output_type="stream", name="stdout", text="result: 42")]
+
+        nb = _create_notebook(cells=cells)
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        assert "# Introduction" in md
+        assert "setup_code" not in md  # hidden
+        assert "visible_code" in md
+        assert "compute" not in md  # hide-input
+        assert "result: 42" in md  # but output shown
+        assert "long_code" in md
+        assert "<details>" in md  # collapse-input
+
+
+def test_export_execute_result():
+    """Test that execute_result outputs (like Out[1]: 42) are included."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        cell = new_code_cell("1 + 1")
+        cell.outputs = [
+            new_output(
+                output_type="execute_result",
+                data={"text/plain": "2"},
+                metadata={},
+                execution_count=1,
+            )
+        ]
+
+        nb = _create_notebook(cells=[cell])
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        assert "1 + 1" in md
+        assert "2" in md
