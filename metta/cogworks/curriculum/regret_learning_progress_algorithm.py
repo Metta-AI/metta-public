@@ -4,9 +4,8 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from .curriculum import CurriculumAlgorithm, CurriculumAlgorithmConfig, CurriculumTask
-from .regret_tracker import RegretTracker
-from .task_tracker import TaskTracker
+from .curriculum import CurriculumAlgorithmConfig, CurriculumTask
+from .regret_algorithm_base import RegretAlgorithmBase
 
 
 class RegretLearningProgressConfig(CurriculumAlgorithmConfig):
@@ -33,29 +32,15 @@ class RegretLearningProgressConfig(CurriculumAlgorithmConfig):
         return RegretLearningProgressAlgorithm(num_tasks, self)
 
 
-class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
+class RegretLearningProgressAlgorithm(RegretAlgorithmBase):
     """Prioritize tasks where regret decreases fastest."""
 
     def __init__(self, num_tasks: int, hypers: RegretLearningProgressConfig):
-        super().__init__(num_tasks, hypers)
-
-        self.num_tasks = num_tasks
+        super().__init__(num_tasks, hypers, use_task_tracker=True)
         self.hypers: RegretLearningProgressConfig = hypers
-
-        self.regret_tracker = RegretTracker(
-            max_memory_tasks=hypers.max_memory_tasks,
-            optimal_value=hypers.optimal_value,
-            regret_ema_timescale=hypers.regret_ema_timescale,
-        )
-        self.task_tracker = TaskTracker(max_memory_tasks=hypers.max_memory_tasks)
 
         if hypers.use_bidirectional:
             self._init_bidirectional_regret_tracking()
-
-        self._score_cache: Dict[int, float] = {}
-        self._cache_valid_tasks: set[int] = set()
-        self._stats_cache: Dict[str, Any] = {}
-        self._stats_cache_valid = False
 
     def _init_bidirectional_regret_tracking(self):
         """Initialize bidirectional regret tracking."""
@@ -68,11 +53,7 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
         self._counter: Dict[int, int] = {}
         self._task_ids: List[int] = []
 
-    def score_tasks(self, task_ids: List[int]) -> Dict[int, float]:
-        """Score tasks by regret learning progress."""
-        return {task_id: self._get_regret_learning_progress_score(task_id) for task_id in task_ids}
-
-    def _get_regret_learning_progress_score(self, task_id: int) -> float:
+    def _score_task(self, task_id: int) -> float:
         """Calculate regret learning progress score for a task."""
         if self.hypers.use_bidirectional and self._stale_dist:
             self._invalidate_score_cache()
@@ -261,109 +242,34 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
 
         return task_score <= threshold_score
 
-    def on_task_evicted(self, task_id: int) -> None:
-        """Clean up when a task is evicted."""
-        self.regret_tracker.remove_task(task_id)
-        self.task_tracker.remove_task(task_id)
-
+    def _after_task_evicted(self, task_id: int) -> None:
         if self.hypers.use_bidirectional:
             self._regret_outcomes.pop(task_id, None)
             self._counter.pop(task_id, None)
             self._stale_dist = True
-
-        if self.hypers.use_bidirectional:
-            self._invalidate_score_cache()
-        else:
-            self._score_cache.pop(task_id, None)
-            self._cache_valid_tasks.discard(task_id)
-        self.invalidate_cache()
-
-    def update_task_performance(self, task_id: int, score: float) -> None:
-        """Update task performance and regret tracking."""
-        self.task_tracker.update_task_performance(task_id, score)
-        self.regret_tracker.update_task_performance(task_id, score)
-
-        if self.hypers.use_bidirectional:
-            regret = self.regret_tracker.compute_regret(score)
-
-            if task_id not in self._regret_outcomes:
-                self._regret_outcomes[task_id] = []
-
-            self._regret_outcomes[task_id].append(regret)
-            self._regret_outcomes[task_id] = self._regret_outcomes[task_id][-self.hypers.memory :]
-
-            if task_id not in self._counter:
-                self._counter[task_id] = 0
-            self._counter[task_id] += 1
-
-            self._update_regret_progress()
-            self._stale_dist = True
             self._invalidate_score_cache()
 
+    def _after_update_task_performance(self, task_id: int, score: float) -> None:
         if not self.hypers.use_bidirectional:
-            self._cache_valid_tasks.discard(task_id)
-        self.invalidate_cache()
+            return
 
-    def on_task_created(self, task: CurriculumTask) -> None:
-        """Handle task creation."""
-        self.task_tracker.track_task_creation(task._task_id)
-        self.regret_tracker.track_task_creation(task._task_id)
+        regret = self.regret_tracker.compute_regret(score)
+        self._regret_outcomes.setdefault(task_id, []).append(regret)
+        self._regret_outcomes[task_id] = self._regret_outcomes[task_id][-self.hypers.memory :]
+        self._counter[task_id] = self._counter.get(task_id, 0) + 1
+        self._update_regret_progress()
+        self._stale_dist = True
+        self._invalidate_score_cache()
 
-        slice_values = task.get_slice_values()
-        if slice_values:
-            self.slice_analyzer.update_task_completion(task._task_id, slice_values, 0.5)
-
+    def _after_task_created(self, task: CurriculumTask) -> None:
         if self.hypers.use_bidirectional:
             self._stale_dist = True
             self._invalidate_score_cache()
 
-        self.invalidate_cache()
+    def _detailed_stats_prefix(self) -> str:
+        return "regret_lp"
 
-    def update_task_with_slice_values(self, task_id: int, score: float, slice_values: Dict[str, Any]) -> None:
-        """Update task performance including slice values."""
-        self.update_task_performance(task_id, score)
-        self.slice_analyzer.update_task_completion(task_id, slice_values, score)
-
-    def get_base_stats(self) -> Dict[str, float]:
-        """Get basic statistics."""
-        base_stats = {"num_tasks": self.num_tasks, **self.slice_analyzer.get_base_stats()}
-
-        regret_stats = self.regret_tracker.get_global_stats()
-        for key, value in regret_stats.items():
-            base_stats[f"regret/{key}"] = value
-
-        task_stats = self.task_tracker.get_global_stats()
-        for key, value in task_stats.items():
-            base_stats[f"tracker/{key}"] = value
-
-        return base_stats
-
-    def stats(self, prefix: str = "") -> Dict[str, float]:
-        """Get all statistics with optional prefix."""
-        cache_key = prefix if prefix else "_default"
-
-        if self._stats_cache_valid and cache_key in self._stats_cache:
-            return self._stats_cache[cache_key]
-
-        stats = self.get_base_stats()
-
-        detailed_stats = self._get_detailed_regret_lp_stats()
-        for key, value in detailed_stats.items():
-            stats[f"regret_lp/{key}"] = value
-
-        if self.enable_detailed_logging:
-            detailed = self.get_detailed_stats()
-            stats.update(detailed)
-
-        if prefix:
-            stats = {f"{prefix}{k}": v for k, v in stats.items()}
-
-        self._stats_cache[cache_key] = stats
-        self._stats_cache_valid = True
-
-        return stats
-
-    def _get_detailed_regret_lp_stats(self) -> Dict[str, float]:
+    def _get_detailed_stats(self) -> Dict[str, float]:
         """Get detailed regret learning progress statistics."""
         if not self._regret_outcomes:
             return {
@@ -399,53 +305,28 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
 
         return stats
 
-    def get_state(self) -> Dict[str, Any]:
-        """Get algorithm state for checkpointing."""
-        state = {
-            "type": self.hypers.algorithm_type(),
-            "hypers": self.hypers.model_dump(),
-            "regret_tracker": self.regret_tracker.get_state(),
-            "task_tracker": self.task_tracker.get_state(),
+    def _get_extra_state(self) -> Dict[str, Any]:
+        if not self.hypers.use_bidirectional:
+            return {}
+        return {
+            "regret_outcomes": {k: v for k, v in self._regret_outcomes.items()},
+            "counter": self._counter,
+            "r_fast": self._r_fast.tolist() if self._r_fast is not None else None,
+            "r_slow": self._r_slow.tolist() if self._r_slow is not None else None,
+            "task_dist": self._task_dist.tolist() if self._task_dist is not None else None,
+            "stale_dist": self._stale_dist,
+            "update_mask": self._update_mask.tolist(),
+            "task_ids": list(self._task_ids),
         }
 
-        if self.hypers.use_bidirectional:
-            state.update(
-                {
-                    "regret_outcomes": {k: v for k, v in self._regret_outcomes.items()},
-                    "counter": self._counter,
-                    "r_fast": self._r_fast.tolist() if self._r_fast is not None else None,
-                    "r_slow": self._r_slow.tolist() if self._r_slow is not None else None,
-                    "task_dist": self._task_dist.tolist() if self._task_dist is not None else None,
-                    "stale_dist": self._stale_dist,
-                    "update_mask": self._update_mask.tolist(),
-                    "task_ids": list(self._task_ids),
-                    "score_cache": self._score_cache,
-                    "cache_valid_tasks": list(self._cache_valid_tasks),
-                }
-            )
-
-        return state
-
-    def load_state(self, state: Dict[str, Any]) -> None:
-        """Load algorithm state from checkpoint."""
-        self.regret_tracker.load_state(state["regret_tracker"])
-        self.task_tracker.load_state(state["task_tracker"])
-
-        if "regret_outcomes" in state:
-            self._regret_outcomes = state["regret_outcomes"]
-            self._counter = state["counter"]
-            self._r_fast = np.array(state["r_fast"]) if state["r_fast"] is not None else None
-            self._r_slow = np.array(state["r_slow"]) if state["r_slow"] is not None else None
-            self._task_dist = np.array(state["task_dist"]) if state["task_dist"] is not None else None
-            self._stale_dist = state["stale_dist"]
-            self._update_mask = np.array(state["update_mask"])
-            self._task_ids = state.get("task_ids", sorted(self._regret_outcomes.keys()))
-            self._score_cache = state.get("score_cache", {})
-            self._cache_valid_tasks = set(state.get("cache_valid_tasks", []))
-
-        self._stats_cache_valid = False
-
-    def _invalidate_score_cache(self) -> None:
-        """Invalidate cached scores for all tasks (distribution-dependent)."""
-        self._score_cache.clear()
-        self._cache_valid_tasks.clear()
+    def _load_extra_state(self, state: Dict[str, Any]) -> None:
+        if "regret_outcomes" not in state:
+            return
+        self._regret_outcomes = state["regret_outcomes"]
+        self._counter = state["counter"]
+        self._r_fast = np.array(state["r_fast"]) if state["r_fast"] is not None else None
+        self._r_slow = np.array(state["r_slow"]) if state["r_slow"] is not None else None
+        self._task_dist = np.array(state["task_dist"]) if state["task_dist"] is not None else None
+        self._stale_dist = state["stale_dist"]
+        self._update_mask = np.array(state["update_mask"])
+        self._task_ids = state.get("task_ids", sorted(self._regret_outcomes.keys()))
