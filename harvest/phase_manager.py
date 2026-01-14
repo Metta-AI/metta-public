@@ -149,21 +149,7 @@ class PhaseManager:
                 adjacent_to_assembler = distance <= 2  # Within 2 cells = can reach with 1-2 moves
 
             # Use lower threshold if we're close to assembler
-            # NOTE: Must align with "FINISHING MOVE" thresholds in should_exit_recharge
-            # to prevent phase-thrashing between ASSEMBLE and RECHARGE
-            # FINISHING MOVE uses: dist <= 10 → 5 energy, dist <= 20 → 10 energy
-            if adjacent_to_assembler:
-                energy_threshold = 3  # Very close, just need to move 1-2 cells
-            elif assembler_pos:
-                distance = abs(state.row - assembler_pos[0]) + abs(state.col - assembler_pos[1])
-                if distance <= 10:
-                    energy_threshold = 5  # Match FINISHING MOVE
-                elif distance <= 20:
-                    energy_threshold = 10  # Match FINISHING MOVE
-                else:
-                    energy_threshold = 15  # Far but still try
-            else:
-                energy_threshold = 20  # No assembler known
+            energy_threshold = 3 if adjacent_to_assembler else 20
 
             if state.energy >= energy_threshold:
                 self._logger.info(
@@ -216,30 +202,6 @@ class PhaseManager:
         # Use defaults if no profile yet
         if mission_profile is None:
             mission_profile = MissionProfile(map_size="medium")
-
-        # CRITICAL FIX: "Finishing move" logic - if near assembler with all resources,
-        # only require minimal energy to craft instead of waiting for full recharge.
-        # This prevents timeout when episode ends before reaching recharge_high threshold.
-        if self._has_crafting_resources(state) and state.discovery.stations.assembler is not None:
-            assembler_pos = state.discovery.stations.assembler
-            current_pos = (state.row, state.col)
-            dist_to_assembler = abs(assembler_pos[0] - current_pos[0]) + abs(assembler_pos[1] - current_pos[1])
-
-            # If within 10 cells of assembler, only need 5 energy to finish
-            # If within 20 cells, need 10 energy
-            # Otherwise use normal threshold
-            if dist_to_assembler <= 10 and state.energy >= 5:
-                self._logger.info(
-                    f"  PHASE: FINISHING MOVE - {dist_to_assembler} cells from assembler with all resources, "
-                    f"exiting RECHARGE at energy={state.energy} (threshold=5) to craft immediately!"
-                )
-                return True
-            elif dist_to_assembler <= 20 and state.energy >= 10:
-                self._logger.info(
-                    f"  PHASE: FINISHING MOVE - {dist_to_assembler} cells from assembler with all resources, "
-                    f"exiting RECHARGE at energy={state.energy} (threshold=10) to craft immediately!"
-                )
-                return True
 
         # Stay in recharge until sufficiently charged
         if state.energy >= mission_profile.recharge_high:
@@ -301,20 +263,19 @@ class PhaseManager:
             # If stuck for 30 steps with all resources, transition to ASSEMBLE
             # Require at least 30 energy to navigate (provides buffer for 20-25 moves)
             # Previous bugs: energy > 1 was too low (phase thrashing), energy > 10 still too low
-            # BUT: If stuck for 50+ steps with resources, LOWER threshold to escape recharge limbo
-            # NOTE: RECHARGE_TIMEOUT is 100, so threshold must lower BEFORE 100 or it never triggers!
+            # BUT: If stuck for 100+ steps with resources, LOWER threshold to escape recharge limbo
             # This handles the case where agent is lost (belief_conf=0.00) and can't accumulate energy
             min_energy_threshold = 30
-            if steps_in_recharge > 80:
-                # DESPERATE: Stuck for 80+ steps - accept any energy > 1
+            if steps_in_recharge > 200:
+                # DESPERATE: Stuck for 200+ steps - accept any energy > 1
                 min_energy_threshold = 2
                 self._logger.error(
                     f"  🚨 RECHARGE LIMBO (DESPERATE): Stuck for {steps_in_recharge} steps with resources, "
                     f"lowering energy threshold to {min_energy_threshold} to force escape!"
                 )
-            elif steps_in_recharge > 50:
-                # Stuck for a while - lower threshold to break out
-                min_energy_threshold = 5
+            elif steps_in_recharge > 100:
+                # Stuck for a LONG time - lower threshold to break out
+                min_energy_threshold = 10
                 self._logger.warning(
                     f"  ⚠️  RECHARGE LIMBO: Stuck for {steps_in_recharge} steps with resources, "
                     f"lowering energy threshold to {min_energy_threshold} to escape"

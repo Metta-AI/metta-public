@@ -144,21 +144,14 @@ class ObjectDiscovery:
                     self._discover_chest(state, world_r, world_c)
 
             # Discover extractors
-            # CRITICAL: Require minimum belief confidence to avoid recording wrong positions
-            # Bug found: Silicon extractors discovered at belief_conf=0.0 got wrong positions,
-            # causing agent to stand on chargers thinking they were silicon extractors
             elif "carbon_extractor" in tag_name:
-                if belief_conf >= initial_threshold:
-                    self._discover_extractor(state, world_r, world_c, "carbon", tok.location)
+                self._discover_extractor(state, world_r, world_c, "carbon", tok.location)
             elif "oxygen_extractor" in tag_name:
-                if belief_conf >= initial_threshold:
-                    self._discover_extractor(state, world_r, world_c, "oxygen", tok.location)
+                self._discover_extractor(state, world_r, world_c, "oxygen", tok.location)
             elif "germanium_extractor" in tag_name:
-                if belief_conf >= initial_threshold:
-                    self._discover_extractor(state, world_r, world_c, "germanium", tok.location)
+                self._discover_extractor(state, world_r, world_c, "germanium", tok.location)
             elif "silicon_extractor" in tag_name:
-                if belief_conf >= initial_threshold:
-                    self._discover_extractor(state, world_r, world_c, "silicon", tok.location)
+                self._discover_extractor(state, world_r, world_c, "silicon", tok.location)
 
     def _discover_charger(self, state: HarvestState, row: int, col: int):
         """Discover a charger station.

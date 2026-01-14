@@ -203,29 +203,15 @@ class PhaseExecutor:
 
         if state.phase == HarvestPhase.GATHER:
             # Look for extractors for needed resources
-            # CRITICAL: Use priority order (largest deficit first) not fixed order!
-            # Previous bug: fixed order ["carbon", "oxygen", "germanium", "silicon"]
-            # meant silicon was always last even when it had the largest deficit
             recipe = state.discovery.heart_recipe or {"carbon": 1, "oxygen": 1, "germanium": 1, "silicon": 1}
-
-            # Build priority list by deficit (same logic as do_gather)
-            resource_deficits = []
             for resource in ["carbon", "oxygen", "germanium", "silicon"]:
-                current = getattr(state, resource, 0)
-                needed = recipe.get(resource, 1)
-                if current < needed:
-                    deficit = needed - current
-                    resource_deficits.append((resource, deficit))
-
-            # Sort by largest deficit first
-            resource_deficits.sort(key=lambda x: x[1], reverse=True)
-            priority_order = [r[0] for r in resource_deficits]
-
-            for resource in priority_order:
                 if resource in visible_extractors:
-                    target = visible_extractors[resource]
-                    target_name = f"{resource}_extractor"
-                    break
+                    current = getattr(state, resource, 0)
+                    needed = recipe.get(resource, 1)
+                    if current < needed:
+                        target = visible_extractors[resource]
+                        target_name = f"{resource}_extractor"
+                        break
 
         elif state.phase == HarvestPhase.ASSEMBLE:
             if visible_assembler:
@@ -235,6 +221,14 @@ class PhaseExecutor:
                 if state.nav.search_pattern_active:
                     self._logger.info("  🔍 SEARCH PATTERN: Assembler found! Resetting pattern.")
                     state.nav.search_pattern_active = False
+            elif visible_chest:
+                # If assembler not visible, navigate toward chest (usually adjacent to assembler)
+                target = visible_chest
+                target_name = "chest_to_find_assembler"
+                self._logger.info(
+                    f"  👁️  OBS NAV: Assembler not visible, navigating toward chest at obs{visible_chest} "
+                    f"(assembler usually adjacent)"
+                )
 
         elif state.phase == HarvestPhase.DELIVER:
             if visible_chest:
@@ -819,14 +813,28 @@ class PhaseExecutor:
             resource_deficits.append(("silicon", deficit, state.silicon))
 
         # SMART PRIORITY:
-        # Sort ALL needed resources by LARGEST deficit first
-        # This ensures bulk resources (like silicon needing 30) are gathered first
-        # rather than spending time on small deficits while time runs out
-        #
-        # Previous bug: "partial first" strategy caused agent to prioritize
-        # carbon/oxygen (small deficits) over silicon (large deficit), running out of time
-        resource_deficits.sort(key=lambda x: x[1], reverse=True)  # Sort by deficit DESC
-        resource_priority = [r[0] for r in resource_deficits]
+        # 1. HIGHEST: Resources partially gathered (have >0 but <needed) - finish these first!
+        # 2. Resources we have ZERO of (critical - prevents getting stuck)
+        # 3. Sort by deficit amount (how much we still need)
+        partial_inventory = []  # Have some but not enough - finish these first!
+        zero_inventory = []
+
+        for resource_type, deficit, current in resource_deficits:
+            if current > 0:
+                # Already started gathering this resource - prioritize finishing it
+                partial_inventory.append((resource_type, deficit, current))
+            else:
+                # Haven't started yet
+                zero_inventory.append((resource_type, deficit, current))
+
+        # Sort partial-inventory by what's closest to completion (smallest deficit first)
+        # This ensures we finish resources we've started before switching to new ones
+        partial_inventory.sort(key=lambda x: x[1])
+        # Sort zero-inventory by largest deficit first (gather bulk resources first)
+        zero_inventory.sort(key=lambda x: x[1], reverse=True)
+
+        # Build final priority: finish partials first, then start new ones
+        resource_priority = [r[0] for r in partial_inventory] + [r[0] for r in zero_inventory]
 
         self._logger.debug(
             f"  🎯 RESOURCE PRIORITY: {resource_priority} "
@@ -1770,19 +1778,8 @@ class PhaseExecutor:
                             return alt_action, "navigate_to_charger_avoiding_teammate"
                     return action_name, f"navigate_to_charger_{charger_pos}"
                 else:
-                    # Path blocked - track failure count before switching chargers
-                    # PERFORMANCE FIX: Don't clear target immediately - this was causing
-                    # pathfinding to run every step on new targets (10k iterations each time)
-                    state.recharge_failed_attempts = getattr(state, "recharge_failed_attempts", 0) + 1
-
-                    # Only switch chargers after 5 failures (gives time to move around obstacles)
-                    if state.recharge_failed_attempts >= 5:
-                        state.current_recharge_target = None
-                        state.recharge_failed_attempts = 0
-                        self._logger.info(
-                            f"  PATH BLOCKED: Switching chargers after 5 failures (pos={current_pos})"
-                        )
-
+                    # Path blocked - try different charger next time and move now
+                    state.current_recharge_target = None
                     # Don't sit still - move using observation
                     action, reason = self._immediate_observation_move(state, obs, "charger_path_blocked")
                     return action, reason

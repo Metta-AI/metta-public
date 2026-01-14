@@ -14,12 +14,12 @@ console = Console()
 def main():
     console.print("[bold cyan]HarvestPolicy machina_1 Quick Evaluation (Parallel)[/bold cyan]\n")
 
-    console.print("[bold]Running 3 episodes in parallel...[/bold]\n")
+    console.print("[bold]Running 6 episodes in parallel...[/bold]\n")
 
-    # Run 3 episodes with different seeds
+    # Run 6 episodes with different seeds
     results, stats = quick_eval(
         mission_names=["machina_1.open_world"],
-        seeds=[42, 142, 242],
+        seeds=[42, 142, 242, 342, 442, 542],
         console=console,
     )
 
