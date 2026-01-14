@@ -57,7 +57,6 @@ class PhaseExecutor:
         map_manager: "MapManager",
         exploration_manager: "ExplorationManager",
         deadend_manager,  # DeadEndEscapeManager
-        actions,  # PolicyEnvInterface.actions
         move_deltas: dict[str, tuple[int, int]],
         rng,  # random.Random instance for determinism
         logger=None,  # Logger instance (optional)
@@ -72,7 +71,6 @@ class PhaseExecutor:
             map_manager: Map knowledge manager
             exploration_manager: Exploration strategy manager
             deadend_manager: Comprehensive dead-end escape manager
-            actions: Action lookup dict
             move_deltas: Direction to (row, col) delta mapping
             rng: Random number generator for deterministic behavior
             logger: Logger instance for warnings/info
@@ -84,7 +82,6 @@ class PhaseExecutor:
         self.map_manager = map_manager
         self.exploration_manager = exploration_manager
         self.deadend_manager = deadend_manager
-        self.actions = actions
         self.move_deltas = move_deltas
         self._rng = rng
         self._logger = logger if logger is not None else logging.getLogger("PhaseExecutor")
@@ -218,6 +215,10 @@ class PhaseExecutor:
             if visible_assembler:
                 target = visible_assembler
                 target_name = "assembler"
+                # Reset search pattern when assembler found
+                if state.nav.search_pattern_active:
+                    self._logger.info("  🔍 SEARCH PATTERN: Assembler found! Resetting pattern.")
+                    state.nav.search_pattern_active = False
 
         elif state.phase == HarvestPhase.DELIVER:
             if visible_chest:
@@ -301,6 +302,133 @@ class PhaseExecutor:
 
         return None
 
+    def _systematic_search_pattern(
+        self, state: HarvestState, obs: "AgentObservation", reason: str = "systematic_search"
+    ) -> tuple[str, str]:
+        """Execute systematic expanding square spiral search pattern.
+
+        When the agent has all resources but can't find the assembler (position lost),
+        use an expanding square spiral instead of random wandering. This is FAR more
+        efficient on large maps.
+
+        Pattern: N, E, S, S, W, W, N, N, N, E, E, E, S, S, S, S, ...
+        Each direction is repeated with increasing length: 1,1,2,2,3,3,4,4,...
+
+        Args:
+            state: Current state
+            obs: Current observation
+            reason: Reason for search
+
+        Returns:
+            Tuple of (action_name, reason)
+        """
+        # Observation window size (11×11, centered at index 5)
+        obs_center = 5
+
+        # Initialize search pattern if not active
+        if not state.nav.search_pattern_active:
+            state.nav.search_pattern_active = True
+            state.nav.search_pattern_start_pos = (state.row, state.col)
+            state.nav.search_pattern_steps = 0
+            state.nav.search_pattern_direction_idx = 0  # Start going North
+            state.nav.search_pattern_leg_length = 1
+            state.nav.search_pattern_legs_completed = 0
+            self._logger.info(
+                f"  🔍 SEARCH PATTERN: Initialized expanding square spiral from {state.nav.search_pattern_start_pos}"
+            )
+
+        # Define directions: N=0, E=1, S=2, W=3
+        direction_names = ["north", "east", "south", "west"]
+        direction_deltas = [(-1, 0), (0, 1), (1, 0), (0, -1)]  # N, E, S, W
+
+        # Get current direction
+        direction_name = direction_names[state.nav.search_pattern_direction_idx]
+        dr, dc = direction_deltas[state.nav.search_pattern_direction_idx]
+
+        # Check if direction is blocked using observation
+        check_r = obs_center + dr
+        check_c = obs_center + dc
+        is_blocked = False
+
+        if obs.tokens:
+            for tok in obs.tokens:
+                if tok.feature.name == "tag" and tok.location == (check_r, check_c):
+                    tag_name = self.tag_names.get(tok.value, "").lower()
+                    if "wall" in tag_name:
+                        is_blocked = True
+                        break
+
+        # If blocked, try alternative directions
+        if is_blocked:
+            self._logger.warning(
+                f"  🔍 SEARCH PATTERN: {direction_name} blocked, trying alternatives"
+            )
+            # Try other directions in order
+            for alt_idx in [(state.nav.search_pattern_direction_idx + 1) % 4,
+                           (state.nav.search_pattern_direction_idx + 3) % 4,
+                           (state.nav.search_pattern_direction_idx + 2) % 4]:
+                alt_name = direction_names[alt_idx]
+                alt_dr, alt_dc = direction_deltas[alt_idx]
+                alt_check_r = obs_center + alt_dr
+                alt_check_c = obs_center + alt_dc
+
+                alt_blocked = False
+                if obs.tokens:
+                    for tok in obs.tokens:
+                        if tok.feature.name == "tag" and tok.location == (alt_check_r, alt_check_c):
+                            tag_name = self.tag_names.get(tok.value, "").lower()
+                            if "wall" in tag_name:
+                                alt_blocked = True
+                                break
+
+                if not alt_blocked:
+                    direction_name = alt_name
+                    self._logger.info(f"  🔍 SEARCH PATTERN: Using alternative direction {alt_name}")
+                    # Don't update pattern state - just skip this step
+                    return direction_name, f"{reason}_alt_{alt_name}"
+
+            # All directions blocked - this should be rare
+            self._logger.error("  🔍 SEARCH PATTERN: All directions blocked!")
+            return "noop", f"{reason}_all_blocked"
+
+        # Execute move in current direction
+        state.nav.search_pattern_steps += 1
+
+        # Check if we've completed the current leg
+        if state.nav.search_pattern_steps >= state.nav.search_pattern_leg_length:
+            # Move to next direction (turn right in spiral)
+            state.nav.search_pattern_direction_idx = (state.nav.search_pattern_direction_idx + 1) % 4
+            state.nav.search_pattern_steps = 0
+            state.nav.search_pattern_legs_completed += 1
+
+            # Every 2 legs, increase the leg length (1,1,2,2,3,3,4,4,...)
+            if state.nav.search_pattern_legs_completed % 2 == 0:
+                state.nav.search_pattern_leg_length += 1
+
+            self._logger.debug(
+                f"  🔍 SEARCH PATTERN: Completed leg {state.nav.search_pattern_legs_completed}, "
+                f"new direction={direction_names[state.nav.search_pattern_direction_idx]}, "
+                f"leg_length={state.nav.search_pattern_leg_length}"
+            )
+
+        # Reset search pattern if we've searched too far (100 steps = 10×10 area)
+        # At this point, try relocalization instead
+        if state.nav.search_pattern_legs_completed >= 40:
+            self._logger.warning(
+                "  🔍 SEARCH PATTERN: Searched 100+ cells without finding assembler, "
+                "resetting pattern and trying relocalization"
+            )
+            state.nav.search_pattern_active = False
+            # Fall back to immediate observation move
+            return self._immediate_observation_move(state, obs, f"{reason}_pattern_exhausted")
+
+        self._logger.debug(
+            f"  🔍 SEARCH PATTERN: Moving {direction_name} (leg {state.nav.search_pattern_legs_completed+1}, "
+            f"step {state.nav.search_pattern_steps}/{state.nav.search_pattern_leg_length})"
+        )
+
+        return direction_name, f"{reason}_spiral_{direction_name}_leg{state.nav.search_pattern_legs_completed}"
+
     def _has_all_resources(self, state: HarvestState) -> bool:
         """Check if agent has all resources needed for crafting.
 
@@ -376,6 +504,18 @@ class PhaseExecutor:
         # that pathfinding walks into walls repeatedly (82% move failure!)
         # Observation-driven nav checks for walls and avoids them
         if state.belief.position.confidence < 0.30:
+            # Note: If position confidence improved, reset search pattern so we can use normal nav
+            pass  # Logic below handles low confidence case
+        else:
+            # Position confidence is good - reset search pattern if active
+            if state.nav.search_pattern_active:
+                self._logger.info(
+                    f"  🔍 SEARCH PATTERN: Position confidence improved to "
+                    f"{state.belief.position.confidence:.2f}, resetting pattern"
+                )
+                state.nav.search_pattern_active = False
+
+        if state.belief.position.confidence < 0.30:
             # SPECIAL CASE: In ASSEMBLE phase with all resources and known assembler,
             # try "blind navigation" toward assembler even with position lost
             # The stored position might be slightly wrong, but moving in the general direction
@@ -399,9 +539,10 @@ class PhaseExecutor:
                     obs_nav_action = self._observation_driven_navigation(state, obs)
                     if obs_nav_action:
                         return obs_nav_action
-                    # Assembler not visible - explore to find it
-                    self._logger.warning("  🔍 Assembler not visible, exploring to find it")
-                    return self._immediate_observation_move(state, obs, "exploring_for_assembler")
+                    # Assembler not visible - use SYSTEMATIC search pattern instead of random wandering
+                    # On large maps, random wandering is catastrophically inefficient
+                    self._logger.warning("  🔍 Assembler not visible, using systematic search pattern")
+                    return self._systematic_search_pattern(state, obs, "searching_for_assembler")
 
                 assembler_r, assembler_c = state.discovery.stations.assembler
                 dr = assembler_r - state.row
@@ -797,7 +938,7 @@ class PhaseExecutor:
             elif distance == 1:
                 # We're ADJACENT to the extractor - MOVE INTO it to extract
                 # In cogames, you extract by walking into the extractor cell
-                action = move_into_cell(state, extractor_pos, actions=self.actions, move_deltas=self.move_deltas)
+                action = move_into_cell(state, extractor_pos, move_deltas=self.move_deltas)
                 state.using_object_this_step = True  # Prevent position update
                 return (
                     action.name,
@@ -1246,14 +1387,33 @@ class PhaseExecutor:
             manhattan_dist = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
 
             # CRITICAL: Handle case where we're ON the assembler (distance == 0)
-            # The game should craft when we move INTO the assembler, but if we're already on it,
-            # use noop to trigger the crafting protocol
-            if manhattan_dist == 0:
-                self._logger.info(f"  🔧 ON ASSEMBLER: At {assembler_pos}, using noop to craft")
-                return "noop", f"crafting_on_assembler_{assembler_pos}"
+            # IMPORTANT: The assembler's onUse() only works when the agent is in a SURROUNDING position
+            # (manhattan_dist == 1), NOT when standing ON the assembler itself. The assembler checks
+            # get_surrounding_agents() which looks at the 8 adjacent cells, not the center cell.
+            # If we're ON the assembler, we must move off to an adjacent cell first.
+            #
+            # POSITION TRUST CHECK: Only trust manhattan_dist==0 if belief confidence is reasonable.
+            position_confidence = state.belief.position.confidence if state.belief else 0.0
+            if manhattan_dist == 0 and position_confidence >= 0.3:
+                # Move off the assembler to an adjacent position so we can interact with it
+                self._logger.info(
+                    f"  🔧 ON ASSEMBLER: At {assembler_pos}, moving off to adjacent cell to craft "
+                    f"(belief_conf={position_confidence:.2f})"
+                )
+                # Try to move in any valid direction to get adjacent
+                return "move_north", f"moving_off_assembler_to_craft_{assembler_pos}"
+            elif manhattan_dist == 0 and position_confidence < 0.3:
+                # Position unreliable - DON'T trust the "on assembler" calculation!
+                # Force navigation to re-establish position confidence
+                self._logger.warning(
+                    f"  ⚠️ POSITION UNTRUSTED: manhattan_dist=0 but belief_conf={position_confidence:.2f} is too low. "
+                    f"Forcing navigation to assembler {assembler_pos} to verify position."
+                )
+                # Fall through to navigation logic below
 
             # If we're adjacent (distance == 1), try direct move into assembler
-            if manhattan_dist == 1:
+            # POSITION TRUST CHECK: Only use direct move if we trust our position
+            if manhattan_dist == 1 and position_confidence >= 0.3:
                 # VIBE COORDINATION: Check if we need teammates with matching vibes
                 # This is required for missions like vibe_check where protocols need ≥2 matching vibes
                 # IMPORTANT: Only enforce coordination if we have teammates (don't block solo missions)
@@ -1539,8 +1699,30 @@ class PhaseExecutor:
             state.current_recharge_target = charger_pos
 
         if charger_pos:
-            # Check if we're adjacent to charger
-            if self.station_finder.is_adjacent_to_station(current_pos, charger_pos):
+            # CRITICAL: Check observation to see if we're ACTUALLY on/near a charger
+            # When position is lost (belief_conf=0.00), current_pos is wrong, so we can't rely on it
+            # Instead, check if charger is visible in observation at agent's position or adjacent
+            obs_center = 5  # Agent is always at (5,5) in 11×11 observation
+            charger_at_or_near_agent_in_obs = False
+
+            if obs.tokens:
+                for tok in obs.tokens:
+                    if tok.feature.name == "tag":
+                        tag_name = self.tag_names.get(tok.value, "").lower()
+                        if "charger" in tag_name:
+                            obs_r, obs_c = tok.location
+                            # Check if charger is at agent position or adjacent (distance ≤ 1)
+                            distance = abs(obs_r - obs_center) + abs(obs_c - obs_center)
+                            if distance <= 1:
+                                charger_at_or_near_agent_in_obs = True
+                                break
+
+            if charger_at_or_near_agent_in_obs:
+                # Charger visible at/near agent in observation - STAY PUT to recharge!
+                self._logger.debug("  🔋 RECHARGE: Charger visible in observation, using NOOP to recharge")
+                return "noop", "recharging_at_charger_obs"
+            # Check if we're adjacent to charger (using potentially incorrect position estimate)
+            elif self.station_finder.is_adjacent_to_station(current_pos, charger_pos):
                 # Use NOOP when adjacent to recharge
                 # The charger interaction happens automatically when adjacent
                 return "noop", "recharging_at_charger"
@@ -1725,17 +1907,51 @@ class PhaseExecutor:
                 )
                 return self._immediate_observation_move(state, obs, f"smart_assemble_recovery_stuck_{recovery_duration}s")
 
-        assembler_pos = state.discovery.stations.assembler
-        if not assembler_pos:
-            return None  # Assembler not discovered
-
+        # CRITICAL: Check observation for assembler FIRST - there may be multiple assemblers
+        # and we might be at a different one than the stored position
         current_pos = (state.row, state.col)
+        obs_assembler_pos = self.station_finder.find_assembler_in_observation(obs, self.tag_names, current_pos)
+
+        if obs_assembler_pos:
+            assembler_pos = obs_assembler_pos
+            self._logger.debug(f"  🧠 SMART ASSEMBLE RECOVERY: Using observation assembler at {assembler_pos}")
+            # Update discovery if this is a different assembler
+            if state.discovery.stations.assembler != assembler_pos:
+                self._logger.info(
+                    f"  🧠 SMART ASSEMBLE RECOVERY: Found different assembler {assembler_pos} "
+                    f"(was {state.discovery.stations.assembler})"
+                )
+                DiscoveryStateManager.set_station(state.discovery, "assembler", assembler_pos)
+        else:
+            # CRITICAL: No assembler visible in observation!
+            # If we're supposedly close to stored assembler but can't see it, the stored position is likely WRONG
+            # (discovered when position belief was inaccurate). Don't blindly try to craft there.
+            stored_pos = state.discovery.stations.assembler
+            if stored_pos:
+                stored_dist = abs(current_pos[0] - stored_pos[0]) + abs(current_pos[1] - stored_pos[1])
+                if stored_dist <= 2:
+                    # We're supposedly adjacent/close but can't see the assembler - stored position is WRONG!
+                    self._logger.warning(
+                        f"  🧠 SMART ASSEMBLE RECOVERY: Can't see assembler at stored pos {stored_pos} "
+                        f"(dist={stored_dist}). Position may be wrong - clearing discovery."
+                    )
+                    DiscoveryStateManager.set_station(state.discovery, "assembler", None)
+                    return None  # Force exploration to find the real assembler
+                else:
+                    # We're far from stored assembler - use it for navigation
+                    assembler_pos = stored_pos
+            else:
+                return None  # Assembler not discovered
+
         manhattan_dist = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
 
-        # If we're ON the assembler, craft
+        # If we're ON the assembler, we need to move off to an adjacent cell
+        # The assembler's onUse() only works from surrounding positions, not from ON the assembler
         if manhattan_dist == 0:
-            self._logger.info(f"  🧠 SMART ASSEMBLE RECOVERY: ON assembler at {assembler_pos}, crafting")
-            return "noop", f"smart_recovery_crafting_on_assembler_{assembler_pos}"
+            self._logger.info(
+                f"  🧠 SMART ASSEMBLE RECOVERY: ON assembler at {assembler_pos}, moving off to adjacent cell"
+            )
+            return "move_north", f"smart_recovery_moving_off_assembler_{assembler_pos}"
 
         # If we're adjacent to assembler, move into it
         if manhattan_dist == 1:

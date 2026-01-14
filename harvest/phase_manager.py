@@ -138,18 +138,28 @@ class PhaseManager:
         # CRITICAL: If in ASSEMBLE phase with all resources, DON'T recharge!
         # Agent just escaped RECHARGE via opportunistic crafting - let it complete crafting first!
         # Otherwise it will yo-yo between ASSEMBLE and RECHARGE forever
-        # BUT: Only skip recharge if energy >= 20 (enough buffer for navigation)
-        # Otherwise agent can't navigate anyway and will get stuck
+        # BUT: Only skip recharge if energy >= threshold (enough buffer for navigation)
+        # EXCEPTION: If adjacent to assembler, even energy=1 is enough to craft!
         if state.phase == HarvestPhase.ASSEMBLE and self._has_crafting_resources(state):
-            if state.energy >= 20:  # Only skip recharge if above threshold with buffer
+            # Check if we're adjacent to the assembler (distance <= 2)
+            assembler_pos = state.discovery.stations.assembler
+            adjacent_to_assembler = False
+            if assembler_pos:
+                distance = abs(state.row - assembler_pos[0]) + abs(state.col - assembler_pos[1])
+                adjacent_to_assembler = distance <= 2  # Within 2 cells = can reach with 1-2 moves
+
+            # Use lower threshold if we're close to assembler
+            energy_threshold = 3 if adjacent_to_assembler else 20
+
+            if state.energy >= energy_threshold:
                 self._logger.info(
-                    f"  PHASE: In ASSEMBLE with all resources (energy={state.energy}), "
-                    "skipping recharge to complete crafting first!"
+                    f"  PHASE: In ASSEMBLE with all resources (energy={state.energy}, "
+                    f"near_assembler={adjacent_to_assembler}), skipping recharge to complete crafting first!"
                 )
                 return False
             else:
                 self._logger.warning(
-                    f"  PHASE: In ASSEMBLE but energy={state.energy} is too low, "
+                    f"  PHASE: In ASSEMBLE but energy={state.energy} is too low (need {energy_threshold}), "
                     "entering RECHARGE despite having resources!"
                 )
 
@@ -253,18 +263,47 @@ class PhaseManager:
             # If stuck for 30 steps with all resources, transition to ASSEMBLE
             # Require at least 30 energy to navigate (provides buffer for 20-25 moves)
             # Previous bugs: energy > 1 was too low (phase thrashing), energy > 10 still too low
+            # BUT: If stuck for 100+ steps with resources, LOWER threshold to escape recharge limbo
+            # This handles the case where agent is lost (belief_conf=0.00) and can't accumulate energy
+            min_energy_threshold = 30
+            if steps_in_recharge > 200:
+                # DESPERATE: Stuck for 200+ steps - accept any energy > 1
+                min_energy_threshold = 2
+                self._logger.error(
+                    f"  🚨 RECHARGE LIMBO (DESPERATE): Stuck for {steps_in_recharge} steps with resources, "
+                    f"lowering energy threshold to {min_energy_threshold} to force escape!"
+                )
+            elif steps_in_recharge > 100:
+                # Stuck for a LONG time - lower threshold to break out
+                min_energy_threshold = 10
+                self._logger.warning(
+                    f"  ⚠️  RECHARGE LIMBO: Stuck for {steps_in_recharge} steps with resources, "
+                    f"lowering energy threshold to {min_energy_threshold} to escape"
+                )
+
             if (
                 steps_in_recharge > 30  # Increased from 20 to 30 to allow more charging time
                 and has_resources
-                and state.energy >= 30  # Changed from > 10 to >= 30 for navigation buffer
-                and state.discovery.stations.assembler is not None
-                and state.assembler_blocked_until_step <= state.step_count
+                and state.energy >= min_energy_threshold  # Variable threshold based on how stuck we are
             ):
-                self._logger.info(
-                    f"  PHASE: Opportunistic crafting (30+ steps) - stuck in RECHARGE for {steps_in_recharge} steps "
-                    f"with full resources (energy={state.energy}). Transitioning to ASSEMBLE."
-                )
-                return HarvestPhase.ASSEMBLE
+                # Check if assembler is known and not blocked
+                if (
+                    state.discovery.stations.assembler is not None
+                    and state.assembler_blocked_until_step <= state.step_count
+                ):
+                    # Assembler known - go craft!
+                    self._logger.info(
+                        f"  PHASE: Opportunistic crafting ({steps_in_recharge} steps) - stuck in RECHARGE for {steps_in_recharge} steps "
+                        f"with full resources (energy={state.energy}, threshold={min_energy_threshold}). Transitioning to ASSEMBLE."
+                    )
+                    return HarvestPhase.ASSEMBLE
+                else:
+                    # Assembler unknown or blocked - explore to find it!
+                    self._logger.warning(
+                        f"  PHASE: Opportunistic exploration ({steps_in_recharge} steps) - stuck in RECHARGE with all resources "
+                        f"but assembler unknown! (energy={state.energy}). Transitioning to GATHER to re-discover assembler."
+                    )
+                    return HarvestPhase.GATHER
 
             # Already recharging - stay until fully charged
             if not self.should_exit_recharge(state, mission_profile):
