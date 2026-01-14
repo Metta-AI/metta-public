@@ -30,6 +30,20 @@ def train(
     if eval_variants is None:
         eval_variants = variants
 
+    if teacher is None:
+        bc_steps = 2_500_000_000
+        anneal_steps = 3_000_000_000
+        teacher = TeacherConfig(
+            policy_uri="metta://policy/dinky:v15",
+            mode="sliced_cloner",
+            steps=bc_steps + anneal_steps,
+            teacher_led_proportion=0.0,
+            student_led_proportion=1.0,
+            anneal_start_step=bc_steps,
+            ppo_begin_step=0,
+            kwargs={"restrict_ppo_to_ppo_mask": False},
+        )
+
     tt = train_single_mission(
         mission="machina_1.open_world",
         num_cogs=num_cogs,
@@ -44,7 +58,7 @@ def train(
 
     # Explicitly keep full vibe/action definitions so saved checkpoints remain compatible.
     env_cfg = tt.training_env.curriculum.task_generator.env
-    env_cfg.game.max_steps = 1000
+    env_cfg.game.max_steps = 10000
     env_cfg.game.vibe_names = [v.name for v in vibes.VIBES]
     change_vibe = getattr(env_cfg.game.actions, "change_vibe", None)
     if change_vibe is not None:
@@ -61,7 +75,7 @@ def train(
         mission="machina_1.open_world",
         variants=eval_variant_names or None,
     )
-    eval_env.game.max_steps = 1000
+    eval_env.game.max_steps = 10000
     tt.evaluator.simulations = [
         SimulationConfig(
             suite="cogs_vs_clips",
