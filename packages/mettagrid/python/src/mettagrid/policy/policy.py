@@ -67,7 +67,6 @@ class MultiAgentPolicy(metaclass=PolicyRegistryMeta):
 
     def __init__(self, policy_env_info: PolicyEnvInterface, device: str = "cpu", **kwargs: Any):
         self._policy_env_info = policy_env_info
-        self._actions = policy_env_info.actions
 
     @abstractmethod
     def agent_policy(self, agent_id: int) -> AgentPolicy:
@@ -267,7 +266,7 @@ class StatefulAgentPolicy(AgentPolicy, Generic[StateType]):
 
     def _initialize_state(self, simulation: Optional[Simulation]) -> None:
         self._simulation = simulation
-        self._base_policy.reset(simulation)  # Pass simulation to base policy
+        self._base_policy.reset(simulation)  # Pass simulation to base policy for deterministic seeding
         self._state = self._base_policy.initial_agent_state()
         self._agent_states.clear()
         self._state_initialized = True

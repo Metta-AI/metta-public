@@ -270,23 +270,42 @@ class Simulation:
     def _seeded_map_builder(self, map_builder: MapBuilderConfig) -> MapBuilderConfig:
         if not hasattr(map_builder, "seed"):
             return map_builder
-        if map_builder.seed is None:
-            return map_builder
         if self._simulator is None:
             return map_builder
+
+        # When deterministic mode enabled and map seed is None,
+        # use episode seed for map generation (ensures reproducible maps)
+        if map_builder.seed is None:
+            if not self._simulator._deterministic:
+                return map_builder  # Keep None for non-deterministic maps
+            # Use episode seed as base when config doesn't specify one
+            base_seed = self._seed
+        else:
+            base_seed = map_builder.seed
+
         map_builder = map_builder.model_copy(deep=True)
-        map_builder.seed = self._simulator.next_map_seed(map_builder.seed)
+        map_builder.seed = self._simulator.next_map_seed(base_seed)
         return map_builder
 
 
 class Simulator:
-    def __init__(self, maps_cache_size: Optional[int] = None):
+    def __init__(self, maps_cache_size: Optional[int] = None, deterministic: bool = True):
+        """Initialize simulator.
+
+        Args:
+            maps_cache_size: Number of maps to cache per configuration
+            deterministic: If True, same episode seed always produces same map sequence.
+                          If False, map seeds increment globally (useful for curriculum learning
+                          where you want variety even with same config).
+        """
         self._maps_cache = None
         self._maps_cache_size = maps_cache_size
         if maps_cache_size is not None:
             self._maps_cache = get_shared_cache(maps_per_key=maps_cache_size)
 
         self._map_seed_offset = 0
+        self._last_episode_seed: Optional[int] = None
+        self._deterministic = deterministic
         self._config_invariants = None
         self._event_handlers = []
         self._current_simulation = None
@@ -297,6 +316,12 @@ class Simulator:
     def new_simulation(
         self, config: mettagrid_config.MettaGridConfig, seed: int = 0, buffers: Optional[Buffers] = None
     ) -> Simulation:
+        # Reset map offset when episode seed changes (if deterministic mode enabled)
+        # This ensures same seed always produces same map sequence for reproducible evaluation
+        if self._deterministic and self._last_episode_seed != seed:
+            self._map_seed_offset = 0
+            self._last_episode_seed = seed
+
         # Initialize invariants on first simulation
         if self._config_invariants is None:
             self._config_invariants = self._compute_config_invariants(config)
