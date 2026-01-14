@@ -31,14 +31,19 @@ PYTHON_PACKAGE_DIR = PROJECT_ROOT / "python" / "src" / "mettagrid"
 METTASCOPE_PACKAGE_DIR = PYTHON_PACKAGE_DIR / "nim" / "mettascope"
 
 
-def cmd(cmd: str) -> None:
+def cmd(cmd: str, retries: int = 1) -> None:
     """Run a command and raise an error if it fails."""
-    print(f"Running: {cmd}")
-    result = subprocess.run(cmd.split(), cwd=METTASCOPE_DIR, capture_output=True, text=True)
-    print(result.stderr, file=sys.stderr)
-    print(result.stdout, file=sys.stderr)
-    if result.returncode != 0:
-        raise RuntimeError(f"Mettascope build failed: {cmd}")
+    for attempt in range(retries):
+        if attempt > 0:
+            print(f"Retry {attempt}/{retries - 1} for: {cmd}")
+        else:
+            print(f"Running: {cmd}")
+        result = subprocess.run(cmd.split(), cwd=METTASCOPE_DIR, capture_output=True, text=True)
+        print(result.stderr, file=sys.stderr)
+        print(result.stdout, file=sys.stderr)
+        if result.returncode == 0:
+            return
+    raise RuntimeError(f"Mettascope build failed: {cmd}")
 
 
 def _run_bazel_build() -> None:
@@ -206,7 +211,7 @@ def _run_mettascope_build(copy_bindings: bool = False) -> None:
 
     print(f"Building mettascope from {METTASCOPE_DIR}")
 
-    cmd("nimby sync -g nimby.lock")
+    cmd("nimby sync -g nimby.lock", retries=3)
     cmd("nim c bindings/bindings.nim")
 
     print("Successfully built mettascope")
