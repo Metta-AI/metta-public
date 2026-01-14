@@ -290,14 +290,6 @@ class Simulation:
 
 class Simulator:
     def __init__(self, maps_cache_size: Optional[int] = None, deterministic: bool = True):
-        """Initialize simulator.
-
-        Args:
-            maps_cache_size: Number of maps to cache per configuration
-            deterministic: If True, same episode seed always produces same map sequence.
-                          If False, map seeds increment globally (useful for curriculum learning
-                          where you want variety even with same config).
-        """
         self._maps_cache = None
         self._maps_cache_size = maps_cache_size
         if maps_cache_size is not None:
