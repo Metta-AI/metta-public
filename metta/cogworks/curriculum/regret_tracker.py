@@ -111,7 +111,7 @@ class RegretTracker:
             # First observation - initialize EMA with actual value
             new_ema_regret = regret
         else:
-            alpha = min(1.0, self.regret_ema_timescale * new_completion_count)
+            alpha = self.regret_ema_timescale
             new_ema_regret = (1 - alpha) * old_ema_regret + alpha * regret
 
         self._task_regret[task_id] = (

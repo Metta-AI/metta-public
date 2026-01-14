@@ -37,6 +37,7 @@ class RegretLearningProgressConfig(CurriculumAlgorithmConfig):
 
     # Task management
     min_samples_for_lp: int = 2  # Min samples before computing learning progress
+    memory: int = 25  # Number of recent outcomes to keep per task
     max_memory_tasks: int = 1000
     max_slice_axes: int = 3
     enable_detailed_slice_logging: bool = False
@@ -390,8 +391,7 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
             # Add regret outcome
             self._regret_outcomes[task_id].append(regret)
             # Maintain memory limit (use same memory as learning progress)
-            memory_limit = getattr(self.hypers, "memory", 25)
-            self._regret_outcomes[task_id] = self._regret_outcomes[task_id][-memory_limit:]
+            self._regret_outcomes[task_id] = self._regret_outcomes[task_id][-self.hypers.memory :]
 
             # Update counter
             if task_id not in self._counter:
