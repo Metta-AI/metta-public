@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from .discovery_state_manager import DiscoveryStateManager
 from .nav_state_manager import NavigationStateManager
 
 if TYPE_CHECKING:
@@ -131,7 +130,9 @@ class PositionTracker:
 
                 # DON'T clear discoveries even on severe drift - agents must remember resources
                 if distance > 10:
-                    self._logger.warning(f"  TRIANGULATION: Severe drift ({distance} cells) but keeping discovered objects")
+                    self._logger.warning(
+                        f"  TRIANGULATION: Severe drift ({distance} cells) but keeping discovered objects"
+                    )
 
             # Store landmarks for next step's verification
             self._store_landmarks(state, obs, tag_names)

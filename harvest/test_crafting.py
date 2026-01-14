@@ -7,9 +7,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from cogames.cli.mission import get_mission
-from mettagrid.simulator.rollout import Rollout
-from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 from harvest.harvest_policy import HarvestPolicy
+from mettagrid.policy.policy_env_interface import PolicyEnvInterface
+from mettagrid.simulator.rollout import Rollout
 
 
 def test_crafting():
@@ -47,7 +47,7 @@ def test_crafting():
 
     # Final check
     stats = rollout._sim.episode_stats
-    print(f"\nFinal stats after 5000 steps:")
+    print("\nFinal stats after 5000 steps:")
     print(f"  {stats}")
 
     # Check if hearts were crafted (using correct stat keys)

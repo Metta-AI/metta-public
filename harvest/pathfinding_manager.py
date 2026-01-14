@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
+from mettagrid.simulator import Action
+
 from .map import MapCellType
 from .nav_state_manager import NavigationStateManager
 from .pathfinding import shortest_path
@@ -15,8 +17,6 @@ from .pathfinding_fast import compute_goal_cells_fast
 from .types import CellType
 
 if TYPE_CHECKING:
-    from mettagrid.simulator import Action
-
     from .state import HarvestState
 
 
@@ -33,18 +33,15 @@ class PathfindingManager:
     def __init__(
         self,
         logger,
-        actions: dict[str, Action],
         move_deltas: dict[str, tuple[int, int]],
     ):
         """Initialize pathfinding manager.
 
         Args:
             logger: Logger instance
-            actions: Action lookup dict
             move_deltas: Direction to (row, col) delta mapping
         """
         self._logger = logger
-        self._actions = actions
         self._move_deltas = move_deltas
 
     def find_path_to_goal(
@@ -232,7 +229,7 @@ class PathfindingManager:
         if direction is None:
             return None
 
-        return self._actions[direction]
+        return Action(name=f"move_{direction}")
 
     def _delta_to_direction(self, dr: int, dc: int) -> Optional[str]:
         """Convert position delta to direction name.
@@ -305,7 +302,7 @@ class PathfindingManager:
 
         # Check if target is traversable
         if map_manager.is_traversable(target_r, target_c):
-            return self._actions[direction]
+            return Action(name=f"move_{direction}")
 
         return None
 

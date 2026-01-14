@@ -15,7 +15,6 @@ ineffective navigation strategies.
 
 from __future__ import annotations
 
-import random
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Optional
 

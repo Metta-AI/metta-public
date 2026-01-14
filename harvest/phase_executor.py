@@ -14,17 +14,16 @@ and avoiding collisions with teammates.
 """
 
 import logging
-import random
 from typing import TYPE_CHECKING, Optional
 
 from .constants import RecoveryThresholds
 from .discovery_state_manager import DiscoveryStateManager
+from .map import MapCellType
 from .pathfinding_manager import PathfindingManager
 from .recovery import NavigationRecoveryManager
 from .state import ExtractorRevisit, HarvestPhase, HarvestState
 from .station_finder import StationFinder
 from .team_coordinator import TeamCoordinator
-from .map import MapCellType
 from .types import CellType
 from .utils import move_into_cell
 
@@ -125,11 +124,13 @@ class PhaseExecutor:
         # CRITICAL: If we haven't moved for 3+ steps, the normal target-seeking is failing
         # Try ALL four directions to find one that's actually clear
         if state.nav.consecutive_failed_moves >= 3:
-            self._logger.warning(f"  👁️  OBS NAV: Stuck for {state.nav.consecutive_failed_moves} steps, trying all directions")
+            self._logger.warning(
+                f"  👁️  OBS NAV: Stuck for {state.nav.consecutive_failed_moves} steps, "
+                f"trying all directions"
+            )
 
             # Try each direction and check if it's blocked
             directions = ["north", "south", "east", "west"]
-            import random
             self._rng.shuffle(directions)
 
             for direction in directions:
@@ -850,7 +851,8 @@ class PhaseExecutor:
                                 del state.discovery.extractors_to_revisit[extractor.position]
                                 self._logger.info(
                                     f"  ♻️  REVISIT: Extractor at {extractor.position} ({resource_type}) "
-                                    f"ready after {state.step_count - revisit_info.revisit_after_step + 500} step cooldown"
+                                    f"ready after {state.step_count - revisit_info.revisit_after_step + 500} "
+                                    f"step cooldown"
                                 )
                             else:
                                 # Not ready yet - skip for now
@@ -1936,7 +1938,9 @@ class PhaseExecutor:
                     f"  🧠 SMART ASSEMBLE RECOVERY: Stuck for {recovery_duration} steps despite high confidence, "
                     "using observation-based movement"
                 )
-                return self._immediate_observation_move(state, obs, f"smart_assemble_recovery_stuck_{recovery_duration}s")
+                return self._immediate_observation_move(
+                    state, obs, f"smart_assemble_recovery_stuck_{recovery_duration}s"
+                )
 
         # CRITICAL: Check observation for assembler FIRST - there may be multiple assemblers
         # and we might be at a different one than the stored position
@@ -2053,53 +2057,18 @@ class PhaseExecutor:
             else:
                 abundant_extractors.append(extractor)
 
-        # COOLDOWN-AWARE FILTERING: Track unavailable extractors for revisit
-        available_scarce = []
-        available_abundant = []
-        unavailable_for_revisit = []
-
-        for extractor in scarce_extractors:
-            if extractor.cooldown_remaining > 0:
-                # Scarce resource on cooldown - schedule revisit
-                revisit_step = state.step_count + extractor.cooldown_remaining
-                DiscoveryStateManager.add_extractor_to_revisit(
-                    state.discovery,
-                    extractor.position,
-                    ExtractorRevisit(
-                        position=extractor.position,
-                        resource_type=extractor.resource_type,
-                        revisit_after_step=revisit_step,
-                    ),
-                )
-                unavailable_for_revisit.append(extractor)
-            else:
-                available_scarce.append(extractor)
-
-        for extractor in abundant_extractors:
-            if extractor.cooldown_remaining <= 0:
-                available_abundant.append(extractor)
-
-        # Log revisit scheduling
-        if unavailable_for_revisit:
-            for ext in unavailable_for_revisit:
-                resource = ext.resource_type.replace("_a", "")
-                self._logger.info(
-                    f"  ⏰ Scheduled {resource} extractor at {ext.position} "
-                    f"for revisit in {ext.cooldown_remaining} steps"
-                )
+        # NOTE: Don't filter by cooldown_remaining - the value is unreliable (often shows 255)
+        # The game engine will reject the action if truly on cooldown, and the agent will retry
+        # Just use all available extractors and let the game handle cooldowns
+        available_scarce = scarce_extractors
+        available_abundant = abundant_extractors
 
         # PRIORITY SELECTION: Scarce available > Abundant available > Explore
         candidates = available_scarce if available_scarce else available_abundant
 
         if not candidates:
-            # No extractors available now - check if we should wait for scarce resource
-            if unavailable_for_revisit:
-                # We have scarce resources coming off cooldown - decide wait vs explore
-                min_cooldown = min(ext.cooldown_remaining for ext in unavailable_for_revisit)
-                if min_cooldown <= 20:  # Worth waiting if <20 steps
-                    self._logger.info(f"  ⏳ WAITING: Scarce resource available in {min_cooldown} steps")
-                    return None  # Signal to wait
-            return None  # Signal to explore
+            # No extractors available - signal to explore
+            return None
 
         # INTELLIGENT ROUTING: Score candidates by multiple factors
         def score_extractor(ext) -> float:
@@ -2346,7 +2315,6 @@ class PhaseExecutor:
         Returns:
             Safe direction, or None if all blocked
         """
-        import random
         directions = ["north", "south", "east", "west"]
         self._rng.shuffle(directions)
 

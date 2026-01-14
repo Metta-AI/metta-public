@@ -15,8 +15,8 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..belief import BeliefState
-    from ..state import HarvestState, Position
+    from harvest.belief import BeliefState
+    from harvest.state import HarvestState, Position
 
 
 class StuckPattern(Enum):

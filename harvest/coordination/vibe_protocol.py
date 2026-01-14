@@ -12,8 +12,8 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..state import HarvestState
-    from ..team_coordinator import TeammateState
+    from harvest.state import HarvestState
+    from harvest.team_coordinator import TeammateState
 
 
 class VibeIntent(Enum):
@@ -274,7 +274,7 @@ class VibeProtocol:
         Returns:
             Recommended vibe string
         """
-        from ..state import HarvestPhase
+        from harvest.state import HarvestPhase
 
         # Phase-based defaults
         if state.phase == HarvestPhase.RECHARGE:

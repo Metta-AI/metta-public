@@ -8,10 +8,10 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..state import HarvestState
+    from harvest.state import HarvestState
 
 
 class TaskStatus(Enum):
@@ -258,7 +258,7 @@ class WaitTask(PrimitiveTask):
     """Wait one step (noop)."""
 
     def __init__(self, reason: str = ""):
-        super().__init__(f"wait" + (f"_{reason}" if reason else ""))
+        super().__init__("wait" + (f"_{reason}" if reason else ""))
         self.reason = reason
 
     def is_applicable(self, context: TaskContext) -> bool:

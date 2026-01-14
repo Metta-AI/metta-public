@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import random
-from typing import Literal, Optional, cast
+from typing import Literal, Optional
 
 from mettagrid.policy.policy import (
     MultiAgentPolicy,
@@ -28,11 +28,8 @@ from mettagrid.simulator import Action
 from mettagrid.simulator.interface import AgentObservation
 from mettagrid.simulator.simulator import Simulation
 
-from .adaptation import MissionAdapter, AdaptiveThresholds
-from .belief import BeliefState, BeliefUpdater
-from .coordination import VibeProtocol
-from .planning import HTNPlanner
-from .recovery_unified import RecoveryController
+from .adaptation import AdaptiveThresholds, MissionAdapter
+from .belief import BeliefUpdater
 from .constants import (
     DIRECTION_DELTAS,
     DeadEndThresholds,
@@ -41,6 +38,7 @@ from .constants import (
     PositionTrackingThresholds,
     RecoveryThresholds,
 )
+from .coordination import VibeProtocol
 from .deadend_escape import DeadEndEscapeManager
 from .discovery_state_manager import DiscoveryStateManager
 from .energy import EnergyManager
@@ -58,9 +56,11 @@ from .pathfinding_fast import PathCache
 from .pathfinding_manager import PathfindingManager
 from .phase_executor import PhaseExecutor
 from .phase_manager import PhaseManager
+from .planning import HTNPlanner
 
 # Import newly refactored managers
 from .position_tracker import PositionTracker
+from .recovery_unified import RecoveryController
 from .resources import ResourceManager
 
 # Import state definitions (separate module to avoid circular imports)
@@ -189,7 +189,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             episode_seed = simulation.seed + self._agent_id
             self._rng.seed(episode_seed)
             if self._verbose:
-                self._logger.info(f"  RESET: Reseeded RNG with episode_seed={simulation.seed} + agent_id={self._agent_id} = {episode_seed}")
+                self._logger.info(
+                    f"  RESET: Reseeded RNG with episode_seed={simulation.seed} "
+                    f"+ agent_id={self._agent_id} = {episode_seed}"
+                )
 
     def initial_agent_state(self) -> HarvestState:
         """Initialize state for the agent."""
@@ -245,10 +248,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Set heart_recipe on discovery state (moved from HarvestState to DiscoveryState)
         DiscoveryStateManager.set_heart_recipe(state.discovery, heart_recipe)
 
-        # Initialize belief state for probabilistic position tracking
+        # Initialize belief state position for probabilistic position tracking
         # The belief system tracks UNCERTAIN state (position, object locations)
         # It does NOT track facts like inventory or energy (those are directly observable)
-        state.belief = BeliefState()
         state.belief.position.reset(center, center, variance=25.0, confidence=0.3)
 
         # Initialize MapManager now that we have map dimensions
@@ -772,7 +774,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             # Low confidence - keep station positions, they're probably correct
             self._logger.info(
                 f"  MAP HEAL: Kept station positions (assembler: {state.discovery.stations.assembler}, "
-                f"chest: {state.discovery.stations.chest}) - belief_conf={belief_conf:.2f} too low to trust trap detection"
+                f"chest: {state.discovery.stations.chest}) - belief_conf={belief_conf:.2f} "
+                f"too low to trust trap detection"
             )
 
         # Reset navigation failure counters to give fresh observations a chance
@@ -863,7 +866,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         else:
             # Moving or oscillating - only fully reset if making good progress
             # DON'T reset if agent is actually stuck (high total_steps_without_motion)
-            if same_position_count <= RecoveryThresholds.GOOD_MOVEMENT_THRESHOLD and state.nav.total_steps_without_motion < 10:
+            if (same_position_count <= RecoveryThresholds.GOOD_MOVEMENT_THRESHOLD
+                    and state.nav.total_steps_without_motion < 10):
                 NavigationStateManager.record_successful_move(state.nav, state.step_count)
 
                 # Only exit navigation failure recovery if we've been in recovery for a while AND making progress
@@ -881,10 +885,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         if state.nav.total_steps_without_motion > 100 and state.phase == HarvestPhase.GATHER:
             # Check if inventory changed recently (successful extraction)
             total_inventory = state.carbon + state.oxygen + state.germanium + state.silicon
-            if not hasattr(state, '_last_total_inventory'):
-                state._last_total_inventory = total_inventory
-
-            inventory_changed = (total_inventory != state._last_inventory)
+            inventory_changed = (total_inventory != state._last_total_inventory)
             state._last_total_inventory = total_inventory
 
             # CRITICAL: Check if agent is physically ON an extractor position
@@ -953,12 +954,13 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                             check_r, check_c = agent_row + dr, agent_col + dc
                             if 0 <= check_r < state.map_height and 0 <= check_c < state.map_width:
                                 # Reset cell to unknown (will be re-explored)
-                                if self.map_manager.grid[check_r][check_c] == CellType.OBSTACLE:
-                                    self.map_manager.grid[check_r][check_c] = CellType.UNKNOWN
+                                if self.map_manager.grid[check_r][check_c] == MapCellType.WALL:
+                                    self.map_manager.grid[check_r][check_c] = MapCellType.UNKNOWN
                                     cleared_count += 1
 
                     self._logger.warning(
-                        f"  🗺️  NUCLEAR: Cleared {cleared_count} cells in {clear_radius}-cell radius to force re-exploration"
+                        f"  🗺️  NUCLEAR: Cleared {cleared_count} cells in {clear_radius}-cell "
+                        f"radius to force re-exploration"
                     )
 
                     # Clear all claims and paths

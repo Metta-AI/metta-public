@@ -24,7 +24,7 @@ from .task import (
 )
 
 if TYPE_CHECKING:
-    from ..state import HarvestState
+    from harvest.state import HarvestState
 
 
 class PlanStatus(Enum):
@@ -245,7 +245,7 @@ class HTNPlanner:
                     primitives.extend(sub_primitives)
 
                     if len(primitives) > self.MAX_PLAN_LENGTH:
-                        self._logger.warning(f"  HTN: Plan too long, truncating")
+                        self._logger.warning("  HTN: Plan too long, truncating")
                         break
 
                 if primitives:
@@ -304,7 +304,8 @@ class HTNPlanner:
         if self._urgent_tasks:
             urgent = self._urgent_tasks[0]
             if urgent.is_primitive():
-                action, status = urgent.execute(context)  # type: ignore
+                primitive_urgent = urgent
+                action, status = primitive_urgent.execute(context)
                 if status in (TaskStatus.SUCCEEDED, TaskStatus.FAILED):
                     self._urgent_tasks.popleft()
                 return action, f"urgent:{urgent.name}"
@@ -320,7 +321,7 @@ class HTNPlanner:
 
         # Execute primitive task
         if current.is_primitive():
-            primitive = current  # type: ignore[assignment]
+            primitive: PrimitiveTask = current  # type: ignore[assignment]
             if not primitive.is_applicable(context):
                 # Task not applicable - skip or replan
                 self._current_plan.advance()

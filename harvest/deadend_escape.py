@@ -12,12 +12,12 @@ from __future__ import annotations
 from collections import deque
 from typing import TYPE_CHECKING, Optional
 
+from mettagrid.simulator import Action
+
 from .map import MapCellType
 from .nav_state_manager import NavigationStateManager
 
 if TYPE_CHECKING:
-    from mettagrid.simulator import Action
-
     from .map import MapManager
     from .state import HarvestState
 
@@ -28,18 +28,15 @@ class DeadEndEscapeManager:
     def __init__(
         self,
         logger,
-        actions: dict[str, "Action"],
         move_deltas: dict[str, tuple[int, int]],
     ):
         """Initialize dead-end escape manager.
 
         Args:
             logger: Logger instance
-            actions: Action lookup dict
             move_deltas: Direction to (row, col) delta mapping
         """
         self._logger = logger
-        self._actions = actions
         self._move_deltas = move_deltas
 
     def update_junction_map(self, state: HarvestState, map_manager: MapManager) -> None:
@@ -221,7 +218,7 @@ class DeadEndEscapeManager:
                     f"  ⬅️  BACKTRACK: Moving {direction} toward junction "
                     f"{target_junction} (distance: {distance_to_junction})"
                 )
-                return self._actions[direction]
+                return Action(name=f"move_{direction}")
 
         # Try to follow precomputed path
         if current_pos in backtrack_path:
@@ -234,7 +231,7 @@ class DeadEndEscapeManager:
                 direction = self._delta_to_direction(dr, dc)
                 if direction:
                     self._logger.debug(f"  ⬅️  BACKTRACK: Moving {direction} toward junction {target_junction}")
-                    return self._actions[direction]
+                    return Action(name=f"move_{direction}")
 
         # Position drift detected - move toward junction using Manhattan distance
         # This handles the case where triangulation corrects position mid-backtrack
@@ -248,7 +245,7 @@ class DeadEndEscapeManager:
                     f"  🔄 BACKTRACK: Position drift detected, moving {direction} "
                     f"toward junction {target_junction} (distance: {distance_to_junction})"
                 )
-                return self._actions[direction]
+                return Action(name=f"move_{direction}")
 
         # Too far from junction - give up and let regular navigation take over
         self._logger.warning(

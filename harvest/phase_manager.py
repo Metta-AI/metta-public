@@ -293,15 +293,17 @@ class PhaseManager:
                 ):
                     # Assembler known - go craft!
                     self._logger.info(
-                        f"  PHASE: Opportunistic crafting ({steps_in_recharge} steps) - stuck in RECHARGE for {steps_in_recharge} steps "
-                        f"with full resources (energy={state.energy}, threshold={min_energy_threshold}). Transitioning to ASSEMBLE."
+                        f"  PHASE: Opportunistic crafting ({steps_in_recharge} steps) - "
+                        f"stuck in RECHARGE with full resources (energy={state.energy}, "
+                        f"threshold={min_energy_threshold}). Transitioning to ASSEMBLE."
                     )
                     return HarvestPhase.ASSEMBLE
                 else:
                     # Assembler unknown or blocked - explore to find it!
                     self._logger.warning(
-                        f"  PHASE: Opportunistic exploration ({steps_in_recharge} steps) - stuck in RECHARGE with all resources "
-                        f"but assembler unknown! (energy={state.energy}). Transitioning to GATHER to re-discover assembler."
+                        f"  PHASE: Opportunistic exploration ({steps_in_recharge} steps) - "
+                        f"stuck in RECHARGE with all resources but assembler unknown! "
+                        f"(energy={state.energy}). Transitioning to GATHER to re-discover."
                     )
                     return HarvestPhase.GATHER
 
@@ -330,7 +332,8 @@ class PhaseManager:
                 # Clear the blacklist - agent earned the right to try again
                 steps_remaining = state.assembler_blocked_until_step - state.step_count
                 self._logger.warning(
-                    f"  🔓 UNBLOCKING ASSEMBLER: Had all resources, clearing {steps_remaining}-step blacklist to allow crafting!"
+                    f"  🔓 UNBLOCKING ASSEMBLER: Had all resources, clearing {steps_remaining}-step "
+                    f"blacklist to allow crafting!"
                 )
                 state.assembler_blocked_until_step = 0
 
@@ -346,13 +349,14 @@ class PhaseManager:
                 else:
                     # Position is certain - normal crafting
                     self._logger.info(
-                        f"  ✅ PHASE: Ready to craft! Has resources and assembler at {state.discovery.stations.assembler}"
+                        f"  ✅ PHASE: Ready to craft! Has resources and assembler "
+                        f"at {state.discovery.stations.assembler}"
                     )
                 return HarvestPhase.ASSEMBLE
             else:
                 # Don't have assembler yet, keep gathering to find it
                 self._logger.warning(
-                    f"  ⚠️ NO ASSEMBLER: Have all resources but assembler position unknown!"
+                    "  ⚠️ NO ASSEMBLER: Have all resources but assembler position unknown!"
                 )
                 return HarvestPhase.GATHER
 

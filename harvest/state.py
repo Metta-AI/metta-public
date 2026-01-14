@@ -429,6 +429,12 @@ class NavigationState:
     search_pattern_legs_completed: int = 0  # Number of legs completed
 
 
+def _make_belief_state() -> "BeliefState":
+    """Factory function to create BeliefState, avoiding circular imports."""
+    from .belief.belief_state import BeliefState
+    return BeliefState()
+
+
 @dataclass
 class HarvestState:
     """State for a harvest agent."""
@@ -446,10 +452,9 @@ class HarvestState:
     discovery: DiscoveryState = field(default_factory=DiscoveryState)
 
     # Belief state (probabilistic world model)
-    # NOTE: This is Optional because it's initialized lazily in harvest_policy.py
-    # once the BeliefUpdater is available. The belief system tracks UNCERTAIN state
-    # (position, object locations) - NOT facts like inventory or energy.
-    belief: Optional["BeliefState"] = None
+    # The belief system tracks UNCERTAIN state (position, object locations)
+    # - NOT facts like inventory or energy.
+    belief: "BeliefState" = field(default_factory=_make_belief_state)
 
     # Position (relative to starting position)
     row: int = 0
@@ -538,6 +543,9 @@ class HarvestState:
     # WAITING STATE: Track how long agent has been waiting for extractors
     waiting_for_extractors_since: Optional[int] = None  # Step when agent started waiting (None if not waiting)
     exploration_forced_until_step: int = 0  # Cooldown after forcing exploration (prevent immediate re-wait)
+
+    # EXTREME STUCK RECOVERY: Track inventory for stuck detection
+    _last_total_inventory: int = 0  # Total inventory at last check (for stuck detection)
 
     # TEAM COORDINATION: Multi-agent gameplay support
     team_state: TeamState = TeamState.SOLO

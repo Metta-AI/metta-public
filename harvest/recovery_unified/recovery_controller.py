@@ -22,8 +22,8 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
-    from ..belief import BeliefState
-    from ..state import HarvestState
+    from harvest.belief import BeliefState
+    from harvest.state import HarvestState
 
 from .stuck_evidence import StuckEvidence, StuckPattern
 

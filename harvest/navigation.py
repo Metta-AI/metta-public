@@ -5,7 +5,6 @@ Handles movement, navigation failure detection, and recovery.
 
 from __future__ import annotations
 
-import random
 from typing import TYPE_CHECKING, Optional
 
 from .nav_state_manager import NavigationStateManager

@@ -13,9 +13,8 @@ import logging
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
+    from harvest.state import HarvestState
     from mettagrid.simulator.interface import AgentObservation
-
-    from ..state import HarvestState
 
 from .belief_state import BeliefState
 

@@ -5,7 +5,6 @@ Handles corridor detection, dead-end avoidance, and breadth-first exploration.
 
 from __future__ import annotations
 
-import random
 from typing import TYPE_CHECKING, Optional
 
 from .constants import DIRECTION_DELTAS, DIRECTIONS, OPPOSITE_DIRECTIONS
