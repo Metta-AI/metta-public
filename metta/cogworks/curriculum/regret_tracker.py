@@ -1,10 +1,4 @@
-"""
-Regret tracking component for curriculum algorithms.
-
-Computes and tracks regret (difference from optimal performance) for each task.
-Based on ACCEL paper: "Adversarially Compounding Complexity by Editing Levels"
-Reference: https://accelagent.github.io/
-"""
+"""Regret tracking for curriculum algorithms."""
 
 import time
 from collections import deque
@@ -14,7 +8,7 @@ import numpy as np
 
 
 class RegretTracker:
-    """Tracks regret (optimal_value - achieved_value) for each task."""
+    """Tracks regret (optimal - achieved) per task."""
 
     def __init__(
         self,
@@ -22,83 +16,40 @@ class RegretTracker:
         optimal_value: float = 1.0,
         regret_ema_timescale: float = 0.01,
     ):
-        """Initialize regret tracker.
-
-        Args:
-            max_memory_tasks: Maximum number of tasks to track in memory
-            optimal_value: The optimal/maximum achievable score for tasks
-            regret_ema_timescale: Timescale for exponential moving average of regret
-        """
+        """Initialize regret tracker."""
         self.max_memory_tasks = max_memory_tasks
         self.optimal_value = optimal_value
         self.regret_ema_timescale = regret_ema_timescale
 
-        # Task regret tracking: task_id -> (creation_time, completion_count, total_regret, last_regret, ema_regret)
         self._task_regret: Dict[int, Tuple[float, int, float, float, float]] = {}
-
-        # Task creation order for efficient cleanup
-        self._task_creation_order = deque()  # (timestamp, task_id) pairs
-
-        # Regret history for global statistics
-        self._regret_history = deque(maxlen=1000)  # Recent regret values
-
-        # Regret change tracking (for learning progress integration)
-        # task_id -> (fast_ema_regret, slow_ema_regret, num_updates)
+        self._task_creation_order = deque()
+        self._regret_history = deque(maxlen=1000)
         self._regret_ema: Dict[int, Tuple[float, float, int]] = {}
-
-        # Cached values to avoid expensive recomputation
         self._cached_mean_regret = 0.0
         self._cache_valid = False
 
     def compute_regret(self, score: float) -> float:
-        """Compute regret from a score.
-
-        Args:
-            score: The achieved score (typically in [0, 1])
-
-        Returns:
-            Regret value (optimal_value - score)
-        """
-        # Regret is the gap between optimal and achieved performance
+        """Compute regret from a score."""
         return max(0.0, self.optimal_value - score)
 
     def track_task_creation(self, task_id: int) -> None:
-        """Track when a task is created."""
+        """Track task creation."""
         timestamp = time.time()
-        # Initialize with 0 regret - will be updated with first actual observation
         initial_regret = 0.0
         self._task_regret[task_id] = (timestamp, 0, 0.0, initial_regret, initial_regret)
-
-        # Initialize EMAs with 0 - will be set to first actual regret on first update
         self._regret_ema[task_id] = (0.0, 0.0, 0)
-
         self._task_creation_order.append((timestamp, task_id))
-
-        # Cleanup old tasks if we exceed memory limit
         if len(self._task_regret) > self.max_memory_tasks:
             self._cleanup_old_tasks()
-
-        # Invalidate cache when task structure changes
         self._cache_valid = False
 
     def update_task_performance(self, task_id: int, score: float) -> None:
-        """Update task regret with new completion score.
-
-        Args:
-            task_id: Task identifier
-            score: Achieved score on this task completion
-        """
-        # Ensure task exists in memory
+        """Update task regret with new completion score."""
         if task_id not in self._task_regret:
             self.track_task_creation(task_id)
-
-        # Compute regret for this score
         regret = self.compute_regret(score)
-
-        # Update regret tracking
         task_data = self._task_regret.get(task_id)
         if task_data is None:
-            # Task was removed between check and access - recreate it
             self.track_task_creation(task_id)
             task_data = self._task_regret[task_id]
 
@@ -106,9 +57,7 @@ class RegretTracker:
         new_completion_count = completion_count + 1
         new_total_regret = total_regret + regret
 
-        # Update EMA regret
         if completion_count == 0:
-            # First observation - initialize EMA with actual value
             new_ema_regret = regret
         else:
             alpha = self.regret_ema_timescale
@@ -123,44 +72,29 @@ class RegretTracker:
         )
         self._regret_history.append(regret)
 
-        # Update bidirectional EMAs for learning progress
         self._update_regret_ema(task_id, regret)
-
-        # Invalidate cache
         self._cache_valid = False
 
     def _update_regret_ema(self, task_id: int, regret: float) -> None:
-        """Update fast and slow EMAs of regret for learning progress tracking."""
+        """Update fast/slow EMAs of regret."""
         if task_id not in self._regret_ema:
             self._regret_ema[task_id] = (regret, regret, 1)
             return
 
         fast_ema, slow_ema, num_updates = self._regret_ema[task_id]
 
-        # First update after initialization - set both to first value
         if num_updates == 0:
             self._regret_ema[task_id] = (regret, regret, 1)
             return
-
-        # Fast EMA tracks recent regret changes
         fast_alpha = self.regret_ema_timescale
         new_fast_ema = (1 - fast_alpha) * fast_ema + fast_alpha * regret
-
-        # Slow EMA provides baseline for comparison
         slow_alpha = self.regret_ema_timescale * 0.2  # 5x slower
         new_slow_ema = (1 - slow_alpha) * slow_ema + slow_alpha * regret
 
         self._regret_ema[task_id] = (new_fast_ema, new_slow_ema, num_updates + 1)
 
     def get_task_regret(self, task_id: int) -> Optional[float]:
-        """Get current EMA regret for a task.
-
-        Args:
-            task_id: Task identifier
-
-        Returns:
-            Current regret EMA, or None if task not tracked
-        """
+        """Get current EMA regret for a task."""
         if task_id not in self._task_regret:
             return None
 
@@ -168,17 +102,7 @@ class RegretTracker:
         return ema_regret
 
     def get_regret_progress(self, task_id: int) -> Optional[float]:
-        """Get regret progress (how fast regret is decreasing).
-
-        Negative values indicate regret is decreasing (learning is happening).
-        Positive values indicate regret is increasing (performance degrading).
-
-        Args:
-            task_id: Task identifier
-
-        Returns:
-            Regret change rate (fast_ema - slow_ema), or None if insufficient data
-        """
+        """Get regret progress (fast_ema - slow_ema)."""
         if task_id not in self._regret_ema:
             return None
 
@@ -187,18 +111,10 @@ class RegretTracker:
         if num_updates < 2:
             return None
 
-        # Positive = regret increasing, Negative = regret decreasing (learning!)
         return fast_ema - slow_ema
 
     def get_task_stats(self, task_id: int) -> Optional[Dict[str, float]]:
-        """Get regret statistics for a specific task.
-
-        Args:
-            task_id: Task identifier
-
-        Returns:
-            Dictionary with regret statistics, or None if task not tracked
-        """
+        """Get regret statistics for a specific task."""
         if task_id not in self._task_regret:
             return None
 
