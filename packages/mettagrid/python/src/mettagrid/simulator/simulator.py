@@ -296,7 +296,6 @@ class Simulator:
             self._maps_cache = get_shared_cache(maps_per_key=maps_cache_size)
 
         self._map_seed_offset = 0
-        self._last_episode_seed: Optional[int] = None
         self._deterministic = deterministic
         self._config_invariants = None
         self._event_handlers = []
@@ -308,11 +307,10 @@ class Simulator:
     def new_simulation(
         self, config: mettagrid_config.MettaGridConfig, seed: int = 0, buffers: Optional[Buffers] = None
     ) -> Simulation:
-        # Reset map offset when episode seed changes (if deterministic mode enabled)
-        # This ensures same seed always produces same map sequence for reproducible evaluation
-        if self._deterministic and self._last_episode_seed != seed:
+        # Reset map offset at the start of each episode when deterministic mode is enabled.
+        # This ensures the same seed yields the same map sequence across resets.
+        if self._deterministic:
             self._map_seed_offset = 0
-            self._last_episode_seed = seed
 
         # Initialize invariants on first simulation
         if self._config_invariants is None:

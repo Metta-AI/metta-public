@@ -266,7 +266,7 @@ class StatefulAgentPolicy(AgentPolicy, Generic[StateType]):
 
     def _initialize_state(self, simulation: Optional[Simulation]) -> None:
         self._simulation = simulation
-        self._base_policy.reset(simulation)  # Pass simulation to base policy for deterministic seeding
+        self._base_policy.reset()
         self._state = self._base_policy.initial_agent_state()
         self._agent_states.clear()
         self._state_initialized = True
