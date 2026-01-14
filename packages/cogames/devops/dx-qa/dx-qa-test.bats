@@ -158,14 +158,10 @@ teardown() {
 
 @test "cogames play runs in text mode (non-interactive)" {
     # Run a very short game to verify play works
-    # Note: Using bash timeout syntax for cross-platform compatibility
-    run bash -c 'cogames play -m training_facility.harvest -p "class=random" --render text --steps 10 --non-interactive &
-    pid=$!
-    sleep 30
-    kill $pid 2>/dev/null || true
-    wait $pid 2>/dev/null || true'
-    # Should complete or be killed (exit 0 or 143 for SIGTERM)
-    [ "$status" -eq 0 ] || [ "$status" -eq 143 ] || [ "$status" -eq 137 ]
+    # timeout returns 124 on timeout, 0 on success, or the command's exit code on failure
+    run timeout 30 cogames play -m training_facility.harvest -p "class=random" --render text --steps 10 --non-interactive
+    # Accept success (0) or timeout (124) - but NOT crash failures
+    [ "$status" -eq 0 ] || [ "$status" -eq 124 ]
 }
 
 # ============================================================================
@@ -223,14 +219,10 @@ teardown() {
 
 @test "cogames run evaluates policy on mission (short)" {
     # Run a minimal evaluation
-    # Note: Using bash background process for cross-platform timeout
-    run bash -c 'cogames run -m training_facility.harvest -p "class=random" --episodes 1 --steps 10 &
-    pid=$!
-    sleep 60
-    kill $pid 2>/dev/null || true
-    wait $pid 2>/dev/null || true'
-    # Should complete or be killed (exit 0 or 143 for SIGTERM)
-    [ "$status" -eq 0 ] || [ "$status" -eq 143 ] || [ "$status" -eq 137 ]
+    # timeout returns 124 on timeout, 0 on success, or the command's exit code on failure
+    run timeout 60 cogames run -m training_facility.harvest -p "class=random" --episodes 1 --steps 10
+    # Accept success (0) or timeout (124) - but NOT crash failures
+    [ "$status" -eq 0 ] || [ "$status" -eq 124 ]
 }
 
 # ============================================================================
