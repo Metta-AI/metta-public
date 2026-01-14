@@ -117,12 +117,23 @@ jobs:
       - wait-for-mettagrid
     runs-on: ubuntu-latest
     steps:
+      - name: Determine cogames ref
+        id: cogames-ref
+        shell: bash
+        run: |
+          # Real release tags (cogames-vX.Y.Z) exist in cogames repo - use them
+          # Test tags (cogames-vX.Y.Z.W with 4 components) only exist in metta - use main
+          if [[ "${{ github.ref_name }}" =~ ^cogames-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ref=${{ github.ref_name }}" >> $GITHUB_OUTPUT
+            echo "Using release tag: ${{ github.ref_name }}"
+          else
+            echo "ref=main" >> $GITHUB_OUTPUT
+            echo "Using main branch (test tag or manual dispatch)"
+          fi
       - uses: actions/checkout@v4
         with:
           repository: Metta-AI/cogames
-          # For tag pushes: use the tag name (e.g., cogames-v1.2.3)
-          # For manual dispatch: use main branch (since arbitrary branches aren't in child repo)
-          ref: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'main' }}
+          ref: ${{ steps.cogames-ref.outputs.ref }}
       - name: Verify checked out ref
         run: |
           echo "github.ref: ${{ github.ref }}"
