@@ -6,33 +6,30 @@ import multiprocessing
 import platform
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from typing import Any, Callable, Optional
 
 import psutil
+import torch
 from rich.console import Console
 
+import pufferlib.pytorch  # noqa: F401 - ensure modules register with torch
 from cogames.policy.signal_handler import DeferSigintContextManager
 from mettagrid import MettaGridConfig, PufferMettaGridEnv
-from mettagrid.config.mettagrid_config import EnvSupervisorConfig
 from mettagrid.envs.early_reset_handler import EarlyResetHandler
 from mettagrid.envs.stats_tracker import StatsTracker
 from mettagrid.mapgen.mapgen import MapGen
 from mettagrid.policy.loader import (
-    find_policy_checkpoints,
     get_policy_class_shorthand,
     initialize_or_load_policy,
-    resolve_policy_data_path,
 )
 from mettagrid.policy.policy import PolicySpec
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
+from mettagrid.policy.submission import POLICY_SPEC_FILENAME
 from mettagrid.simulator import Simulator
 from mettagrid.util.stats_writer import NoopStatsWriter
 from pufferlib import pufferl
 from pufferlib import vector as pvector
 from pufferlib.pufferlib import set_buffers
-
-if TYPE_CHECKING:
-    import torch
 
 logger = logging.getLogger("cogames.pufferlib")
 
@@ -82,13 +79,14 @@ def _resolve_vector_counts(
 def train(
     env_cfg: Optional[MettaGridConfig],
     policy_class_path: str,
-    device: "torch.device",
+    device: torch.device,
     initial_weights_path: Optional[str],
     num_steps: int,
     checkpoints_path: Path,
     seed: int,
     batch_size: int,
     minibatch_size: int,
+    map_seed: Optional[int] = None,
     missions_arg: Optional[list[str]] = None,
     vector_num_envs: Optional[int] = None,
     vector_batch_size: Optional[int] = None,
@@ -96,8 +94,6 @@ def train(
     env_cfg_supplier: Optional[Callable[[], MettaGridConfig]] = None,
     log_outputs: bool = False,
 ) -> None:
-    import pufferlib.pytorch  # noqa: F401 - ensure modules register with torch
-
     console = Console()
 
     if env_cfg is None and env_cfg_supplier is None:
@@ -180,7 +176,7 @@ def train(
         envs_per_worker,
     )
 
-    env_creator = _EnvCreator(env_cfg, env_cfg_supplier)
+    env_creator = _EnvCreator(env_cfg, env_cfg_supplier, map_seed, seed)
     base_cfg = env_creator.clone_cfg()
 
     vecenv = pvector.make(
@@ -193,12 +189,6 @@ def train(
     )
 
     resolved_initial_weights = initial_weights_path
-    if initial_weights_path is not None:
-        try:
-            resolved_initial_weights = resolve_policy_data_path(initial_weights_path)
-        except FileNotFoundError as exc:
-            console.print(f"[yellow]Initial weights not found ({exc}). Continuing with random initialization.[/yellow]")
-            resolved_initial_weights = None
 
     policy = initialize_or_load_policy(
         PolicyEnvInterface.from_mg_cfg(vecenv.driver_env.env_cfg),
@@ -296,6 +286,7 @@ def train(
         vtrace_c_clip=1.0,
         prio_alpha=0.8,
         prio_beta0=0.2,
+        min_lr_ratio=0.0,
     )
 
     trainer = pufferl.PuffeRL(train_args, vecenv, policy.network())
@@ -320,6 +311,8 @@ def train(
                 # Check for NaN in network parameters after each training step
                 network = policy.network()
                 has_nan = False
+                if network is None:
+                    continue
                 for name, param in network.named_parameters():
                     if param.grad is not None and not param.grad.isfinite().all():
                         logger.error(f"NaN/Inf detected in gradients for parameter: {name}", exc_info=True)
@@ -363,7 +356,10 @@ def train(
             )
             console.print("=" * 80, style="bold green")
 
-        checkpoints = find_policy_checkpoints(checkpoints_path, env_name)
+        checkpoints = sorted(
+            {path.parent for path in checkpoints_path.rglob(POLICY_SPEC_FILENAME)},
+            key=lambda path: path.stat().st_mtime,
+        )
 
         if checkpoints and not training_diverged:
             final_checkpoint = checkpoints[-1]
@@ -415,9 +411,13 @@ class _EnvCreator:
         self,
         env_cfg: Optional[MettaGridConfig],
         env_cfg_supplier: Optional[Callable[[], MettaGridConfig]],
+        map_seed: Optional[int],
+        fallback_seed: Optional[int],
     ) -> None:
         self._env_cfg = env_cfg
         self._env_cfg_supplier = env_cfg_supplier
+        self._map_seed = map_seed
+        self._fallback_seed = fallback_seed
 
     def clone_cfg(self) -> MettaGridConfig:
         if self._env_cfg_supplier is not None:
@@ -436,15 +436,14 @@ class _EnvCreator:
     ) -> PufferMettaGridEnv:
         target_cfg = cfg.model_copy(deep=True) if cfg is not None else self.clone_cfg()
 
-        # If this mission uses MapGen and the builder seed is unset, derive a deterministic
-        # MapGen seed from the per-env seed provided by the vectorized runner.
         map_builder = getattr(target_cfg.game, "map_builder", None)
-        if isinstance(map_builder, MapGen.Config) and seed is not None and map_builder.seed is None:
-            map_builder.seed = seed
+        if isinstance(map_builder, MapGen.Config):
+            base_seed = self._map_seed if self._map_seed is not None else self._fallback_seed
+            if base_seed is not None and (self._map_seed is not None or map_builder.seed is None):
+                map_builder.seed = base_seed + (seed or 0)
         simulator = Simulator()
         simulator.add_event_handler(StatsTracker(NoopStatsWriter()))
         simulator.add_event_handler(EarlyResetHandler())
-        env_supervisor_cfg = EnvSupervisorConfig()
-        env = PufferMettaGridEnv(simulator, target_cfg, env_supervisor_cfg, buf, seed if seed is not None else 0)
+        env = PufferMettaGridEnv(simulator, target_cfg, buf=buf, seed=seed if seed is not None else 0)
         set_buffers(env, buf)
         return env

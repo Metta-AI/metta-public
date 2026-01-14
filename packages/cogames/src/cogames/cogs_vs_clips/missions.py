@@ -1,18 +1,10 @@
-from cogames.cogs_vs_clips.evals.diagnostic_evals import DIAGNOSTIC_EVALS
-from cogames.cogs_vs_clips.evals.integrated_evals import EVAL_MISSIONS as INTEGRATED_EVAL_MISSIONS
-from cogames.cogs_vs_clips.machina_missions_trainer import MACHINA_TRAINER_MISSIONS
-from cogames.cogs_vs_clips.mission import Mission
+from functools import lru_cache
+
+from cogames.cogs_vs_clips.mission import CogsGuardMission, Mission
 from cogames.cogs_vs_clips.mission_utils import get_map
-from cogames.cogs_vs_clips.sites import (
-    EASY_MODE,
-    FIXED_30,
-    FIXED_50,
-    FIXED_70,
-    HELLO_WORLD,
-    MACHINA_1,
-    TRAINING_FACILITY,
-)
+from cogames.cogs_vs_clips.sites import HELLO_WORLD, MACHINA_1, TRAINING_FACILITY, make_cogsguard_arena_site
 from cogames.cogs_vs_clips.variants import (
+    AssemblerDrawsFromChestsVariant,
     BalancedCornersVariant,
     ClipHubStationsVariant,
     ClipPeriodOnVariant,
@@ -22,6 +14,7 @@ from cogames.cogs_vs_clips.variants import (
     InventoryHeartTuneVariant,
     LonelyHeartVariant,
     PackRatVariant,
+    SharedRewardsVariant,
     VibeCheckMin2Variant,
 )
 from mettagrid.config.mettagrid_config import MettaGridConfig
@@ -102,11 +95,25 @@ Machina1OpenWorldMission = Mission(
     variants=[EmptyBaseVariant()],
 )
 
+Machina1OpenWorldWithChestsMission = Mission(
+    name="open_world_with_chests",
+    description="Collect resources and assemble HEARTs.",
+    site=MACHINA_1,
+    variants=[EmptyBaseVariant(), AssemblerDrawsFromChestsVariant()],
+)
+
 Machina1BalancedCornersMission = Mission(
     name="balanced_corners",
     description="Collect resources and assemble HEARTs. Map has balanced corner distances for fair spawns.",
     site=MACHINA_1,
     variants=[EmptyBaseVariant(), BalancedCornersVariant()],
+)
+
+Machina1OpenWorldSharedRewardsMission = Mission(
+    name="open_world_shared_rewards",
+    description="Collect resources and assemble HEARTs. Rewards for deposited hearts are shared among all agents.",
+    site=MACHINA_1,
+    variants=[EmptyBaseVariant(), SharedRewardsVariant()],
 )
 
 
@@ -119,45 +126,21 @@ HelloWorldUnclipMission = Mission(
 )
 
 
-# Easy Mode: Simplified training mission with extractor hub and generous variants
-EasyMode = Mission(
-    name="easy_mode",
-    description="Easy training: extractor_hub_30 with lonely_heart, heart_chorus, and pack_rat variants.",
-    site=EASY_MODE,
-    variants=[
-        LonelyHeartVariant(),
-        HeartChorusVariant(),
-        PackRatVariant(),
-    ],
-)
-
-# Fixed extractor hub benchmarks (one mission per site)
-ExtractorHub30 = Mission(
-    name="extractor_hub",
-    description="Fixed-map extractor hub benchmark (30x30).",
-    site=FIXED_30,
-    variants=[],
-)
-
-ExtractorHub50 = Mission(
-    name="extractor_hub",
-    description="Fixed-map extractor hub benchmark (50x50).",
-    site=FIXED_50,
-    variants=[],
-)
-
-ExtractorHub70 = Mission(
-    name="extractor_hub",
-    description="Fixed-map extractor hub benchmark (70x70).",
-    site=FIXED_70,
-    variants=[],
-)
+# CogsGuard Missions
 
 
-MISSIONS: list[Mission] = [
-    ExtractorHub30,
-    ExtractorHub50,
-    ExtractorHub70,
+def make_cogsguard_mission(num_agents: int = 10, max_steps: int = 1000) -> CogsGuardMission:
+    """Create a CogsGuard mission with configurable parameters."""
+    return CogsGuardMission(
+        name="basic",
+        description="Basic CogsGuard mission",
+        site=make_cogsguard_arena_site(num_agents),
+        num_cogs=num_agents,
+        max_steps=max_steps,
+    )
+
+
+_CORE_MISSIONS: list[Mission] = [
     HarvestMission,
     VibeCheckMission,
     RepairMission,
@@ -166,12 +149,37 @@ MISSIONS: list[Mission] = [
     HelloWorldUnclipMission,
     HelloWorldOpenWorldMission,
     Machina1OpenWorldMission,
+    Machina1OpenWorldWithChestsMission,
     Machina1BalancedCornersMission,
-    EasyMode,
-    *INTEGRATED_EVAL_MISSIONS,
-    *[mission_cls() for mission_cls in DIAGNOSTIC_EVALS],  # type: ignore[call-arg]
-    *MACHINA_TRAINER_MISSIONS,
+    Machina1OpenWorldSharedRewardsMission,
 ]
+
+
+def get_core_missions() -> list[Mission]:
+    return list(_CORE_MISSIONS)
+
+
+def _build_eval_missions() -> list[Mission]:
+    from cogames.cogs_vs_clips.evals.diagnostic_evals import DIAGNOSTIC_EVALS
+    from cogames.cogs_vs_clips.evals.integrated_evals import EVAL_MISSIONS as INTEGRATED_EVAL_MISSIONS
+
+    return [
+        *INTEGRATED_EVAL_MISSIONS,
+        *[mission_cls() for mission_cls in DIAGNOSTIC_EVALS],  # type: ignore[call-arg]
+    ]
+
+
+@lru_cache(maxsize=1)
+def get_missions() -> list[Mission]:
+    return [*_CORE_MISSIONS, *_build_eval_missions()]
+
+
+def __getattr__(name: str) -> list[Mission]:
+    if name == "MISSIONS":
+        missions = get_missions()
+        globals()["MISSIONS"] = missions
+        return missions
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def make_game(num_cogs: int = 2, map_name: str = "training_facility_open_1.map") -> MettaGridConfig:

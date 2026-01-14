@@ -2,34 +2,9 @@
 
 from cogames.cogs_vs_clips.mission import Site
 from cogames.cogs_vs_clips.mission_utils import get_map
-from cogames.cogs_vs_clips.procedural import MachinaArena, RandomTransform
+from cogames.cogs_vs_clips.procedural import MachinaArena, RandomTransform, SequentialMachinaArena
 from mettagrid.mapgen.mapgen import MapGen
-from mettagrid.mapgen.scenes.base_hub import BaseHub
-
-# Fixed extractor hub sites (one per map size)
-FIXED_30 = Site(
-    name="fixed_30",
-    description="Fixed extractor hub 30x30 map.",
-    map_builder=get_map("evals/extractor_hub_30x30.map"),
-    min_cogs=1,
-    max_cogs=8,
-)
-
-FIXED_50 = Site(
-    name="fixed_50",
-    description="Fixed extractor hub 50x50 map.",
-    map_builder=get_map("evals/extractor_hub_50x50.map"),
-    min_cogs=1,
-    max_cogs=8,
-)
-
-FIXED_70 = Site(
-    name="fixed_70",
-    description="Fixed extractor hub 70x70 map.",
-    map_builder=get_map("evals/extractor_hub_70x70.map"),
-    min_cogs=1,
-    max_cogs=8,
-)
+from mettagrid.mapgen.scenes.base_hub import BaseHub, BaseHubConfig
 
 TRAINING_FACILITY = Site(
     name="training_facility",
@@ -66,36 +41,62 @@ HELLO_WORLD = Site(
 MACHINA_1 = Site(
     name="machina_1",
     description="Your first mission. Collect resources and assemble HEARTs.",
-    map_builder=MapGen.Config(width=200, height=200, instance=MachinaArena.Config(spawn_count=20)),
+    map_builder=MapGen.Config(width=88, height=88, instance=SequentialMachinaArena.Config(spawn_count=20)),
     min_cogs=1,
     max_cogs=20,
 )
 
-# Evals site used by evaluation missions
-# Note: Individual eval missions override this with their own specific maps
+# Evals site used by diagnostic evaluation missions
+# Note: Individual diagnostic missions override this with their own specific maps
 EVALS = Site(
     name="evals",
-    description="Evaluation missions for scripted agent testing",
-    map_builder=get_map("evals/eval_oxygen_bottleneck.map"),  # Default map (rarely used)
+    description="Diagnostic evaluation arenas.",
+    map_builder=get_map("diagnostic_evals/diagnostic_radial.map"),  # Default map (rarely used)
     min_cogs=1,
     max_cogs=8,
 )
 
-EASY_MODE = Site(
-    name="easy_mode",
-    description="Easy training configuration with simplified variants",
-    map_builder=get_map("evals/extractor_hub_30x30.map"),
-    min_cogs=1,
-    max_cogs=8,
-)
+
+def make_cogsguard_arena_site(num_agents: int = 10) -> Site:
+    """Create a CogsGuard arena site with configurable agent count."""
+    hub_config = BaseHubConfig(
+        corner_bundle="extractors",
+        cross_bundle="none",
+        cross_distance=7,
+        stations=[
+            "aligner_station",
+            "scrambler_station",
+            "miner_station",
+            "scout_station",
+            "chest",
+        ],
+    )
+    map_builder = MapGen.Config(
+        width=50,
+        height=50,
+        instance=MachinaArena.Config(
+            spawn_count=num_agents,
+            building_coverage=0.1,
+            hub=hub_config,
+        ),
+    )
+    return Site(
+        name="cogsguard_arena",
+        description="CogsGuard arena map",
+        map_builder=map_builder,
+        min_cogs=num_agents,
+        max_cogs=num_agents,
+    )
+
+
+# Default CogsGuard arena site
+COGSGUARD_ARENA = make_cogsguard_arena_site(num_agents=10)
+
 
 SITES = [
-    FIXED_30,
-    FIXED_50,
-    FIXED_70,
     TRAINING_FACILITY,
     HELLO_WORLD,
     MACHINA_1,
     EVALS,
-    EASY_MODE,
+    COGSGUARD_ARENA,
 ]

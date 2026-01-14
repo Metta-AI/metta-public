@@ -34,6 +34,9 @@ class BaseHubConfig(SceneConfig):
     layout: Literal["default", "tight"] = "default"
     charger_object: str = "charger"
     heart_chest_object: str = "chest"
+    # Gear stations: list of station names to place (e.g., ["aligner_station", "scrambler_station"])
+    # These are placed in a row below the chest, similar to how the chest is placed
+    stations: list[str] = []
 
 
 class BaseHub(Scene[BaseHubConfig]):
@@ -81,7 +84,7 @@ class BaseHub(Scene[BaseHubConfig]):
             grid[:, 0] = "wall"
             grid[:, -1] = "wall"
 
-            gate_half = 1
+            gate_half = 2
             # top/bottom gates
             grid[0, cx - gate_half : cx + gate_half + 1] = "empty"
             grid[1, cx - gate_half : cx + gate_half + 1] = "empty"
@@ -118,6 +121,48 @@ class BaseHub(Scene[BaseHubConfig]):
         for x, y in positions:
             if 1 <= x < w - 1 and 1 <= y < h - 1 and grid[y, x] == "empty":
                 grid[y, x] = self.config.spawn_symbol
+
+    def _place_stations(self, cx: int, base_y: int, grid) -> None:
+        """Place stations in a row centered at cx, starting at base_y.
+
+        Stations are placed like chests, in a horizontal row centered around cx.
+        """
+        stations = self.config.stations
+        if not stations:
+            return
+
+        h, w = self.height, self.width
+        num_stations = len(stations)
+
+        # Calculate starting x position to center the row
+        # Stations are placed with 2 tiles spacing between them
+        spacing = 2
+        total_width = num_stations + (num_stations - 1) * (spacing - 1) if num_stations > 1 else 1
+        start_x = cx - total_width // 2
+
+        for i, station_name in enumerate(stations):
+            x = start_x + i * spacing
+
+            # Check if x is out of bounds (station row doesn't fit in hub)
+            if not (1 <= x < w - 1):
+                raise ValueError(
+                    f"Cannot place station '{station_name}' at x={x}: "
+                    f"out of bounds (hub width={w}). Consider fewer stations or larger hub."
+                )
+
+            # Find a valid y position (try base_y, then search nearby)
+            placed = False
+            for dy in range(0, max(h, w)):
+                for try_y in [base_y + dy, base_y - dy]:
+                    if 1 <= try_y < h - 1 and grid[try_y, x] == "empty":
+                        grid[try_y, x] = station_name
+                        placed = True
+                        break
+                if placed:
+                    break
+
+            if not placed:
+                raise ValueError(f"Cannot place station '{station_name}': no empty position found at x={x}")
 
     def _resolve_corner_names(self) -> list[str]:
         cfg = self.config
@@ -172,10 +217,10 @@ class BaseHub(Scene[BaseHubConfig]):
         h, w = self.height, self.width
         cfg = self.config
 
-        corridor_width = 3
+        corridor_width = 5
         half = corridor_width // 2
 
-        # Carve plus-shaped corridors that meet each gate with 3-tile width
+        # Carve plus-shaped corridors that meet each gate with corridor_width tiles
         x0 = max(1, cx - half)
         x1 = min(w - 1, cx + half + 1)
         y0 = max(1, cy - half)
@@ -195,6 +240,9 @@ class BaseHub(Scene[BaseHubConfig]):
             chest_y = cy + 3
             if 1 <= chest_y < h - 1:
                 grid[chest_y, cx] = cfg.heart_chest_object
+
+            # Place stations in a row below the chest
+            self._place_stations(cx, chest_y + 2, grid)
 
         # Spawn pads: ensure at least spawn_count if provided, otherwise place 4
         desired = max(0, int(cfg.spawn_count)) if cfg.spawn_count is not None else 4
@@ -316,7 +364,7 @@ class BaseHub(Scene[BaseHubConfig]):
         self._ensure_clearance(building_positions)
 
         perimeter_radius = core_radius + 1
-        self._build_tight_perimeter(cx, cy, perimeter_radius, gate_half=1)
+        self._build_tight_perimeter(cx, cy, perimeter_radius, gate_half=2)
 
         # Spawn pads: ensure at least spawn_count if provided, otherwise place 4 near the perimeter
         desired = max(0, int(cfg.spawn_count)) if cfg.spawn_count is not None else 4
@@ -396,7 +444,7 @@ class BaseHub(Scene[BaseHubConfig]):
         grid = self.grid
         h, w = self.height, self.width
 
-        width = 3  # corridor thickness
+        width = 5
         leg = max(3, min(h, w) // 3)  # leg length based on base size
 
         def carve_rect(x0: int, y0: int, cw: int, ch: int):

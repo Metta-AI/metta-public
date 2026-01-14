@@ -7,7 +7,7 @@ This agent can detect clipped extractors and craft unclip items to restore them.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, cast
 
 from mettagrid.policy.policy import MultiAgentPolicy, StatefulAgentPolicy
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
@@ -21,6 +21,7 @@ from .types import (
     Phase,
     SimpleAgentState,
 )
+from .utils import use_object_at
 
 if TYPE_CHECKING:
     pass
@@ -212,7 +213,7 @@ class UnclippingAgentPolicyImpl(BaselineAgentPolicyImpl):
             return
 
         # Priority 4: Unclipping workflow (before gathering)
-        if s.blocked_by_clipped_extractor is not None:
+        if s.blocked_by_clipped_extractor is not None and s.unclip_target_resource is not None:
             # First, check if the extractor is still clipped
             target_pos = s.blocked_by_clipped_extractor
             extractors = s.extractors.get(s.unclip_target_resource, [])
@@ -325,7 +326,8 @@ class UnclippingAgentPolicyImpl(BaselineAgentPolicyImpl):
     ) -> tuple[Action, UnclippingAgentState]:
         """Override to discover unclip recipes from observations."""
         # First, let the base class handle observation parsing and state updates
-        action, state = super().step_with_state(obs, state)
+        action, updated_state = super().step_with_state(obs, state)
+        state = cast(UnclippingAgentState, updated_state)
 
         # Now discover unclip recipes from the parsed observation
         # We need to parse again to get the nearby_objects
@@ -349,7 +351,7 @@ class UnclippingAgentPolicyImpl(BaselineAgentPolicyImpl):
         if info is None:
             self._clear_unclip_state(s)
             s.phase = Phase.GATHER
-            return self._actions.noop.Noop()
+            return Action(name="noop")
 
         item_name, craft_recipe = info
 
@@ -357,7 +359,7 @@ class UnclippingAgentPolicyImpl(BaselineAgentPolicyImpl):
         if craft_recipe and not all(getattr(s, res, 0) >= amt for res, amt in craft_recipe.items()):
             # Need to gather craft resources first
             s.phase = Phase.GATHER
-            return self._actions.noop.Noop()
+            return Action(name="noop")
 
         # Explore until we find assembler
         explore_action = self._explore_until(
@@ -370,7 +372,7 @@ class UnclippingAgentPolicyImpl(BaselineAgentPolicyImpl):
 
         assembler = s.stations.get("assembler")
         if assembler is None:
-            return self._actions.noop.Noop()
+            return Action(name="noop")
 
         ar, ac = assembler
         dr = abs(s.row - ar)
@@ -378,7 +380,7 @@ class UnclippingAgentPolicyImpl(BaselineAgentPolicyImpl):
         is_adjacent = (dr == 1 and dc == 0) or (dr == 0 and dc == 1)
 
         if is_adjacent:
-            return self._use_object_at(s, assembler, using_for=f"craft_{item_name}")
+            return use_object_at(s, assembler)
 
         return self._move_towards(s, assembler, reach_adjacent=True)
 
@@ -387,20 +389,20 @@ class UnclippingAgentPolicyImpl(BaselineAgentPolicyImpl):
         if s.blocked_by_clipped_extractor is None:
             s.phase = Phase.GATHER
             self._clear_unclip_state(s)
-            return self._actions.noop.Noop()
+            return Action(name="noop")
 
         info = self._get_unclip_info(s, s.unclip_target_resource)
         if info is None:
             self._clear_unclip_state(s)
             s.phase = Phase.GATHER
-            return self._actions.noop.Noop()
+            return Action(name="noop")
 
         item_name, _ = info
         if getattr(s, item_name, 0) <= 0:
             # Lost the item before reaching extractor
             self._clear_unclip_state(s)
             s.phase = Phase.GATHER
-            return self._actions.noop.Noop()
+            return Action(name="noop")
 
         # Navigate to clipped extractor
         target = s.blocked_by_clipped_extractor
@@ -413,11 +415,11 @@ class UnclippingAgentPolicyImpl(BaselineAgentPolicyImpl):
         if is_at_target:
             # Already on the extractor - it should be unclipped now
             # Wait for next step to verify and clear state
-            return self._actions.noop.Noop()
+            return Action(name="noop")
 
         if is_adjacent:
             # Adjacent to clipped extractor - use it to unclip (like using any other object)
-            action = self._use_object_at(s, target, using_for=f"unclip_{s.unclip_target_resource}")
+            action = use_object_at(s, target)
             # Don't clear unclip state yet - wait until next step to verify it worked
             # The state will be cleared in _update_phase when we see the extractor is unclipped
             return action
@@ -438,18 +440,29 @@ class UnclippingPolicy(MultiAgentPolicy):
     It handles multiple agents, each with their own UnclippingAgent instance.
     """
 
-    short_names = ["scripted_unclipping", "unclipping", "ladybug"]
+    short_names = ["ladybug"]
 
-    def __init__(self, policy_env_info: PolicyEnvInterface, hyperparams: Optional[UnclippingHyperparameters] = None):
-        super().__init__(policy_env_info)
+    def __init__(
+        self,
+        policy_env_info: PolicyEnvInterface,
+        device: str = "cpu",
+        hyperparams: Optional[UnclippingHyperparameters] = None,
+    ):
+        super().__init__(policy_env_info, device=device)
         self._agent_policies: dict[int, StatefulAgentPolicy[UnclippingAgentState]] = {}
         self._hyperparams = hyperparams or UnclippingHyperparameters()
 
     def agent_policy(self, agent_id: int) -> StatefulAgentPolicy[UnclippingAgentState]:
         if agent_id not in self._agent_policies:
-            self._agent_policies[agent_id] = StatefulAgentPolicy(
-                UnclippingAgentPolicyImpl(self._policy_env_info, agent_id, self._hyperparams),
-                self._policy_env_info,
-                agent_id=agent_id,
+            # UnclippingAgentPolicyImpl uses UnclippingAgentState but inherits from
+            # BaselineAgentPolicyImpl typed with SimpleAgentState, requiring a cast
+            policy = cast(
+                StatefulAgentPolicy[UnclippingAgentState],
+                StatefulAgentPolicy(
+                    UnclippingAgentPolicyImpl(self._policy_env_info, agent_id, self._hyperparams),
+                    self._policy_env_info,
+                    agent_id=agent_id,
+                ),
             )
+            self._agent_policies[agent_id] = policy
         return self._agent_policies[agent_id]

@@ -78,6 +78,7 @@ class TestBulkEpisodeUpload:
                 (policy_name, "test_user", Jsonb({})),
             )
             row = await result.fetchone()
+            assert row is not None
             policy_id = row[0]
 
             # Create policy version
@@ -90,6 +91,7 @@ class TestBulkEpisodeUpload:
                 (policy_id, 1, Jsonb({"type": "test"}), Jsonb({})),
             )
             row = await result.fetchone()
+            assert row is not None
             return row[0]
 
     @pytest_asyncio.fixture
@@ -170,6 +172,7 @@ class TestBulkEpisodeUpload:
         async with stats_repo.connect() as con:
             result = await con.execute("SELECT COUNT(*) FROM episodes WHERE primary_pv_id = %s", (pv_response.id,))
             row = await result.fetchone()
+            assert row is not None
             assert row[0] >= 1
 
     @pytest.mark.asyncio
@@ -178,7 +181,7 @@ class TestBulkEpisodeUpload:
         self,
         mock_aioboto3: MagicMock,
         test_client: TestClient,
-        test_user_headers: dict[str, str],
+        auth_headers: dict[str, str],
         stats_repo: MettaRepo,
     ):
         """Test uploading multiple episodes at once using presigned URL flow."""
@@ -211,7 +214,7 @@ class TestBulkEpisodeUpload:
         conn.close()
 
         self._setup_s3_mocks(mock_aioboto3, db_path)
-        data = self._call_presigned_upload_flow(test_client, test_user_headers)
+        data = self._call_presigned_upload_flow(test_client, auth_headers)
 
         assert data["episodes_created"] == 3
 
@@ -219,6 +222,7 @@ class TestBulkEpisodeUpload:
         async with stats_repo.connect() as con:
             result = await con.execute("SELECT COUNT(*) FROM episodes")
             row = await result.fetchone()
+            assert row is not None
             assert row[0] >= 3
 
     @pytest.mark.asyncio
@@ -227,7 +231,7 @@ class TestBulkEpisodeUpload:
         self,
         mock_aioboto3: MagicMock,
         test_client: TestClient,
-        test_user_headers: dict[str, str],
+        auth_headers: dict[str, str],
         stats_repo: MettaRepo,
     ):
         """Test that agent metrics are correctly aggregated to policy metrics using presigned URL flow."""
@@ -262,7 +266,7 @@ class TestBulkEpisodeUpload:
         conn.close()
 
         self._setup_s3_mocks(mock_aioboto3, db_path)
-        self._call_presigned_upload_flow(test_client, test_user_headers)
+        self._call_presigned_upload_flow(test_client, auth_headers)
 
         # Verify aggregation
         async with stats_repo.connect() as con:
@@ -305,7 +309,7 @@ class TestBulkEpisodeUpload:
         self,
         mock_aioboto3: MagicMock,
         test_client: TestClient,
-        test_user_headers: dict[str, str],
+        auth_headers: dict[str, str],
         stats_repo: MettaRepo,
     ):
         """Test that only 'reward' metrics are stored (whitelist) using presigned URL flow."""
@@ -337,7 +341,7 @@ class TestBulkEpisodeUpload:
         conn.close()
 
         self._setup_s3_mocks(mock_aioboto3, db_path)
-        self._call_presigned_upload_flow(test_client, test_user_headers)
+        self._call_presigned_upload_flow(test_client, auth_headers)
 
         # Verify only reward metric is stored
         async with stats_repo.connect() as con:

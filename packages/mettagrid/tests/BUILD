@@ -41,6 +41,7 @@ filegroup(
     srcs=[
         "//cpp:bindings/mettagrid_c.cpp",
         "//cpp:bindings/mettagrid_c.hpp",
+        "//cpp:bindings/mettagrid_py.cpp",
     ],
 )
 
@@ -92,6 +93,39 @@ cc_binary(
     deps=[
         "//:mettagrid_lib",
         "@googletest//:gtest_main",
+        "@rules_python//python/cc:current_py_cc_libs",
+    ],
+)
+
+cc_binary(
+    name="test_collective_bin",
+    srcs=["test_collective.cpp"],
+    copts=COPTS + ["-Icpp/include/mettagrid", "-Itests"],
+    linkstatic=True,
+    deps=[
+        "//:mettagrid_lib",
+        "@rules_python//python/cc:current_py_cc_libs",
+    ],
+)
+
+cc_binary(
+    name="test_aoe_bin",
+    srcs=["test_aoe.cpp"],
+    copts=COPTS + ["-Icpp/include/mettagrid", "-Itests"],
+    linkstatic=True,
+    deps=[
+        "//:mettagrid_lib",
+        "@rules_python//python/cc:current_py_cc_libs",
+    ],
+)
+
+cc_binary(
+    name="test_handler_bin",
+    srcs=["test_handler.cpp"],
+    copts=COPTS + ["-Icpp/include/mettagrid", "-Itests"],
+    linkstatic=True,
+    deps=[
+        "//:mettagrid_lib",
         "@rules_python//python/cc:current_py_cc_libs",
     ],
 )
@@ -151,6 +185,33 @@ py_test(
     size="small",
 )
 
+py_test(
+    name="test_collective",
+    srcs=["run_test.py"],
+    main="run_test.py",
+    args=["--bin=test_collective_bin"],
+    data=[":test_collective_bin"],
+    size="small",
+)
+
+py_test(
+    name="test_aoe",
+    srcs=["run_test.py"],
+    main="run_test.py",
+    args=["--bin=test_aoe_bin"],
+    data=[":test_aoe_bin"],
+    size="small",
+)
+
+py_test(
+    name="test_handler",
+    srcs=["run_test.py"],
+    main="run_test.py",
+    args=["--bin=test_handler_bin"],
+    data=[":test_handler_bin"],
+    size="small",
+)
+
 # Test suite that runs all tests
 test_suite(
     name="tests_all",
@@ -161,5 +222,8 @@ test_suite(
         ":test_observations",
         ":test_clipper",
         ":test_has_inventory",
+        ":test_collective",
+        ":test_aoe",
+        ":test_handler",
     ],
 )

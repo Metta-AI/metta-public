@@ -3,20 +3,19 @@
 Evaluation Script for Policies
 
 Supports:
-- Built-in shorthands: baseline, ladybug (`--agent all` runs both)
-- Any policy via full class path
-- Local or S3 checkpoints when CheckpointManager is available
+- Policy specs via --policy / -p (same format as cogames CLI, repeatable)
+- Checkpoint bundle URIs (s3:// or file://) with policy_spec.json bundles
+- Built-in scripted agents via --agent (legacy; `--agent all` runs all)
 
 Usage snippets:
-  uv run python packages/cogames/scripts/run_evaluation.py --agent all
+  uv run python packages/cogames/scripts/run_evaluation.py --policy class=ladybug
   uv run python packages/cogames/scripts/run_evaluation.py \
-      --agent baseline --experiments oxygen_bottleneck --cogs 1
+      --policy class=ladybug --experiments oxygen_bottleneck --cogs 1
   uv run python packages/cogames/scripts/run_evaluation.py \
-      --agent cogames.policy.nim_agents.agents.ThinkyAgentsMultiPolicy --cogs 1
+      --policy s3://bucket/path/checkpoints/run:v5 --cogs 1
   uv run python packages/cogames/scripts/run_evaluation.py \
-      --agent cogames.policy.lstm.LSTMPolicy --checkpoint s3://bucket/path/model.mpt --cogs 1
-  uv run python packages/cogames/scripts/run_evaluation.py \
-      --agent s3://bucket/path/model.mpt --cogs 1
+      --policy file://./train_dir/run:v5 --mission-set diagnostic_evals --cogs 1
+  uv run python packages/cogames/scripts/run_evaluation.py --agent all  # legacy
 """
 
 import argparse
@@ -32,10 +31,14 @@ from typing import Dict, List, Optional
 
 import matplotlib
 
+from cogames.cli.policy import parse_policy_spec
+from mettagrid.util.uri_resolvers.schemes import policy_spec_from_uri
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
+from safetensors.torch import load_file as load_safetensors_file
 
 from cogames.cogs_vs_clips.evals.diagnostic_evals import DIAGNOSTIC_EVALS
 from cogames.cogs_vs_clips.mission import Mission, MissionVariant, NumCogsVariant
@@ -45,7 +48,6 @@ from mettagrid.policy.loader import initialize_or_load_policy
 from mettagrid.policy.policy import PolicySpec
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 from mettagrid.simulator.rollout import Rollout
-from mettagrid.util.uri_resolvers.schemes import policy_spec_from_uri
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -65,8 +67,98 @@ def _ensure_vibe_supports_gear(env_cfg) -> None:
                 break
     if uses_gear:
         change_vibe = env_cfg.game.actions.change_vibe
-        if getattr(change_vibe, "number_of_vibes", 0) < 8:
-            change_vibe.number_of_vibes = 8
+        has_gear = any(v.name == "gear" for v in change_vibe.vibes)
+        if not has_gear:
+            from mettagrid.config.vibes import VIBE_BY_NAME
+
+            change_vibe.vibes = list(change_vibe.vibes) + [VIBE_BY_NAME["gear"]]
+
+
+# Cache for policy action space sizes to avoid reloading checkpoints
+_policy_action_space_cache: Dict[str, int] = {}
+
+
+def _get_policy_action_space(policy_path: str) -> Optional[int]:
+    """Detect the action space size from a policy checkpoint.
+
+    Returns the number of actions the policy was trained with, or None if detection fails.
+    """
+    if not policy_path:
+        return None
+    if policy_path in _policy_action_space_cache:
+        return _policy_action_space_cache[policy_path]
+    if "://" not in policy_path:
+        if not Path(policy_path).expanduser().exists():
+            return None
+
+    try:
+        spec = policy_spec_from_uri(policy_path)
+        if not spec.data_path:
+            return None
+        for key, tensor in load_safetensors_file(str(Path(spec.data_path))).items():
+            if "actor_head" in key and "weight" in key and len(tensor.shape) == 2:
+                detected = int(tensor.shape[0])
+                _policy_action_space_cache[policy_path] = detected
+                logger.info(f"Detected policy action space: {detected} actions")
+                return detected
+        return None
+    except Exception as e:
+        logger.warning(f"Failed to detect policy action space: {e}")
+        return None
+
+
+def _configure_env_for_action_space(env_cfg, num_actions: int) -> None:
+    """Configure environment vibes to match a specific action space.
+
+    Action space = 1 noop + 4 move + N vibes
+    So num_vibes = num_actions - 5
+    """
+    from mettagrid.config import vibes as vibes_module
+
+    # Calculate number of vibes needed
+    # Action space = noop (1) + move (4) + change_vibe (N)
+    num_vibes = num_actions - 5
+
+    if num_vibes <= 0:
+        logger.warning(f"Invalid action space {num_actions}, skipping vibe configuration")
+        return
+
+    # Select the appropriate vibe set
+    if num_vibes == 16:
+        # First 16 vibes (standard training set)
+        vibe_names = [v.name for v in vibes_module.VIBES[:16]]
+    elif num_vibes == 13:
+        # First 13 vibes (cvc_random_maps style)
+        vibe_names = [v.name for v in vibes_module.VIBES[:13]]
+    elif num_vibes <= len(vibes_module.VIBES):
+        # Use first N vibes from VIBES list
+        vibe_names = [v.name for v in vibes_module.VIBES[:num_vibes]]
+    else:
+        # Policy has more vibes than we have defined - use all available
+        vibe_names = [v.name for v in vibes_module.VIBES]
+
+    env_cfg.game.vibe_names = vibe_names
+
+    if env_cfg.game.actions:
+        # Configure vibe action count
+        if env_cfg.game.actions.change_vibe:
+            env_cfg.game.actions.change_vibe.vibes = [vibes_module.VIBE_BY_NAME[name] for name in vibe_names]
+            # Filter initial vibe if out of range
+            if env_cfg.game.agent.initial_vibe >= len(vibe_names):
+                env_cfg.game.agent.initial_vibe = 0
+
+        # Disable attack action (usually not part of training action space)
+        if env_cfg.game.actions.attack:
+            env_cfg.game.actions.attack.enabled = False
+
+    # Prune vibe transfers to only allowed vibes
+    allowed_vibes = set(vibe_names)
+    chest = env_cfg.game.objects.get("chest")
+    if chest:
+        vibe_transfers = getattr(chest, "vibe_transfers", None)
+        if isinstance(vibe_transfers, dict):
+            new_transfers = {v: t for v, t in vibe_transfers.items() if v in allowed_vibes}
+            chest.vibe_transfers = new_transfers
 
 
 @dataclass
@@ -94,32 +186,46 @@ class AgentConfig:
     label: str
     policy_path: str
     data_path: Optional[str] = None
+    init_kwargs: Optional[dict[str, str]] = None
+    source: Optional[str] = None
 
 
 def is_s3_uri(path: str) -> bool:
     return path.startswith("s3://") if path else False
 
 
+def _policy_source_is_s3(agent_config: AgentConfig) -> bool:
+    return any(
+        is_s3_uri(path) for path in (agent_config.source, agent_config.policy_path, agent_config.data_path) if path
+    )
+
+
 def load_policy(
     policy_env_info: PolicyEnvInterface,
     policy_path: str,
     checkpoint_path: Optional[str] = None,
+    init_kwargs: Optional[dict[str, str]] = None,
     device: Optional[torch.device] = None,
 ):
     device = device or torch.device("cpu")
+    init_kwargs = init_kwargs or {}
 
     if checkpoint_path and is_s3_uri(checkpoint_path):
         logger.info(f"Loading policy from S3 URI: {checkpoint_path}")
-        policy_spec = policy_spec_from_uri(checkpoint_path, device=str(device))
-        return initialize_or_load_policy(policy_env_info, policy_spec)
+        spec = policy_spec_from_uri(checkpoint_path, device=str(device))
+        if init_kwargs:
+            spec.init_kwargs.update(init_kwargs)
+        return initialize_or_load_policy(policy_env_info, spec, device_override=str(device))
 
     if is_s3_uri(policy_path):
         logger.info(f"Loading policy from S3 URI: {policy_path}")
-        policy_spec = policy_spec_from_uri(policy_path, device=str(device))
-        return initialize_or_load_policy(policy_env_info, policy_spec)
+        spec = policy_spec_from_uri(policy_path, device=str(device))
+        if init_kwargs:
+            spec.init_kwargs.update(init_kwargs)
+        return initialize_or_load_policy(policy_env_info, spec, device_override=str(device))
 
-    policy_spec = PolicySpec(class_path=policy_path, data_path=checkpoint_path)
-    return initialize_or_load_policy(policy_env_info, policy_spec)
+    policy_spec = PolicySpec(class_path=policy_path, data_path=checkpoint_path, init_kwargs=init_kwargs)
+    return initialize_or_load_policy(policy_env_info, policy_spec, device_override=str(device))
 
 
 AGENT_CONFIGS: Dict[str, AgentConfig] = {
@@ -132,6 +238,16 @@ AGENT_CONFIGS: Dict[str, AgentConfig] = {
         key="ladybug",
         label="Ladybug",
         policy_path="cogames.policy.scripted_agent.unclipping_agent.UnclippingPolicy",
+    ),
+    "thinky": AgentConfig(
+        key="thinky",
+        label="Thinky",
+        policy_path="cogames.policy.nim_agents.agents.ThinkyAgentsMultiPolicy",
+    ),
+    "racecar": AgentConfig(
+        key="racecar",
+        label="RaceCar",
+        policy_path="cogames.policy.nim_agents.agents.RaceCarAgentsMultiPolicy",
     ),
     "starter": AgentConfig(
         key="starter",
@@ -174,6 +290,12 @@ def _run_case(
         mission = base_mission.with_variants(mission_variants)
         env_config = mission.make_env()
         _ensure_vibe_supports_gear(env_config)
+
+        # Auto-detect policy action space and configure environment to match
+        policy_action_space = _get_policy_action_space(agent_config.data_path or agent_config.policy_path)
+        if policy_action_space is not None:
+            _configure_env_for_action_space(env_config, policy_action_space)
+
         if variant is None or getattr(variant, "max_steps_override", None) is None:
             env_config.game.max_steps = max_steps
 
@@ -199,8 +321,13 @@ def _run_case(
             policy = _cached_policy
         else:
             # Load fresh and cache it globally for S3 policies
-            policy = load_policy(policy_env_info, agent_config.policy_path, agent_config.data_path)
-            if is_s3_uri(agent_config.policy_path):
+            policy = load_policy(
+                policy_env_info,
+                agent_config.policy_path,
+                agent_config.data_path,
+                init_kwargs=agent_config.init_kwargs,
+            )
+            if _policy_source_is_s3(agent_config):
                 _cached_policy = policy
                 _cached_policy_key = agent_config.policy_path
 
@@ -300,7 +427,7 @@ def run_evaluation(
 
     # Force sequential execution for S3 policies to avoid TensorDict threading issues
     # TensorDict has internal state that conflicts with Python threading
-    use_threading = jobs != 1 and not is_s3_uri(agent_config.policy_path)
+    use_threading = jobs != 1 and not _policy_source_is_s3(agent_config)
     max_workers = jobs if jobs > 0 else max(1, os.cpu_count() or 1)
 
     if use_threading:
@@ -334,14 +461,14 @@ def run_evaluation(
                 )
     else:
         # Sequential execution for S3 policies (TensorDict doesn't work well with threading)
-        if is_s3_uri(agent_config.policy_path):
+        if _policy_source_is_s3(agent_config):
             logger.info("Running sequentially (S3 policies require sequential execution due to TensorDict)")
         else:
             logger.info("Running sequentially (--jobs 1)")
 
         # Pre-load the policy once using the first case's env config
         cached_policy = None
-        if cases and is_s3_uri(agent_config.policy_path):
+        if cases and _policy_source_is_s3(agent_config):
             first_case = cases[0]
             exp_name_0, variant_name_0, num_cogs_0, base_mission_0, variant_0, _ = first_case
             try:
@@ -351,9 +478,21 @@ def run_evaluation(
                 mission_0 = base_mission_0.with_variants(mission_variants_0)
                 env_config_0 = mission_0.make_env()
                 _ensure_vibe_supports_gear(env_config_0)
+
+                # Auto-detect policy action space and configure environment to match
+                policy_action_space = _get_policy_action_space(agent_config.data_path or agent_config.policy_path)
+                if policy_action_space is not None:
+                    _configure_env_for_action_space(env_config_0, policy_action_space)
+
                 policy_env_info_0 = PolicyEnvInterface.from_mg_cfg(env_config_0)
-                logger.info(f"Pre-loading policy from {agent_config.policy_path}...")
-                cached_policy = load_policy(policy_env_info_0, agent_config.policy_path, agent_config.data_path)
+                policy_ref = agent_config.source or agent_config.data_path or agent_config.policy_path
+                logger.info(f"Pre-loading policy from {policy_ref}...")
+                cached_policy = load_policy(
+                    policy_env_info_0,
+                    agent_config.policy_path,
+                    agent_config.data_path,
+                    init_kwargs=agent_config.init_kwargs,
+                )
                 logger.info("Policy loaded successfully, will reuse for all cases")
             except Exception as e:
                 logger.warning(f"Failed to pre-load policy: {e}. Will load per-case instead.")
@@ -391,6 +530,19 @@ def print_summary(results: List[EvalResult]):
     logger.info(f"\n{'=' * 80}")
     logger.info("SUMMARY")
     logger.info(f"{'=' * 80}\n")
+
+    diagnostic_results = [r for r in results if r.experiment.startswith("diagnostic_")]
+    if diagnostic_results and len({r.agent for r in results}) == 1:
+        logger.info("DIAGNOSTIC SUMMARY")
+        grouped = defaultdict(list)
+        for r in diagnostic_results:
+            grouped[r.experiment].append(r)
+        for experiment in sorted(grouped):
+            group = grouped[experiment]
+            successes = sum(1 for r in group if r.success)
+            status = "PASS" if successes > 0 else "FAIL"
+            logger.info(f"{status} {experiment} ({successes}/{len(group)})")
+        logger.info("")
 
     total = len(results)
     successes = sum(1 for r in results if r.success)
@@ -434,7 +586,7 @@ def _bar_plot(
     output_path: Path,
     width: float = 0.35,
     rotation: int = 45,
-    figsize: tuple[int, int] = (12, 7),
+    figsize: tuple[float, float] = (12, 7),
     annotate: bool = True,
 ):
     # Filter out labels that have no data for any series
@@ -958,13 +1110,6 @@ def create_plots(results: List[EvalResult], output_dir: str = "eval_plots") -> N
         # Sanitize agent name for filename
         safe_agent_name = agent.replace("/", "_").replace(" ", "_").replace(":", "_")
 
-        # Create closure to capture agent variable properly
-        def make_lookup_fn(agent_name: str, field: str):
-            def lookup_wrapper(_s: str, exp_name: str):
-                return lookup(agent_name, exp_name, None, None, field)
-
-            return lookup_wrapper
-
         # Plot 1: Average reward per agent by environment
         _bar_plot(
             filename=f"{safe_agent_name}_reward_by_environment.png",
@@ -973,7 +1118,9 @@ def create_plots(results: List[EvalResult], output_dir: str = "eval_plots") -> N
             ylabel="Average Reward Per Agent",
             x_labels=agent_experiments,  # All environments this policy was evaluated on
             series_labels=["value"],
-            value_fn=make_lookup_fn(agent, "avg_reward_per_agent"),
+            value_fn=lambda _s, exp_name, agent_name=agent: lookup(
+                agent_name, exp_name, None, None, "avg_reward_per_agent"
+            ),
             output_path=per_policy_dir,
             rotation=90,
             figsize=(max(16, len(agent_experiments) * 0.4), 7),
@@ -987,7 +1134,9 @@ def create_plots(results: List[EvalResult], output_dir: str = "eval_plots") -> N
             ylabel="Total Reward",
             x_labels=agent_experiments,  # All environments this policy was evaluated on
             series_labels=["value"],
-            value_fn=make_lookup_fn(agent, "avg_total_reward"),
+            value_fn=lambda _s, exp_name, agent_name=agent: lookup(
+                agent_name, exp_name, None, None, "avg_total_reward"
+            ),
             output_path=per_policy_dir,
             rotation=90,
             figsize=(max(16, len(agent_experiments) * 0.4), 7),
@@ -1001,7 +1150,9 @@ def create_plots(results: List[EvalResult], output_dir: str = "eval_plots") -> N
             ylabel="Average Heart Gained Per Agent",
             x_labels=agent_experiments,  # All environments this policy was evaluated on
             series_labels=["value"],
-            value_fn=make_lookup_fn(agent, "avg_heart_gained_per_agent"),
+            value_fn=lambda _s, exp_name, agent_name=agent: lookup(
+                agent_name, exp_name, None, None, "avg_heart_gained_per_agent"
+            ),
             output_path=per_policy_dir,
             rotation=90,
             figsize=(max(16, len(agent_experiments) * 0.4), 7),
@@ -1015,7 +1166,9 @@ def create_plots(results: List[EvalResult], output_dir: str = "eval_plots") -> N
             ylabel="Total Heart Gained",
             x_labels=agent_experiments,  # All environments this policy was evaluated on
             series_labels=["value"],
-            value_fn=make_lookup_fn(agent, "avg_heart_gained"),
+            value_fn=lambda _s, exp_name, agent_name=agent: lookup(
+                agent_name, exp_name, None, None, "avg_heart_gained"
+            ),
             output_path=per_policy_dir,
             rotation=90,
             figsize=(max(16, len(agent_experiments) * 0.4), 7),
@@ -1027,11 +1180,28 @@ def create_plots(results: List[EvalResult], output_dir: str = "eval_plots") -> N
 
 def main():
     parser = argparse.ArgumentParser(description="Evaluate scripted or custom agents.")
-    parser.add_argument("--agent", nargs="*", default=None, help="Agent key, class path, or S3 URI")
-    parser.add_argument("--checkpoint", type=str, default=None, help="Checkpoint path (or S3 URI)")
-    parser.add_argument("--experiments", nargs="*", default=None, help="Experiments to run")
+    parser.add_argument(
+        "--policy",
+        "-p",
+        action="append",
+        default=None,
+        help="Policy specification (same format as cogames CLI policy args). Repeat to evaluate multiple policies.",
+    )
+    parser.add_argument(
+        "--agent",
+        nargs="*",
+        default=None,
+        help="Legacy: agent key, class path, or S3 URI (prefer --policy)",
+    )
+    parser.add_argument(
+        "--checkpoint",
+        type=str,
+        default=None,
+        help="Legacy: checkpoint path for --agent (prefer --policy class=...,data=...)",
+    )
+    parser.add_argument("--experiments", "-m", nargs="*", default=None, help="Experiments to run")
     parser.add_argument("--variants", nargs="*", default=None, help="Variants to apply")
-    parser.add_argument("--cogs", nargs="*", type=int, default=None, help="Agent counts to test")
+    parser.add_argument("--cogs", "-c", nargs="*", type=int, default=None, help="Agent counts to test")
     parser.add_argument("--steps", type=int, default=1000, help="Max steps per episode")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument("--output", type=str, default=None, help="Output JSON file for results")
@@ -1039,13 +1209,27 @@ def main():
     parser.add_argument("--no-plots", action="store_true", help="Skip generating plots")
     parser.add_argument(
         "--mission-set",
-        choices=["integrated_evals", "spanning_evals", "diagnostic_evals", "all"],
+        "-S",
+        choices=["integrated_evals", "spanning_evals", "diagnostic_evals", "tournament", "all"],
         default="all",
+    )
+    parser.add_argument("--diagnostic", action="store_true", help="Shortcut for --mission-set diagnostic_evals")
+    parser.add_argument(
+        "--tournament",
+        action="store_true",
+        help="Shortcut for integrated + diagnostic evals",
     )
     parser.add_argument("--repeats", type=int, default=3, help="Runs per case")
     parser.add_argument("--jobs", type=int, default=0, help="Max parallel cases (0 = CPU count)")
 
     args = parser.parse_args()
+
+    if args.diagnostic and args.tournament:
+        parser.error("Use only one of --diagnostic or --tournament.")
+    if args.diagnostic:
+        args.mission_set = "diagnostic_evals"
+    if args.tournament:
+        args.mission_set = "tournament"
 
     if args.mission_set == "all":
         missions_list = []
@@ -1059,6 +1243,10 @@ def main():
                 missions_list.append(mission)
     elif args.mission_set == "diagnostic_evals":
         missions_list = [mission_cls() for mission_cls in DIAGNOSTIC_EVALS]  # type: ignore[call-arg]
+    elif args.mission_set == "tournament":
+        missions_list = []
+        missions_list.extend(load_eval_missions("cogames.cogs_vs_clips.evals.integrated_evals"))
+        missions_list.extend([mission_cls() for mission_cls in DIAGNOSTIC_EVALS])  # type: ignore[call-arg]
     elif args.mission_set == "integrated_evals":
         missions_list = load_eval_missions("cogames.cogs_vs_clips.evals.integrated_evals")
     elif args.mission_set == "spanning_evals":
@@ -1072,19 +1260,61 @@ def main():
     global EXPERIMENT_MAP
     EXPERIMENT_MAP = experiment_map
 
-    agent_keys = args.agent if args.agent else ["ladybug"]
     configs: List[AgentConfig] = []
-    for agent_key in agent_keys:
-        if agent_key == "all":
-            configs.extend(list(AGENT_CONFIGS.values()))
-        elif agent_key in AGENT_CONFIGS:
-            configs.append(AGENT_CONFIGS[agent_key])
-        elif is_s3_uri(agent_key):
-            label = Path(agent_key).stem if "/" in agent_key else agent_key
-            configs.append(AgentConfig(key="custom", label=f"s3_{label}", policy_path=agent_key, data_path=None))
-        else:
-            label = agent_key.rsplit(".", 1)[-1] if "." in agent_key else agent_key
-            configs.append(AgentConfig(key="custom", label=label, policy_path=agent_key, data_path=args.checkpoint))
+    if args.policy:
+        if args.agent:
+            logger.warning("Ignoring --agent because --policy was provided.")
+        if args.checkpoint:
+            logger.warning("Ignoring --checkpoint because --policy was provided.")
+
+        for policy_arg in args.policy:
+            try:
+                policy_spec = parse_policy_spec(policy_arg).to_policy_spec()
+            except (ValueError, ModuleNotFoundError) as exc:
+                parser.error(f"Invalid --policy '{policy_arg}': {exc}")
+            configs.append(
+                AgentConfig(
+                    key="custom",
+                    label=policy_spec.name,
+                    policy_path=policy_spec.class_path,
+                    data_path=policy_spec.data_path,
+                    init_kwargs=policy_spec.init_kwargs,
+                    source=policy_arg,
+                )
+            )
+    else:
+        if args.agent:
+            logger.warning("--agent is deprecated; use --policy instead.")
+        if args.checkpoint and args.agent:
+            logger.warning("--checkpoint is deprecated; use --policy class=...,data=... instead.")
+
+        agent_keys = args.agent if args.agent else ["ladybug"]
+        for agent_key in agent_keys:
+            if agent_key == "all":
+                configs.extend(list(AGENT_CONFIGS.values()))
+            elif agent_key in AGENT_CONFIGS:
+                configs.append(AGENT_CONFIGS[agent_key])
+            elif is_s3_uri(agent_key):
+                label = Path(agent_key).stem if "/" in agent_key else agent_key
+                configs.append(
+                    AgentConfig(
+                        key="custom",
+                        label=f"s3_{label}",
+                        policy_path=agent_key,
+                        data_path=None,
+                        source=agent_key,
+                    )
+                )
+            else:
+                label = agent_key.rsplit(".", 1)[-1] if "." in agent_key else agent_key
+                configs.append(
+                    AgentConfig(
+                        key="custom",
+                        label=label,
+                        policy_path=agent_key,
+                        data_path=args.checkpoint,
+                    )
+                )
 
     experiments = args.experiments if args.experiments else list(experiment_map.keys())
 
@@ -1092,26 +1322,44 @@ def main():
     for config in configs:
         variants = args.variants if args.variants else []
         cogs_list = args.cogs if args.cogs else [1, 2, 4]
-        all_results.extend(
-            run_evaluation(
-                agent_config=config,
-                experiments=experiments,
-                variants=variants,
-                cogs_list=cogs_list,
-                experiment_map=experiment_map,
-                max_steps=args.steps,
-                seed=args.seed,
-                repeats=args.repeats,
-                jobs=args.jobs,
-            )
+
+        # Clear policy cache between policies
+        global _cached_policy, _cached_policy_key, _policy_action_space_cache
+        _cached_policy = None
+        _cached_policy_key = None
+        _policy_action_space_cache = {}
+
+        policy_results = run_evaluation(
+            agent_config=config,
+            experiments=experiments,
+            variants=variants,
+            cogs_list=cogs_list,
+            experiment_map=experiment_map,
+            max_steps=args.steps,
+            seed=args.seed,
+            repeats=args.repeats,
+            jobs=args.jobs,
         )
+        all_results.extend(policy_results)
+
+        # Save incremental results after each policy
+        if args.output and policy_results:
+            with open(args.output, "w") as f:
+                json.dump([asdict(r) for r in all_results], f, indent=2)
+            logger.info(f"\n[INCREMENTAL] Results saved to: {args.output} ({len(all_results)} total tests)")
+
+        # Generate per-policy plots
+        if not args.no_plots and policy_results:
+            policy_plot_dir = f"{args.plot_dir}_{config.label}" if args.plot_dir else f"eval_plots_{config.label}"
+            logger.info(f"[INCREMENTAL] Generating plots for {config.label} in {policy_plot_dir}")
+            create_plots(policy_results, output_dir=policy_plot_dir)
 
     print_summary(all_results)
 
     if args.output:
         with open(args.output, "w") as f:
             json.dump([asdict(r) for r in all_results], f, indent=2)
-        logger.info(f"\nResults saved to: {args.output}")
+        logger.info(f"\nFinal results saved to: {args.output}")
 
     if not args.no_plots and all_results:
         create_plots(all_results, output_dir=args.plot_dir)

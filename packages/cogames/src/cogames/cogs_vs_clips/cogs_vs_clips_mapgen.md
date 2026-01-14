@@ -40,7 +40,7 @@ Config fields (all keyword-only):
 | ----------------------- | ----------------------------------------------------------------------------------------------- |
 | Size (MapGen)           | `width`, `height`                                                                               |
 | Randomness (MapGen)     | `seed`                                                                                          |
-| Base biome              | `base_biome` (`"caves"`, `"forest"`, `"desert"`, `"city"`), `base_biome_config`                 |
+| Base biome              | `base_biome` (`"caves"`, `"forest"`, `"desert"`, `"city"`, `"plains"`), `base_biome_config`     |
 | Biome overlays          | `biome_weights`, `biome_count`, `density_scale`, `max_biome_zone_fraction`                      |
 | Dungeon overlays        | `dungeon_weights`, `dungeon_count`, `max_dungeon_zone_fraction`                                 |
 | Buildings               | `building_names`, `building_weights`, `building_coverage`                                       |
@@ -218,13 +218,16 @@ CLI variants are composed in order, so `cogames play -m machina_procedural.open_
 
 ### Seeds and Reproducibility
 
-- `MapGen.Config.seed` (`env.game.map_builder.seed`) controls **map layout**: set it for deterministic terrain/building
-  placement for a mission/site.
-- `cogames evaluate` and `cogames play` use `--seed` for the simulator/policy RNG and `--map-seed` (or `--seed` if
-  omitted) for `MapGenConfig.seed`, so runs can be made fully reproducible from the CLI.
-- `cogames train` treats `--map-seed` as an **opt-in** override: when set, all procedural training missions use that
-  fixed `MapGenConfig.seed`; when left `None`, the vectorized env factory derives per-env map seeds from the runner’s
-  RNG so a fixed `--seed` yields a reproducible but diverse map sequence.
+- `MapGen.Config.seed` (`env.game.map_builder.seed`) controls **map layout**.
+- If the mission sets a MapGen seed, all commands use it unless you pass `--map-seed`.
+- `--map-seed` overrides the MapGen seed for procedural maps.
+- `--seed` sets the simulator/policy RNG for the run (sim dynamics, policy sampling, assignment shuffles).
+- When a MapGen seed is set (`--map-seed` or mission seed), the map layout follows a deterministic per-episode seed
+  sequence. If `maps_cache_size` is set, the sequence repeats every `maps_cache_size` episodes; otherwise it increases
+  monotonically.
+- When no MapGen seed is set, the map layout is random. With caching enabled, you see up to `maps_cache_size` distinct
+  layouts; with caching disabled (`maps_cache_size=None`), you get a fresh layout each episode.
+- For fully reproducible play/eval runs, set **both** `--seed` and `--map-seed`.
 
 Example programmatic override using the shared `MapSeedVariant` helper:
 
@@ -292,11 +295,11 @@ mission = Mission(
       --seed 12345
   ```
 
-- Reproduce a procedural seed:
+- Reproduce a procedural layout:
   ```bash
-  cogames play -m machina_procedural.open_world --variant city --seed 24601
+  cogames play -m machina_procedural.open_world --variant city --map-seed 24601 --seed 24601
   ```
-  (Assuming the mission/variant combination sets or respects `procedural_overrides["seed"]`.)
+  (Use `--map-seed` for layout determinism; include `--seed` to reproduce simulator/policy RNG.)
 
 ---
 
@@ -340,7 +343,7 @@ Usage example:
 
 ```bash
 uv run python packages/cogames/scripts/run_evaluation.py \
-  --agent cogames.policy.nim_agents.agents.ThinkyAgentsMultiPolicy \
+  --policy class=thinky \
   --mission-set integrated_evals \
   --cogs 4 \
   --repeats 2

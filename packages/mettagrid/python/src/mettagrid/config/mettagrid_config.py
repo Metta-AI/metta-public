@@ -1,35 +1,41 @@
 from __future__ import annotations
 
-from abc import abstractmethod
-from typing import Annotated, Any, Literal, Optional, Union, get_args
+from typing import Any, Literal, Optional, Union
 
 from pydantic import (
     ConfigDict,
-    Discriminator,
     Field,
     PrivateAttr,
-    SerializeAsAny,
-    Tag,
     model_validator,
 )
 
 from mettagrid.base_config import Config
+from mettagrid.config.action_config import (  # noqa: F401 - re-exported for backward compat
+    ActionConfig,
+    ActionsConfig,
+    AttackActionConfig,
+    AttackOutcome,
+    CardinalDirection,
+    CardinalDirections,
+    ChangeVibeActionConfig,
+    Direction,
+    Directions,
+    MoveActionConfig,
+    NoopActionConfig,
+    TransferActionConfig,
+    VibeTransfer,
+)
+from mettagrid.config.handler_config import (
+    AOEEffectConfig,
+    Handler,
+)
 from mettagrid.config.id_map import IdMap
 from mettagrid.config.obs_config import ObsConfig
-from mettagrid.config.vibes import VIBES, Vibe
 from mettagrid.map_builder.ascii import AsciiMapBuilder
 from mettagrid.map_builder.map_builder import AnyMapBuilderConfig
-from mettagrid.map_builder.random import RandomMapBuilder
-from mettagrid.simulator import Action
+from mettagrid.map_builder.random_map import RandomMapBuilder
 
 # ===== Python Configuration Models =====
-
-Direction = Literal["north", "south", "east", "west", "northeast", "northwest", "southeast", "southwest"]
-Directions = list(get_args(Direction))
-
-# Order must match C++ expectations: north, south, west, east
-CardinalDirection = Literal["north", "south", "west", "east"]
-CardinalDirections = list(get_args(CardinalDirection))
 
 
 class AgentRewards(Config):
@@ -39,146 +45,122 @@ class AgentRewards(Config):
     # is that it's easier for us to assert that these inventory items exist, and thus catch typos.
     inventory: dict[str, float] = Field(default_factory=dict)
     inventory_max: dict[str, float] = Field(default_factory=dict)
+    # collective_inventory rewards agents based on the inventory of the collective they belong to
+    collective_inventory: dict[str, float] = Field(default_factory=dict)
+    collective_inventory_max: dict[str, float] = Field(default_factory=dict)
+    # collective_stats rewards agents based on stats of the collective they belong to (e.g., aligned.charger.held)
+    collective_stats: dict[str, float] = Field(default_factory=dict)
+    collective_stats_max: dict[str, float] = Field(default_factory=dict)
     stats: dict[str, float] = Field(default_factory=dict)
     stats_max: dict[str, float] = Field(default_factory=dict)
 
 
 class ResourceLimitsConfig(Config):
-    """Resource limits configuration."""
+    """Resource limits configuration.
+
+    Supports dynamic limits via modifiers: the effective limit is
+    base_limit + sum(modifier_bonus * quantity_held) for each modifier item.
+
+    Example:
+        ResourceLimitsConfig(
+            resources=["battery"],
+            limit=0,  # base limit is 0
+            modifiers={"gear": 1}  # each gear adds +1 battery capacity
+        )
+    """
 
     limit: int
     resources: list[str]
+    modifiers: dict[str, int] = Field(
+        default_factory=dict,
+        description="Modifiers that increase the limit. Maps item name to bonus per item held.",
+    )
+
+
+class InventoryConfig(Config):
+    """Inventory configuration for agents and chests."""
+
+    default_limit: int = Field(default=65535, ge=0, description="Default resource limit")
+    limits: dict[str, ResourceLimitsConfig] = Field(
+        default_factory=dict,
+        description="Resource-specific limits",
+    )
+    initial: dict[str, int] = Field(default_factory=dict, description="Initial inventory")
+    regen_amounts: dict[str, dict[str, int]] = Field(
+        default_factory=dict,
+        description=(
+            "Vibe-dependent inventory regeneration. Maps vibe name to resource amounts. "
+            "Use 'default' for fallback when agent's vibe isn't specified. "
+            "Example: {'default': {'energy': 1}, 'weapon': {'energy': 2}}"
+        ),
+    )
+
+    def get_limit(self, resource_name: str) -> int:
+        """Get the resource limit for a given resource name."""
+        for limit_config in self.limits.values():
+            if resource_name in limit_config.resources:
+                return limit_config.limit
+        return self.default_limit
+
+
+class DamageConfig(Config):
+    """Damage configuration for agents.
+
+    When the threshold resources reach their specified amounts, damage is triggered.
+    Damage removes one unit from a randomly selected resource (weighted by quantity above minimum).
+
+    Example:
+        DamageConfig(
+            threshold={"damage": 10},  # Trigger when "damage" reaches 10
+            resources={"battery": 0, "weapon": 0, "shield": 0},  # Minimum values for each resource
+        )
+    """
+
+    threshold: dict[str, int] = Field(
+        default_factory=dict,
+        description="Resource thresholds that trigger damage. Maps resource name to threshold value.",
+    )
+    resources: dict[str, int] = Field(
+        default_factory=dict,
+        description="Resources that can be removed by damage. Maps resource name to minimum value.",
+    )
 
 
 # TODO: this should probably subclass GridObjectConfig
 class AgentConfig(Config):
     """Python agent configuration."""
 
-    default_resource_limit: int = Field(default=255, ge=0)
-    resource_limits: dict[str, ResourceLimitsConfig] = Field(
-        default_factory=dict,
-        description="Resource limits for this agent",
-    )
+    inventory: InventoryConfig = Field(default_factory=InventoryConfig, description="Inventory configuration")
     rewards: AgentRewards = Field(default_factory=AgentRewards)
     freeze_duration: int = Field(default=10, ge=-1, description="Duration agent remains frozen after certain actions")
-    initial_inventory: dict[str, int] = Field(default_factory=dict)
     team_id: int = Field(default=0, ge=0, description="Team identifier for grouping agents")
     tags: list[str] = Field(default_factory=lambda: ["agent"], description="Tags for this agent instance")
-    soul_bound_resources: list[str] = Field(
-        default_factory=list, description="Resources that cannot be stolen during attacks"
-    )
-    inventory_regen_amounts: dict[str, int] = Field(
-        default_factory=dict, description="Resources to regenerate and their amounts per regeneration interval"
+    collective: Optional[str] = Field(
+        default=None,
+        description="Name of collective this agent belongs to. Adds 'collective:{name}' tag automatically.",
     )
     diversity_tracked_resources: list[str] = Field(
         default_factory=list,
         description="Resource names that contribute to inventory diversity metrics",
     )
-    vibe_transfers: dict[str, dict[str, int]] = Field(
-        default_factory=dict, description="Maps vibe name to resource deltas for agent-to-agent sharing"
-    )
     initial_vibe: int = Field(default=0, ge=0, description="Initial vibe value for this agent instance")
-
-    def get_limit_for_resource(self, resource_name: str) -> int:
-        """Get the resource limit for a given resource name.
-
-        Returns the limit from resource_limits if found, otherwise returns default_resource_limit.
-        """
-        for resource_limit in self.resource_limits.values():
-            if resource_name in resource_limit.resources:
-                return resource_limit.limit
-        return self.default_resource_limit
-
-
-class ActionConfig(Config):
-    """Python action configuration."""
-
-    action_handler: str
-    enabled: bool = Field(default=True)
-    # required_resources defaults to consumed_resources. Otherwise, should be a superset of consumed_resources.
-    required_resources: dict[str, int] = Field(default_factory=dict)
-    consumed_resources: dict[str, int] = Field(default_factory=dict)
-
-    def actions(self) -> list[Action]:
-        if self.enabled:
-            return self._actions()
-        return []
-
-    @abstractmethod
-    def _actions(self) -> list[Action]: ...
-
-
-class NoopActionConfig(ActionConfig):
-    """Noop action configuration."""
-
-    action_handler: str = Field(default="noop")
-
-    def _actions(self) -> list[Action]:
-        return [self.Noop()]
-
-    def Noop(self) -> Action:
-        return Action(name="noop")
-
-
-class MoveActionConfig(ActionConfig):
-    """Move action configuration."""
-
-    action_handler: str = Field(default="move")
-    allowed_directions: list[Direction] = Field(default_factory=lambda: CardinalDirections)
-
-    def _actions(self) -> list[Action]:
-        return [self.Move(direction) for direction in self.allowed_directions]
-
-    def Move(self, direction: Direction) -> Action:
-        return Action(name=f"move_{direction}")
-
-
-class ChangeVibeActionConfig(ActionConfig):
-    """Change vibe action configuration."""
-
-    action_handler: str = Field(default="change_vibe")
-    number_of_vibes: int = Field(default=0, ge=0, le=255)
-
-    def _actions(self) -> list[Action]:
-        return [self.ChangeVibe(vibe) for vibe in VIBES[: self.number_of_vibes]]
-
-    def ChangeVibe(self, vibe: Vibe) -> Action:
-        return Action(name=f"change_vibe_{vibe.name}")
-
-
-class AttackActionConfig(ActionConfig):
-    """Python attack action configuration."""
-
-    action_handler: str = Field(default="attack")
-    defense_resources: dict[str, int] = Field(default_factory=dict)
-    target_locations: list[Literal["1", "2", "3", "4", "5", "6", "7", "8", "9"]] = Field(
-        default_factory=lambda: ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+    handlers: list[Handler] = Field(
+        default_factory=list,
+        description="Handlers triggered when another agent moves onto this agent",
+    )
+    damage: Optional[DamageConfig] = Field(
+        default=None,
+        description="Damage configuration: when threshold is reached, removes resources randomly",
     )
 
-    def _actions(self) -> list[Action]:
-        return [self.Attack(location) for location in self.target_locations]
-
-    def Attack(self, location: Literal["1", "2", "3", "4", "5", "6", "7", "8", "9"]) -> Action:
-        return Action(name=f"attack_{location}")
-
-
-class ActionsConfig(Config):
-    """
-    Actions configuration.
-
-    Omitted actions are disabled by default.
-    """
-
-    noop: NoopActionConfig = Field(default_factory=lambda: NoopActionConfig())
-    move: MoveActionConfig = Field(default_factory=lambda: MoveActionConfig())
-    attack: AttackActionConfig = Field(default_factory=lambda: AttackActionConfig(enabled=False))
-    change_vibe: ChangeVibeActionConfig = Field(default_factory=lambda: ChangeVibeActionConfig())
-
-    def actions(self) -> list[Action]:
-        return sum(
-            [action.actions() for action in [self.noop, self.move, self.attack, self.change_vibe]],
-            [],
-        )
+    @model_validator(mode="after")
+    def add_collective_tag(self) -> "AgentConfig":
+        """Add collective tag if collective is set."""
+        if self.collective:
+            collective_tag = f"collective:{self.collective}"
+            if collective_tag not in self.tags:
+                self.tags = self.tags + [collective_tag]
+        return self
 
 
 class GlobalObsConfig(Config):
@@ -204,6 +186,11 @@ class GridObjectConfig(Config):
     Python uses only names. Numeric type_ids are an internal C++ detail and are
     computed during Python→C++ conversion; they are never part of Python config
     or observations.
+
+    Handlers:
+      - on_use_handlers: Triggered when agent uses/activates this object
+      - on_update_handlers: Triggered after mutations are applied to this object
+      - aoe_handlers: Triggered per-tick for objects within radius
     """
 
     name: str = Field(description="Canonical type_name (human-readable)")
@@ -212,6 +199,34 @@ class GridObjectConfig(Config):
     render_symbol: str = Field(default="❓", description="Symbol used for rendering (e.g., emoji)")
     tags: list[str] = Field(default_factory=list, description="Tags for this object instance")
     vibe: int = Field(default=0, ge=0, le=255, description="Vibe value for this object instance")
+    collective: Optional[str] = Field(
+        default=None,
+        description="Name of collective this object belongs to. Adds 'collective:{name}' tag automatically.",
+    )
+    aoes: list[AOEEffectConfig] = Field(
+        default_factory=list,
+        description="List of AOE effects this object emits to agents within range each tick",
+    )
+
+    # Handlers - dict[name, Handler] for backwards compatibility
+    handlers: dict[str, Handler] = Field(
+        default_factory=dict,
+        description="Handlers triggered when an agent moves onto this object (name -> handler)",
+    )
+
+    # Three types of handlers on GridObject (name -> handler)
+    on_use_handlers: dict[str, Handler] = Field(
+        default_factory=dict,
+        description="Handlers triggered when agent uses/activates this object (context: actor=agent, target=this)",
+    )
+    on_update_handlers: dict[str, Handler] = Field(
+        default_factory=dict,
+        description="Handlers triggered after mutations are applied (context: actor=null, target=this)",
+    )
+    aoe_handlers: dict[str, Handler] = Field(
+        default_factory=dict,
+        description="Handlers triggered per-tick for objects within radius (context: actor=this, target=affected)",
+    )
 
     @model_validator(mode="after")
     def _defaults_from_name(self) -> "GridObjectConfig":
@@ -222,6 +237,11 @@ class GridObjectConfig(Config):
         # If no tags, inject a default kind tag so the object is visible in observations
         if not self.tags:
             self.tags = [self.render_name]
+        # Add collective tag if collective is set
+        if self.collective:
+            collective_tag = f"collective:{self.collective}"
+            if collective_tag not in self.tags:
+                self.tags = self.tags + [collective_tag]
         return self
 
 
@@ -271,6 +291,11 @@ class AssemblerConfig(GridObjectConfig):
     start_clipped: bool = Field(
         default=False, description="If true, this assembler starts in a clipped state at the beginning of the game"
     )
+    chest_search_distance: int = Field(
+        default=0,
+        ge=0,
+        description="Distance within which assembler can use inventories from chests",
+    )
 
 
 class ChestConfig(GridObjectConfig):
@@ -292,25 +317,14 @@ class ChestConfig(GridObjectConfig):
         ),
     )
 
-    # Initial inventory for each resource
-    initial_inventory: dict[str, int] = Field(
-        default_factory=dict, description="Initial inventory for each resource type"
-    )
+    inventory: InventoryConfig = Field(default_factory=InventoryConfig, description="Inventory configuration")
 
-    # Resource limits for the chest's inventory
-    resource_limits: dict[str, ResourceLimitsConfig] = Field(
-        default_factory=dict, description="Resource limits for this chest"
-    )
 
-    def get_limit(self, resource_name: str) -> Optional[int]:
-        """Get the resource limit for a given resource name.
+class CollectiveChestConfig(GridObjectConfig):
+    """Chest that interacts with collectives."""
 
-        Returns the limit from resource_limits if found, otherwise returns None.
-        """
-        for resource_limit in self.resource_limits.values():
-            if resource_name in resource_limit.resources:
-                return resource_limit.limit
-        return None
+    pydantic_type: Literal["collective_chest"] = "collective_chest"
+    name: str = Field(default="collective_chest")
 
 
 class ClipperConfig(Config):
@@ -339,15 +353,30 @@ class ClipperConfig(Config):
     )
 
 
-AnyGridObjectConfig = SerializeAsAny[
-    Annotated[
-        Union[
-            Annotated[WallConfig, Tag("wall")],
-            Annotated[AssemblerConfig, Tag("assembler")],
-            Annotated[ChestConfig, Tag("chest")],
-        ],
-        Discriminator("pydantic_type"),
-    ]
+class CollectiveConfig(Config):
+    """
+    Configuration for a shared inventory (Collective).
+
+    Collective provides a shared inventory that multiple grid objects can access.
+    Objects are associated with a collective via tags of the form "collective:{name}".
+    Grid objects can specify collective="name" in their config to automatically add
+    this tag.
+
+    Note: Collective name is typically provided as the dict key when defining collectives.
+    """
+
+    name: str = Field(default="", description="Unique name for this collective (typically set from dict key)")
+    inventory: InventoryConfig = Field(default_factory=InventoryConfig, description="Inventory configuration")
+
+
+# Note: GridObjectConfig is included to allow direct use of the base class for simple objects
+# that only need handlers/aoes without specialized features like protocols or inventory.
+AnyGridObjectConfig = Union[
+    WallConfig,
+    AssemblerConfig,
+    ChestConfig,
+    CollectiveChestConfig,
+    GridObjectConfig,
 ]
 
 
@@ -390,7 +419,7 @@ class GameConfig(Config):
     global_obs: GlobalObsConfig = Field(default_factory=GlobalObsConfig)
     objects: dict[str, AnyGridObjectConfig] = Field(default_factory=dict)
     # these are not used in the C++ code, but we allow them to be set for other uses.
-    # E.g., templates can use params as a place where values are expected to be written,
+    # E.g., templates can use params as a place  where values are expected to be written,
     # and other parts of the template can read from there.
     params: Optional[Any] = None
 
@@ -401,6 +430,12 @@ class GameConfig(Config):
 
     # Global clipper system
     clipper: Optional[ClipperConfig] = Field(default=None, description="Global clipper configuration")
+
+    # Collectives - shared inventories that grid objects can belong to
+    collectives: dict[str, CollectiveConfig] = Field(
+        default_factory=dict,
+        description="Collectives (shared inventories) that grid objects can belong to (name -> config)",
+    )
 
     # Map builder configuration - accepts any MapBuilder config
     map_builder: AnyMapBuilderConfig = Field(default_factory=lambda: RandomMapBuilder.Config(agents=24))
@@ -414,20 +449,12 @@ class GameConfig(Config):
 
     @model_validator(mode="after")
     def _compute_feature_ids(self) -> "GameConfig":
-        self.actions.change_vibe.number_of_vibes = self.actions.change_vibe.number_of_vibes or len(VIBES)
-        self.vibe_names = [vibe.name for vibe in VIBES[: self.actions.change_vibe.number_of_vibes]]
+        self.vibe_names = [vibe.name for vibe in self.actions.change_vibe.vibes]
         return self
 
     def id_map(self) -> "IdMap":
         """Get the observation feature ID map for this configuration."""
         return IdMap(self)
-
-
-class EnvSupervisorConfig(Config):
-    """Environment supervisor configuration."""
-
-    policy: Optional[str] = Field(default=None)
-    policy_data_path: Optional[str] = Field(default=None)
 
 
 class MettaGridConfig(Config):
@@ -450,7 +477,7 @@ class MettaGridConfig(Config):
     ) -> "MettaGridConfig":
         """Create an empty room environment configuration."""
         map_builder = RandomMapBuilder.Config(agents=num_agents, width=width, height=height, border_width=border_width)
-        actions = ActionsConfig(move=MoveActionConfig(), change_vibe=ChangeVibeActionConfig(number_of_vibes=len(VIBES)))
+        actions = ActionsConfig(move=MoveActionConfig(), change_vibe=ChangeVibeActionConfig())
         objects = {}
         if border_width > 0 or with_walls:
             objects["wall"] = WallConfig(render_symbol="⬛")

@@ -140,7 +140,7 @@ def _execute_ci_packages(
             duration=duration,
         )
 
-    with ThreadPoolExecutor(max_workers=len(targets)) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         for package, target in zip(packages, targets, strict=True):
             futures.append(pool.submit(_run_ci_package, package, target, base_cmd, report_dir))
 
@@ -202,15 +202,14 @@ def run(
         base_cmd = [
             *cmd,
             "-n",
-            "4",
-            "--timeout=100",
+            "0",
+            "--timeout=120",
             "--timeout-method=thread",
             "--disable-warnings",
             "--color=no",
-            "-v",
-            "-rw",
+            "-q",
             "-o",
-            "console_output_style=classic",
+            "console_output_style=count",
         ]
 
         # Apply benchmark filtering for CI mode

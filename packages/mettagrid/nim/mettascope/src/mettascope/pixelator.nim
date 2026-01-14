@@ -39,7 +39,7 @@ var
 proc pixelatorVert*(vertexPos: UVec2, uv: UVec4, fragmentUv: var Vec2) =
   # Compute the corner of the quad based on the vertex ID.
   # 0:(0,0), 1:(1,0), 2:(0,1), 3:(1,1)
-  let corner = uvec2(gl_VertexID mod 2, gl_VertexID div 2)
+  let corner = ivec2(gl_VertexID mod 2, gl_VertexID div 2)
 
   # Compute the position of the vertex in the atlas.
   let dx = float(vertexPos.x) + (float(corner.x) - 0.5) * float(uv.z)
@@ -63,7 +63,8 @@ proc generatePixelAtlas*(
   margin: int,
   dirsToScan: seq[string],
   outputImagePath: string,
-  outputJsonPath: string
+  outputJsonPath: string,
+  stripPrefix: string = "data/"
 ) =
   ## Generates a pixel atlas from the given directories.
   let atlasImage = newImage(size, size)
@@ -94,7 +95,7 @@ proc generatePixelAtlas*(
           height: image.height
         )
         var key = file.path
-        key.removePrefix("data/")
+        key.removePrefix(stripPrefix)
         key.removeSuffix(".png")
         atlas.entries[key] = entry
 

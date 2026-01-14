@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Literal, Optional, TypeVar
+from typing import Literal, Optional, TypeVar
 
 import typer
 import yaml  # type: ignore[import]
@@ -30,12 +30,19 @@ from rich.prompt import Prompt
 from rich.table import Table
 
 import cogames.policy.scripted_agent.starter_agent as starter_agent
+import cogames.policy.trainable_policy_template as trainable_policy_template
 from cogames import evaluate as evaluate_module
 from cogames import game, verbose
 from cogames import play as play_module
 from cogames import train as train_module
 from cogames.cli.base import console
-from cogames.cli.leaderboard import leaderboard_cmd, submissions_cmd
+from cogames.cli.client import TournamentServerClient
+from cogames.cli.leaderboard import (
+    leaderboard_cmd,
+    parse_policy_identifier,
+    seasons_cmd,
+    submissions_cmd,
+)
 from cogames.cli.login import DEFAULT_COGAMES_SERVER, perform_login
 from cogames.cli.mission import (
     describe_mission,
@@ -51,7 +58,7 @@ from cogames.cli.policy import (
     policy_arg_example,
     policy_arg_w_proportion_example,
 )
-from cogames.cli.submit import DEFAULT_SUBMIT_SERVER, submit_command, validate_policy_spec
+from cogames.cli.submit import DEFAULT_SUBMIT_SERVER, upload_policy, validate_policy_spec
 from cogames.curricula import make_rotation
 from cogames.device import resolve_training_device
 from mettagrid.mapgen.mapgen import MapGen
@@ -64,7 +71,7 @@ from mettagrid.simulator import Simulator
 sys.path.insert(0, ".")
 
 try:  # Optional plugin
-    from tribal_village_env.cogames import register_cli as register_tribal_cli
+    from tribal_village_env.cogames import register_cli as register_tribal_cli  # type: ignore[import-not-found]
 except ImportError:  # pragma: no cover - plugin optional
     register_tribal_cli = None
 
@@ -102,11 +109,18 @@ app = typer.Typer(
     callback=lambda: discover_and_register_policies("cogames.policy"),
 )
 
+tutorial_app = typer.Typer(
+    help="Tutorial commands to help you get started with CoGames",
+    context_settings={"help_option_names": ["-h", "--help"]},
+    no_args_is_help=True,
+    rich_markup_mode="rich",
+)
+
 if register_tribal_cli is not None:
     register_tribal_cli(app)
 
 
-@app.command(name="tutorial", help="Print instructions on how to play CvC and runs cogames play --mission tutorial")
+@tutorial_app.command(name="play", help="Interactive tutorial - learn to play Cogs vs Clips")
 def tutorial_cmd(
     ctx: typer.Context,
 ) -> None:
@@ -135,6 +149,18 @@ def tutorial_cmd(
     env_cfg = TutorialMission.make_env()
     # Force 1 agent for tutorial
     env_cfg.game.num_agents = 1
+
+    stop_event = threading.Event()
+
+    def _wait_for_enter(prompt: str) -> bool:
+        if stop_event.is_set():
+            return False
+        try:
+            Prompt.ask(prompt, default="", show_default=False)
+        except (KeyboardInterrupt, EOFError):
+            stop_event.set()
+            return False
+        return True
 
     def run_tutorial_steps():
         # Wait a moment for the window to appear
@@ -201,6 +227,8 @@ def tutorial_cmd(
         )
 
         for idx, step in enumerate(tutorial_steps):
+            if stop_event.is_set():
+                return
             console.print()
             console.print(f"[bold cyan]{step['title']}[/bold cyan]")
             console.print()
@@ -208,7 +236,8 @@ def tutorial_cmd(
                 console.print(f"  • {line}")
             console.print()
             if idx < len(tutorial_steps) - 1:
-                Prompt.ask("[dim]Press Enter for next step[/dim]", default="", show_default=False)
+                if not _wait_for_enter("[dim]Press Enter for next step[/dim]"):
+                    return
 
         console.print(
             "[bold green]REFERENCE DOSSIERS[/bold green]\n"
@@ -218,19 +247,28 @@ def tutorial_cmd(
         )
         console.print()
         console.print("[dim]Tutorial briefing complete. Good luck, Cognitive.[/dim]")
+        console.print("[dim]Close the Mettascope window to exit the tutorial.[/dim]")
 
     # Start tutorial interaction in a background thread
     tutorial_thread = threading.Thread(target=run_tutorial_steps, daemon=True)
     tutorial_thread.start()
 
     # Run play (blocks main thread)
-    play_module.play(
-        console,
-        env_cfg=env_cfg,
-        policy_spec=get_policy_spec(ctx, "class=noop"),  # Default to noop, assuming human control
-        game_name="tutorial",
-        render_mode="gui",
-    )
+    try:
+        play_module.play(
+            console,
+            env_cfg=env_cfg,
+            policy_spec=get_policy_spec(ctx, "class=noop"),  # Default to noop, assuming human control
+            game_name="tutorial",
+            render_mode="gui",
+        )
+    except KeyboardInterrupt:
+        logger.info("Tutorial interrupted; exiting.")
+    finally:
+        stop_event.set()
+
+
+app.add_typer(tutorial_app, name="tutorial")
 
 
 @app.command("missions", help="List all available missions, or describe a specific mission")
@@ -340,11 +378,11 @@ def play_cmd(
     policy: str = typer.Option("class=noop", "--policy", "-p", help=f"Policy ({policy_arg_example})"),
     steps: int = typer.Option(1000, "--steps", "-s", help="Number of steps to run", min=1),
     render: RenderMode = typer.Option("gui", "--render", "-r", help="Render mode"),  # noqa: B008
-    seed: int = typer.Option(42, "--seed", help="Seed for the simulator and policy", min=0),
+    seed: int = typer.Option(42, "--seed", help="Seed for simulator/policy RNG", min=0),
     map_seed: Optional[int] = typer.Option(
         None,
         "--map-seed",
-        help="Override MapGen seed for procedural maps (defaults to --seed if not set)",
+        help="MapGen seed base for procedural map layout",
         min=0,
     ),
     print_cvc_config: bool = typer.Option(
@@ -369,15 +407,11 @@ def play_cmd(
             console.print(f"[red]Error printing config: {exc}[/red]")
             raise typer.Exit(1) from exc
 
-    # Optionally override MapGen seed so maps are reproducible across runs.
-    # This uses --map-seed if provided, otherwise reuses the main --seed.
-    from mettagrid.mapgen.mapgen import MapGen
-
-    effective_map_seed: Optional[int] = map_seed if map_seed is not None else seed
-    if effective_map_seed is not None:
+    # Optional MapGen seed override for procedural maps.
+    if map_seed is not None:
         map_builder = getattr(env_cfg.game, "map_builder", None)
-        if isinstance(map_builder, MapGen.Config) and map_builder.seed is None:
-            map_builder.seed = effective_map_seed
+        if isinstance(map_builder, MapGen.Config):
+            map_builder.seed = map_seed
 
     policy_spec = get_policy_spec(ctx, policy)
     console.print(f"[cyan]Playing {resolved_mission}[/cyan]")
@@ -476,35 +510,62 @@ def make_mission(
         raise typer.Exit(1) from exc
 
 
-@app.command("make-policy", help="Create a new starter policy")
+@tutorial_app.command("make-policy", help="Create a new policy from a template")
 def make_policy(
     output: Path = typer.Option("my_policy.py", "--output", "-o", help="Output file path"),  # noqa: B008
+    trainable: bool = typer.Option(False, "--trainable", "-t", help="Create a trainable (neural network) policy"),
+    scripted: bool = typer.Option(False, "--scripted", "-s", help="Create a scripted (rule-based) policy"),
 ) -> None:
-    """Create a new starter policy in the current directory."""
+    """Create a new policy from a template. Requires either --trainable or --scripted."""
+    if trainable == scripted:
+        console.print("[red]Error: Specify exactly one of --trainable or --scripted[/red]")
+        console.print("[dim]Examples:[/dim]")
+        console.print("[dim]  cogames make-policy --trainable -o my_nn_policy.py[/dim]")
+        console.print("[dim]  cogames make-policy --scripted -o my_scripted_policy.py[/dim]")
+        raise typer.Exit(1)
+
     try:
-        # Get the path to the starter_policy.py file
-        starter_policy_path = Path(starter_agent.__file__)
-        if not starter_policy_path.exists():
-            console.print("[red]Error: Starter policy file not found[/red]")
+        if trainable:
+            template_path = Path(trainable_policy_template.__file__)
+            policy_class = "MyTrainablePolicy"
+            policy_type = "Trainable"
+        else:
+            template_path = Path(starter_agent.__file__)
+            policy_class = "StarterPolicy"
+            policy_type = "Scripted"
+
+        if not template_path.exists():
+            console.print(f"[red]Error: {policy_type} policy template not found[/red]")
             raise typer.Exit(1)
 
-        # Copy to current working directory
         dest_path = Path.cwd() / output
 
-        # Check if destination already exists
         if dest_path.exists():
             console.print(f"[yellow]Warning: {dest_path} already exists. Overwriting...[/yellow]")
 
-        shutil.copy2(starter_policy_path, dest_path)
-        console.print(f"[green]Starter policy copied to: {dest_path}[/green]")
-        console.print(f"[dim]You can now modify {dest_path} to create your own policy.[/dim]")
+        shutil.copy2(template_path, dest_path)
+        console.print(f"[green]{policy_type} policy template copied to: {dest_path}[/green]")
+
+        if trainable:
+            console.print(
+                "[dim]Train with: cogames tutorial train -m training_facility.harvest -p class="
+                f"{dest_path.stem}.{policy_class}[/dim]"
+            )
+        else:
+            console.print(
+                "[dim]Play with: cogames play -m training_facility.harvest -p class="
+                f"{dest_path.stem}.{policy_class}[/dim]"
+            )
 
     except Exception as exc:  # pragma: no cover - user input
         console.print(f"[red]Error: {exc}[/red]")
         raise typer.Exit(1) from exc
 
 
-@app.command(name="train", help="Train a policy on a mission")
+app.command(name="make-policy", hidden=True)(make_policy)
+
+
+@tutorial_app.command(name="train", help="Train a policy on a mission")
 def train_cmd(
     ctx: typer.Context,
     missions: Optional[list[str]] = typer.Option(None, "--mission", "-m", help="Missions to train on"),  # noqa: B008
@@ -527,11 +588,11 @@ def train_cmd(
         "--device",
         help="Device to train on (e.g. 'auto', 'cpu', 'cuda')",
     ),
-    seed: int = typer.Option(42, "--seed", help="Seed for training", min=0),
+    seed: int = typer.Option(42, "--seed", help="Seed for training RNG", min=0),
     map_seed: Optional[int] = typer.Option(
         None,
         "--map-seed",
-        help="Optional MapGen seed override for procedural maps (for deterministic map layouts)",
+        help="MapGen seed base for procedural map layout",
         min=0,
     ),
     batch_size: int = typer.Option(4096, "--batch-size", help="Batch size for training", min=1),
@@ -572,29 +633,6 @@ def train_cmd(
     policy_spec = get_policy_spec(ctx, policy)
     torch_device = resolve_training_device(console, device)
 
-    # Optional MapGen seed override for deterministic procedural maps during training.
-    # We keep this opt-in (via --map-seed) to avoid reducing map diversity by default.
-
-    if map_seed is not None:
-
-        def _maybe_seed(cfg: Any) -> None:
-            mb = getattr(cfg.game, "map_builder", None)
-            if isinstance(mb, MapGen.Config) and mb.seed is None:
-                mb.seed = map_seed
-
-        if env_cfg is not None:
-            _maybe_seed(env_cfg)
-
-        if supplier is not None:
-            base_supplier = supplier
-
-            def _seeded_supplier() -> Any:
-                cfg = base_supplier()
-                _maybe_seed(cfg)
-                return cfg
-
-            supplier = _seeded_supplier
-
     try:
         train_module.train(
             env_cfg=env_cfg,
@@ -604,6 +642,7 @@ def train_cmd(
             num_steps=steps,
             checkpoints_path=Path(checkpoints_path),
             seed=seed,
+            map_seed=map_seed,
             batch_size=batch_size,
             minibatch_size=minibatch_size,
             vector_num_workers=num_workers,
@@ -621,12 +660,16 @@ def train_cmd(
     console.print(f"[green]Training complete. Checkpoints saved to: {checkpoints_path}[/green]")
 
 
+app.command(name="train", hidden=True)(train_cmd)
+
+
 @app.command(
-    name="evaluate",
+    name="run",
     help="Evaluate one or more policies on one or more missions",
 )
 @app.command("eval", hidden=True)
-def evaluate_cmd(
+@app.command("evaluate", hidden=True)
+def run_cmd(
     ctx: typer.Context,
     missions: Optional[list[str]] = typer.Option(  # noqa: B008
         None,
@@ -661,11 +704,11 @@ def evaluate_cmd(
         min=1,
     ),
     steps: Optional[int] = typer.Option(1000, "--steps", "-s", help="Max steps per episode", min=1),
-    seed: int = typer.Option(42, "--seed", help="Base random seed for evaluation", min=0),
+    seed: int = typer.Option(42, "--seed", help="Seed for evaluation RNG", min=0),
     map_seed: Optional[int] = typer.Option(
         None,
         "--map-seed",
-        help="Override MapGen seed for procedural maps (defaults to --seed if not set)",
+        help="MapGen seed base for procedural map layout",
         min=0,
     ),
     format_: Optional[Literal["yaml", "json"]] = typer.Option(
@@ -704,16 +747,12 @@ def evaluate_cmd(
 
     selected_missions = get_mission_names_and_configs(ctx, missions, variants_arg=variant, cogs=cogs, steps=steps)
 
-    # Optionally override MapGen seed so maps are reproducible across runs.
-    # This uses --map-seed if provided, otherwise reuses the main --seed.
-    from mettagrid.mapgen.mapgen import MapGen
-
-    effective_map_seed: Optional[int] = map_seed if map_seed is not None else seed
-    if effective_map_seed is not None:
+    # Optional MapGen seed override for procedural maps.
+    if map_seed is not None:
         for _, env_cfg in selected_missions:
             map_builder = getattr(env_cfg.game, "map_builder", None)
             if isinstance(map_builder, MapGen.Config):
-                map_builder.seed = effective_map_seed
+                map_builder.seed = map_seed
 
     policy_specs = get_policy_specs_with_proportions(ctx, policies)
 
@@ -730,7 +769,7 @@ def evaluate_cmd(
         episodes=episodes,
         seed=seed,
         output_format=format_,
-        save_replay=save_replay_dir,
+        save_replay=str(save_replay_dir) if save_replay_dir else None,
     )
 
 
@@ -808,12 +847,66 @@ def login_cmd(
         raise typer.Exit(1)
 
 
-app.command(name="submissions", help="List your submissions on the leaderboard")(submissions_cmd)
+app.command(name="submissions", help="Show your uploaded policies and tournament submissions")(submissions_cmd)
+
+app.command(name="seasons", help="List available tournament seasons")(seasons_cmd)
 
 app.command(
     name="leaderboard",
-    help="Show leaderboard entries (public or your submissions) with per-sim scores",
+    help="Show tournament leaderboard for a season",
 )(leaderboard_cmd)
+
+
+@app.command(name="diagnose", help="Run diagnostic evals for a policy checkpoint")
+def diagnose_cmd(
+    ctx: typer.Context,
+    policy: str = typer.Argument(
+        ...,
+        help=f"Policy specification: {policy_arg_example}",
+    ),
+    mission_set: Literal["diagnostic_evals", "integrated_evals", "spanning_evals", "tournament", "all"] = typer.Option(
+        "diagnostic_evals",
+        "--mission-set",
+        "-S",
+        help="Eval suite to run for diagnostics",
+    ),
+    experiments: Optional[list[str]] = typer.Option(  # noqa: B008
+        None,
+        "--experiments",
+        "-m",
+        help="Specific experiments to run (subset of the mission set)",
+    ),
+    cogs: Optional[list[int]] = typer.Option(  # noqa: B008
+        None,
+        "--cogs",
+        "-c",
+        help="Agent counts to test (default depends on eval suite)",
+    ),
+    steps: int = typer.Option(1000, "--steps", help="Max steps per episode"),
+    repeats: int = typer.Option(3, "--repeats", help="Runs per case"),
+) -> None:
+    script_path = Path(__file__).resolve().parents[2] / "scripts" / "run_evaluation.py"
+
+    cmd = [sys.executable, str(script_path)]
+    cmd.extend(["--mission-set", mission_set])
+
+    if experiments:
+        cmd.append("--experiments")
+        cmd.extend(experiments)
+
+    if cogs:
+        cmd.append("--cogs")
+        cmd.extend(str(c) for c in cogs)
+
+    cmd.extend(["--steps", str(steps)])
+    cmd.extend(["--repeats", str(repeats)])
+    cmd.append("--no-plots")
+
+    cmd.extend(["--policy", policy])
+
+    console.print("[cyan]Running diagnostic evaluation...[/cyan]")
+    console.print(f"[dim]{' '.join(cmd)}[/dim]")
+    subprocess.run(cmd, check=True)
 
 
 @app.command(name="validate-policy", help="Validate the policy loads and runs a single step")
@@ -823,7 +916,34 @@ def validate_policy_cmd(
         ...,
         help=f"Policy specification: {policy_arg_example}",
     ),
+    setup_script: Optional[str] = typer.Option(
+        None,
+        "--setup-script",
+        help="Path to a Python setup script to run before loading the policy",
+    ),
 ) -> None:
+    if setup_script:
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        script_path = Path(setup_script)
+        if not script_path.exists():
+            console.print(f"[red]Setup script not found: {setup_script}[/red]")
+            raise typer.Exit(1)
+        console.print(f"[yellow]Running setup script: {setup_script}[/yellow]")
+        result = subprocess.run(
+            [sys.executable, str(script_path)],
+            cwd=Path.cwd(),
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        if result.returncode != 0:
+            console.print(f"[red]Setup script failed:[/red]\n{result.stderr}")
+            raise typer.Exit(1)
+        console.print("[green]Setup script completed[/green]")
+
     policy_spec = get_policy_spec(ctx, policy)
     validate_policy_spec(policy_spec)
     console.print("[green]Policy validated successfully[/green]")
@@ -838,8 +958,8 @@ def _parse_init_kwarg(value: str) -> tuple[str, str]:
     return key.replace("-", "_"), val
 
 
-@app.command(name="submit", help="Submit a policy to CoGames competitions")
-def submit_cmd(
+@app.command(name="upload", help="Upload a policy to CoGames")
+def upload_cmd(
     ctx: typer.Context,
     policy: str = typer.Option(
         ...,
@@ -851,7 +971,7 @@ def submit_cmd(
         ...,
         "--name",
         "-n",
-        help="Policy name for the submission",
+        help="Policy name for the upload",
     ),
     init_kwarg: Optional[list[str]] = typer.Option(  # noqa: B008
         None,
@@ -863,7 +983,7 @@ def submit_cmd(
         None,
         "--include-files",
         "-f",
-        help="Files or directories to include in submission (can be specified multiple times)",
+        help="Files or directories to include (can be specified multiple times)",
     ),
     login_server: str = typer.Option(
         DEFAULT_COGAMES_SERVER,
@@ -874,26 +994,29 @@ def submit_cmd(
         DEFAULT_SUBMIT_SERVER,
         "--server",
         "-s",
-        help="Submission server URL",
+        help="Server URL",
     ),
     dry_run: bool = typer.Option(
         False,
         "--dry-run",
-        help="Run validation only without submitting",
+        help="Run validation only without uploading",
     ),
     skip_validation: bool = typer.Option(
         False,
         "--skip-validation",
         help="Skip policy validation in isolated environment",
     ),
+    setup_script: Optional[str] = typer.Option(
+        None,
+        "--setup-script",
+        help="Path to a Python setup script to run before loading the policy",
+    ),
 ) -> None:
-    """Submit a policy to CoGames competitions.
+    """Upload a policy to CoGames.
 
-    This command validates your policy, creates a submission package,
-    and uploads it to the CoGames server.
-
-    The policy will be tested in an isolated environment before submission
-    (unless --skip-validation is used).
+    This command validates your policy, creates an upload package,
+    and uploads it to the CoGames server. You can then submit it
+    to tournaments using 'cogames submit'.
     """
     init_kwargs: dict[str, str] = {}
     if init_kwarg:
@@ -901,7 +1024,7 @@ def submit_cmd(
             key, val = _parse_init_kwarg(kv)
             init_kwargs[key] = val
 
-    submit_command(
+    result = upload_policy(
         ctx=ctx,
         policy=policy,
         name=name,
@@ -911,7 +1034,87 @@ def submit_cmd(
         dry_run=dry_run,
         skip_validation=skip_validation,
         init_kwargs=init_kwargs if init_kwargs else None,
+        setup_script=setup_script,
     )
+
+    if result:
+        console.print(f"[green]Upload complete: {result.name}:v{result.version}[/green]")
+        console.print(f"\nTo submit to a tournament: cogames submit {result.name}:v{result.version} --season <name>")
+
+
+@app.command(name="submit", help="Submit an uploaded policy to a tournament season")
+def submit_cmd(
+    policy_name: str = typer.Argument(
+        ...,
+        help="Policy name (e.g., 'my-policy' or 'my-policy:v3' for specific version)",
+    ),
+    season: str = typer.Option(
+        ...,
+        "--season",
+        help="Tournament season name (required)",
+    ),
+    login_server: str = typer.Option(
+        DEFAULT_COGAMES_SERVER,
+        "--login-server",
+        help="Login/authentication server URL",
+    ),
+    server: str = typer.Option(
+        DEFAULT_SUBMIT_SERVER,
+        "--server",
+        "-s",
+        help="Server URL",
+    ),
+) -> None:
+    """Submit an uploaded policy to a tournament season.
+
+    First upload your policy with 'cogames upload', then submit it to
+    a tournament season with this command.
+
+    Examples:
+      cogames submit my-policy --season beta
+      cogames submit my-policy:v3 --season beta
+    """
+    import httpx
+
+    client = TournamentServerClient.from_login(server_url=server, login_server=login_server)
+    if not client:
+        raise typer.Exit(1)
+
+    try:
+        name, version = parse_policy_identifier(policy_name)
+    except ValueError as e:
+        console.print(f"[red]Error:[/red] {e}")
+        raise typer.Exit(1) from None
+
+    version_str = f"[dim]:v{version}[/dim]" if version is not None else "[dim] (latest)[/dim]"
+    console.print(f"[bold]Submitting {name}[/bold]{version_str} to season '{season}'\n")
+
+    with client:
+        pv = client.lookup_policy_version(name=name, version=version)
+        if pv is None:
+            version_hint = f" v{version}" if version is not None else ""
+            console.print(f"[red]Policy '{name}'{version_hint} not found.[/red]")
+            console.print("\nDid you upload it first? Use: [cyan]cogames upload[/cyan]")
+            raise typer.Exit(1)
+
+        try:
+            result = client.submit_to_season(season, pv.id)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                console.print(f"[red]Season '{season}' not found[/red]")
+            elif exc.response.status_code == 409:
+                console.print(f"[red]Policy already submitted to season '{season}'[/red]")
+            else:
+                console.print(f"[red]Submit failed with status {exc.response.status_code}[/red]")
+                console.print(f"[dim]{exc.response.text}[/dim]")
+            raise typer.Exit(1) from exc
+        except httpx.HTTPError as exc:
+            console.print(f"[red]Submit failed:[/red] {exc}")
+            raise typer.Exit(1) from exc
+
+    console.print(f"\n[bold green]Submitted to season '{season}'[/bold green]")
+    if result.pools:
+        console.print(f"[dim]Pools: {', '.join(result.pools)}[/dim]")
 
 
 @app.command(name="docs", help="Print documentation")

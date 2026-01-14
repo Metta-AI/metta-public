@@ -1,8 +1,36 @@
+from typing import Optional
+
 from pydantic import Field
 
 from mettagrid.base_config import Config
 from mettagrid.config import vibes
-from mettagrid.config.mettagrid_config import AssemblerConfig, ChestConfig, GridObjectConfig, ProtocolConfig, WallConfig
+from mettagrid.config.handler_config import (
+    ActorCollectiveHas,
+    ActorHas,
+    Align,
+    AOEEffectConfig,
+    ClearInventoryMutation,
+    CollectiveDeposit,
+    CollectiveWithdraw,
+    EntityTarget,
+    Handler,
+    RemoveAlignment,
+    TargetCollectiveHas,
+    TargetCollectiveUpdate,
+    UpdateActor,
+    Withdraw,
+    isAligned,
+    isEnemy,
+    isNeutral,
+)
+from mettagrid.config.mettagrid_config import (
+    AssemblerConfig,
+    ChestConfig,
+    GridObjectConfig,
+    InventoryConfig,
+    ProtocolConfig,
+    WallConfig,
+)
 
 resources = [
     "energy",
@@ -16,6 +44,32 @@ resources = [
     "resonator",
     "scrambler",
 ]
+
+# CogsGuard constants
+COGSGUARD_GEAR = ["aligner", "scrambler", "miner", "scout"]
+COGSGUARD_ELEMENTS = ["oxygen", "carbon", "germanium", "silicon"]
+
+COGSGUARD_HEART_COST = {e: 1 for e in COGSGUARD_ELEMENTS}
+COGSGUARD_ALIGN_COST = {"heart": 1}
+COGSGUARD_SCRAMBLE_COST = {"heart": 1}
+
+COGSGUARD_GEAR_COSTS = {
+    "aligner": {"carbon": 3, "oxygen": 1, "germanium": 1, "silicon": 1},
+    "scrambler": {"carbon": 1, "oxygen": 3, "germanium": 1, "silicon": 1},
+    "miner": {"carbon": 1, "oxygen": 1, "germanium": 3, "silicon": 1},
+    "scout": {"carbon": 1, "oxygen": 1, "germanium": 1, "silicon": 3},
+}
+
+COGSGUARD_GEAR_SYMBOLS = {
+    "aligner": "🔗",
+    "scrambler": "🌀",
+    "miner": "⛏️",
+    "scout": "🔭",
+}
+
+
+def _neg(recipe: dict[str, int]) -> dict[str, int]:
+    return {k: -v for k, v in recipe.items()}
 
 
 class CvCStationConfig(Config):
@@ -119,9 +173,9 @@ class OxygenExtractorConfig(ExtractorConfig):
         )
 
 
-# Rare, single-use. More cogs increase the amount extracted.
+# Rare regenerates slowly. More cogs increase the amount extracted.
 class GermaniumExtractorConfig(ExtractorConfig):
-    max_uses: int = Field(default=1)
+    max_uses: int = Field(default=5)
     synergy: int = 50
 
     def station_cfg(self) -> AssemblerConfig:
@@ -179,7 +233,7 @@ class CvCChestConfig(CvCStationConfig):
             render_symbol=vibes.VIBE_BY_NAME["chest"].symbol,
             vibe_transfers={
                 "default": {"heart": 255, "carbon": 255, "oxygen": 255, "germanium": 255, "silicon": 255},
-                "heart_a": {"heart": -1},
+                "heart_a": {"heart": 0},
                 "heart_b": {"heart": 1},
                 "carbon_a": {"carbon": -10},
                 "carbon_b": {"carbon": 10},
@@ -190,7 +244,7 @@ class CvCChestConfig(CvCStationConfig):
                 "silicon_a": {"silicon": -25},
                 "silicon_b": {"silicon": 25},
             },
-            initial_inventory=self.initial_inventory,
+            inventory=InventoryConfig(initial=self.initial_inventory),
         )
 
 
@@ -230,4 +284,157 @@ class CvCAssemblerConfig(CvCStationConfig):
             ],
             # Note: Generic ['gear'] protocol is added dynamically by clipping variants
             # C++ only allows ONE protocol per unique vibe list, so we can't pre-add all 4 here
+        )
+
+
+# ==============================================================================
+# CogsGuard Station Configs
+# ==============================================================================
+
+
+class SimpleExtractorConfig(CvCStationConfig):
+    """Simple resource extractor with inventory that transfers resources to actors."""
+
+    resource: str = Field(description="The resource to extract")
+    initial_amount: int = Field(default=100, description="Initial amount of resource in extractor")
+    small_amount: int = Field(default=1, description="Amount extracted without mining equipment")
+    large_amount: int = Field(default=10, description="Amount extracted with mining equipment")
+
+    def station_cfg(self) -> ChestConfig:
+        return ChestConfig(
+            name=f"{self.resource}_extractor",
+            map_name=f"{self.resource}_extractor",
+            render_symbol="📦",
+            on_use_handlers={
+                # Order matters: miner first so agents with miner gear get the bonus
+                "miner": Handler(
+                    filters=[ActorHas({"miner": 1})],
+                    mutations=[Withdraw({self.resource: self.large_amount})],
+                ),
+                "extract": Handler(
+                    filters=[],
+                    mutations=[Withdraw({self.resource: self.small_amount})],
+                ),
+            },
+            inventory=InventoryConfig(initial={self.resource: self.initial_amount}),
+        )
+
+
+class JunctionConfig(CvCStationConfig):
+    """Supply depot that receives element resources via default vibe into collective."""
+
+    map_name: str = Field(description="Map name for this junction")
+    team: Optional[str] = Field(default=None, description="Team/collective this junction belongs to")
+    aoe_range: int = Field(default=10, description="Range for AOE effects")
+    influence_deltas: dict[str, int] = Field(default_factory=lambda: {"influence": 10, "energy": 100, "hp": 100})
+    attack_deltas: dict[str, int] = Field(default_factory=lambda: {"hp": -1, "influence": -100})
+    elements: list[str] = Field(default_factory=lambda: COGSGUARD_ELEMENTS)
+    align_cost: dict[str, int] = Field(default_factory=lambda: COGSGUARD_ALIGN_COST)
+    scramble_cost: dict[str, int] = Field(default_factory=lambda: COGSGUARD_SCRAMBLE_COST)
+
+    def station_cfg(self) -> GridObjectConfig:
+        return GridObjectConfig(
+            name="junction",
+            map_name=self.map_name,
+            render_symbol="📦",
+            collective=self.team,
+            aoes=[
+                AOEEffectConfig(range=self.aoe_range, resource_deltas=self.influence_deltas, filters=[isAligned()]),
+                AOEEffectConfig(range=self.aoe_range, resource_deltas=self.attack_deltas, filters=[isEnemy()]),
+            ],
+            on_use_handlers={
+                "deposit": Handler(
+                    filters=[isAligned()],
+                    mutations=[CollectiveDeposit({resource: 100 for resource in self.elements})],
+                ),
+                "align": Handler(
+                    filters=[isNeutral(), ActorHas({"aligner": 1, "influence": 1, **self.align_cost})],
+                    mutations=[UpdateActor(_neg(self.align_cost)), Align()],
+                ),
+                "scramble": Handler(
+                    filters=[isEnemy(), ActorHas({"scrambler": 1, **self.scramble_cost})],
+                    mutations=[RemoveAlignment(), UpdateActor(_neg(self.scramble_cost))],
+                ),
+            },
+        )
+
+
+class HubConfig(JunctionConfig):
+    """Main hub with influence AOE effect. A junction without align/scramble handlers."""
+
+    def station_cfg(self) -> GridObjectConfig:
+        return GridObjectConfig(
+            name="hub",
+            map_name=self.map_name,
+            render_symbol="📦",
+            collective=self.team,
+            aoes=[
+                AOEEffectConfig(range=self.aoe_range, resource_deltas=self.influence_deltas, filters=[isAligned()]),
+                AOEEffectConfig(range=self.aoe_range, resource_deltas=self.attack_deltas, filters=[isEnemy()]),
+            ],
+            on_use_handlers={
+                "deposit": Handler(
+                    filters=[isAligned()],
+                    mutations=[CollectiveDeposit({resource: 100 for resource in self.elements})],
+                ),
+            },
+        )
+
+
+class CogsGuardChestConfig(CvCStationConfig):
+    """Chest for heart management in CogsGuard."""
+
+    collective: str = Field(default="cogs", description="Collective this chest belongs to")
+    heart_cost: dict[str, int] = Field(default_factory=lambda: COGSGUARD_HEART_COST)
+
+    def station_cfg(self) -> GridObjectConfig:
+        return GridObjectConfig(
+            name="chest",
+            map_name="chest",
+            render_symbol="📦",
+            collective=self.collective,
+            on_use_handlers={
+                "get_heart": Handler(
+                    filters=[isAligned(), TargetCollectiveHas({"heart": 1})],
+                    mutations=[CollectiveWithdraw({"heart": 1})],
+                ),
+                "make_heart": Handler(
+                    filters=[isAligned(), TargetCollectiveHas(self.heart_cost)],
+                    mutations=[
+                        TargetCollectiveUpdate(_neg(self.heart_cost)),
+                        UpdateActor({"heart": 1}),
+                    ],
+                ),
+            },
+        )
+
+
+class GearStationConfig(CvCStationConfig):
+    """Gear station that clears all gear and adds the specified gear type."""
+
+    gear_type: str = Field(description="Type of gear this station provides")
+    collective: str = Field(default="cogs", description="Collective this station belongs to")
+    gear_costs: dict[str, dict[str, int]] = Field(default_factory=lambda: COGSGUARD_GEAR_COSTS)
+
+    def station_cfg(self) -> GridObjectConfig:
+        cost = self.gear_costs.get(self.gear_type, {})
+        return GridObjectConfig(
+            name=f"{self.gear_type}_station",
+            map_name=f"{self.gear_type}_station",
+            render_symbol=COGSGUARD_GEAR_SYMBOLS.get(self.gear_type, "⚙️"),
+            collective=self.collective,
+            on_use_handlers={
+                "keep_gear": Handler(
+                    filters=[isAligned(), ActorHas({self.gear_type: 1})],
+                    mutations=[],
+                ),
+                "change_gear": Handler(
+                    filters=[isAligned(), ActorCollectiveHas(cost)],
+                    mutations=[
+                        ClearInventoryMutation(target=EntityTarget.ACTOR, limit_name="gear"),
+                        TargetCollectiveUpdate(_neg(cost)),
+                        UpdateActor({self.gear_type: 1}),
+                    ],
+                ),
+            },
         )

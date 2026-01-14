@@ -6,7 +6,8 @@ from mettagrid.config.mettagrid_config import MettaGridConfig
 from mettagrid.envs.stats_tracker import StatsTracker
 from mettagrid.policy.policy import AgentPolicy
 from mettagrid.renderer.renderer import Renderer, RenderMode, create_renderer
-from mettagrid.simulator import Simulator, SimulatorEventHandler
+from mettagrid.simulator.interface import SimulatorEventHandler
+from mettagrid.simulator.simulator import Simulator
 from mettagrid.util.stats_writer import StatsWriter
 
 logger = logging.getLogger(__name__)
@@ -48,8 +49,13 @@ class Rollout:
         for policy in self._policies:
             policy.reset()
 
+        self._step_count = 0
+
     def step(self) -> None:
         """Execute one step of the rollout."""
+        if self._step_count % 100 == 0:
+            logger.debug(f"Step {self._step_count}")
+
         for i in range(len(self._policies)):
             start_time = time.time()
             action = self._policies[i].step(self._agents[i].observation)
@@ -66,6 +72,7 @@ class Rollout:
             self._renderer.render()
 
         self._sim.step()
+        self._step_count += 1
 
     def run_until_done(self) -> None:
         """Run the rollout until completion or early exit."""
