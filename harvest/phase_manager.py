@@ -138,12 +138,20 @@ class PhaseManager:
         # CRITICAL: If in ASSEMBLE phase with all resources, DON'T recharge!
         # Agent just escaped RECHARGE via opportunistic crafting - let it complete crafting first!
         # Otherwise it will yo-yo between ASSEMBLE and RECHARGE forever
+        # BUT: Only skip recharge if energy >= 20 (enough buffer for navigation)
+        # Otherwise agent can't navigate anyway and will get stuck
         if state.phase == HarvestPhase.ASSEMBLE and self._has_crafting_resources(state):
-            self._logger.info(
-                f"  PHASE: In ASSEMBLE with all resources (energy={state.energy}), "
-                "skipping recharge to complete crafting first!"
-            )
-            return False
+            if state.energy >= 20:  # Only skip recharge if above threshold with buffer
+                self._logger.info(
+                    f"  PHASE: In ASSEMBLE with all resources (energy={state.energy}), "
+                    "skipping recharge to complete crafting first!"
+                )
+                return False
+            else:
+                self._logger.warning(
+                    f"  PHASE: In ASSEMBLE but energy={state.energy} is too low, "
+                    "entering RECHARGE despite having resources!"
+                )
 
         # Check if recharge is blacklisted (due to timeout/oscillation)
         if state.step_count < state.recharge_blocked_until_step:
@@ -206,11 +214,12 @@ class PhaseManager:
         # Different logic when ALREADY in recharge vs need to enter
         if state.phase == HarvestPhase.RECHARGE:
             # OPPORTUNISTIC DELIVERY: If stuck in recharge with hearts, prioritize delivery
+            # Require at least 30 energy to navigate (provides buffer for 20-25 moves)
             steps_in_recharge = state.step_count - state.recharge_phase_start_step
             if (
                 steps_in_recharge > 100
                 and state.hearts > 0
-                and state.energy > 5
+                and state.energy >= 30  # Changed from > 10 to >= 30 for navigation buffer
                 and state.discovery.stations.chest is not None
             ):
                 self._logger.info(
@@ -240,19 +249,19 @@ class PhaseManager:
                     f"assembler_blocked_until={state.assembler_blocked_until_step}, current_step={state.step_count}"
                 )
 
-            # CRITICAL FIX: VERY aggressive opportunistic crafting
-            # If stuck for 20 steps with all resources, transition to ASSEMBLE
-            # Even with very low energy (>1) - staying in RECHARGE isn't working
-            # The agent can attempt to navigate to assembler even with low energy
+            # CRITICAL FIX: Opportunistic crafting when stuck with resources
+            # If stuck for 30 steps with all resources, transition to ASSEMBLE
+            # Require at least 30 energy to navigate (provides buffer for 20-25 moves)
+            # Previous bugs: energy > 1 was too low (phase thrashing), energy > 10 still too low
             if (
-                steps_in_recharge > 20
+                steps_in_recharge > 30  # Increased from 20 to 30 to allow more charging time
                 and has_resources
-                and state.energy > 1
+                and state.energy >= 30  # Changed from > 10 to >= 30 for navigation buffer
                 and state.discovery.stations.assembler is not None
                 and state.assembler_blocked_until_step <= state.step_count
             ):
                 self._logger.info(
-                    f"  PHASE: Opportunistic crafting (20+ steps) - stuck in RECHARGE for {steps_in_recharge} steps "
+                    f"  PHASE: Opportunistic crafting (30+ steps) - stuck in RECHARGE for {steps_in_recharge} steps "
                     f"with full resources (energy={state.energy}). Transitioning to ASSEMBLE."
                 )
                 return HarvestPhase.ASSEMBLE
