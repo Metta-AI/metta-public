@@ -196,6 +196,8 @@ jobs:
 
       - name: Run DX QA tests
         run: |
+          set -o pipefail  # Ensure pipeline fails if docker run fails
+
           # Run tests and capture timing data
           docker run --rm \
             -v ${{ github.workspace }}/dist:/dist:ro \
