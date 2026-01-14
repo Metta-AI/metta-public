@@ -1,8 +1,16 @@
 # configs
 
-import windy, jsony, panels, tables
+import windy, jsony, panels, tables, common
 
 type
+  SettingsConfig* = object
+    showFogOfWar*: bool
+    showVisualRange*: bool
+    showGrid*: bool
+    showResources*: bool
+    showObservations*: int
+    lockFocus*: bool
+
   AreaLayoutConfig* = object
     layout*: AreaLayout
     split*: float32
@@ -14,6 +22,8 @@ type
     windowWidth*: int32
     windowHeight*: int32
     panelLayout*: AreaLayoutConfig
+    playSpeed*: float32
+    settings*: SettingsConfig
 
 proc serializeArea*(area: Area): AreaLayoutConfig =
   ## Convert an Area tree to a serializable config format.
@@ -109,10 +119,41 @@ proc loadConfig*(): MettascopeConfig =
     # Create default config
     result = MettascopeConfig(
       windowWidth: 1200,
-      windowHeight: 800
+      windowHeight: 800,
+      playSpeed: 10.0,
+      settings: SettingsConfig(
+        showFogOfWar: false,
+        showVisualRange: true,
+        showGrid: true,
+        showResources: true,
+        showObservations: -1,
+        lockFocus: false
+      )
     )
     # Save the default config
     saveConfig(result)
+
+proc applyUIState*(config: MettascopeConfig) =
+  ## Apply the loaded UI state from config to global variables.
+  playSpeed = config.playSpeed
+  settings.showFogOfWar = config.settings.showFogOfWar
+  settings.showVisualRange = config.settings.showVisualRange
+  settings.showGrid = config.settings.showGrid
+  settings.showResources = config.settings.showResources
+  settings.showObservations = config.settings.showObservations
+  settings.lockFocus = config.settings.lockFocus
+
+proc saveUIState*() =
+  ## Save the current UI state to config.
+  var config = loadConfig()
+  config.playSpeed = playSpeed
+  config.settings.showFogOfWar = settings.showFogOfWar
+  config.settings.showVisualRange = settings.showVisualRange
+  config.settings.showGrid = settings.showGrid
+  config.settings.showResources = settings.showResources
+  config.settings.showObservations = settings.showObservations
+  config.settings.lockFocus = settings.lockFocus
+  saveConfig(config)
 
 when isMainModule:
   echo "Testing Mettascope Config System"

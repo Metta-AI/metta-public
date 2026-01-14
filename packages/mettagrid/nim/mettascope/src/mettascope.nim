@@ -184,6 +184,9 @@ proc initPanels() =
   ## Initialize panels, loading layout from config if available.
   let config = loadConfig()
 
+  # Apply UI state from config
+  applyUIState(config)
+
   var layoutLoaded = false
   if config.panelLayout.areas.len > 0 or config.panelLayout.panelNames.len > 0:
     try:
@@ -234,6 +237,8 @@ proc onFrame() =
 proc initMettascope*() =
   # Set the save panel layout callback
   savePanelLayoutCallback = savePanelLayout
+  # Set the save UI state callback
+  saveUIStateCallback = saveUIState
 
   window.onFrame = onFrame
 

@@ -6,6 +6,7 @@ import
 const
   FooterColor = parseHtmlColor("#273646").rgbx
   Speeds = [1.0, 5.0, 10.0, 50.0, 100.0, 1000.0]
+var saveUIStateCallback*: proc()
 
 proc drawFooter*(pos, size: Vec2) =
   ribbon(pos, size, FooterColor):
@@ -44,22 +45,30 @@ proc drawFooter*(pos, size: Vec2) =
         if i == 0:
           clickableIcon("ui/turtle", playSpeed >= speed):
             playSpeed = speed
+            if saveUIStateCallback != nil: saveUIStateCallback()
         elif i == len(Speeds) - 1:
           clickableIcon("ui/rabbit", playSpeed >= speed):
             playSpeed = speed
+            if saveUIStateCallback != nil: saveUIStateCallback()
         else:
           clickableIcon("ui/speed", playSpeed >= speed):
             playSpeed = speed
+            if saveUIStateCallback != nil: saveUIStateCallback()
 
     sk.at = pos + vec2(size.x - 240, 16)
     group(vec2(0, 0), LeftToRight):
       clickableIcon("ui/tack", settings.lockFocus):
         settings.lockFocus = not settings.lockFocus
+        if saveUIStateCallback != nil: saveUIStateCallback()
       clickableIcon("ui/heart", settings.showResources):
         settings.showResources = not settings.showResources
+        if saveUIStateCallback != nil: saveUIStateCallback()
       clickableIcon("ui/grid", settings.showGrid):
         settings.showGrid = not settings.showGrid
+        if saveUIStateCallback != nil: saveUIStateCallback()
       clickableIcon("ui/eye", settings.showVisualRange):
         settings.showVisualRange = not settings.showVisualRange
+        if saveUIStateCallback != nil: saveUIStateCallback()
       clickableIcon("ui/cloud", settings.showFogOfWar):
         settings.showFogOfWar = not settings.showFogOfWar
+        if saveUIStateCallback != nil: saveUIStateCallback()
