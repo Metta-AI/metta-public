@@ -273,7 +273,7 @@ class TrajectoryIsolator(TrainerComponent):
 
         # av need to figure out pre-allocation
         for runtime_slice in self._slice_plan:
-            # for each slice, prep its td, keyed by the policy(ies) name(s) in the slice
+            # for each slice, prep its td, keyed by the policy's(ies') name(s) in the slice
             if runtime_slice.env_mask.numel() == 0 or not bool(runtime_slice.env_mask.any()):
                 # this slice no longer has any envs assigned to it
                 continue
@@ -330,14 +330,26 @@ class TrajectoryIsolator(TrainerComponent):
 
         return
 
-    def losses_preprocess_tds():
-        pass
+    def training_process(self, Experience: Experience) -> None:
+        # for each slice, run its sampling method on Experience.
+        # take Experience, mask it, sample from the masked experience, return the minibatch and indices.
 
-    def forward_policies(self):
-        pass
+        # ensure the proportions are correct ie it takes the right percentage of the envs assigned to it.
+        # for instance, if a policy has 50% of the envs assigned to it across multiple slices and there are two
+        # minibatches per update epoch, then its minibatch (created by combining all samples from its slices) should
+        # sample sum to 25% of the experience.
+        # in the case where there is just one policy then the combination should replicate the total minibatch size in
+        # core.py. This should be the case even if one slice is, say, 10% and another is 90%.
 
-    def losses_postprocess_tds():
-        pass
+
+
+        # Get the first policy listed in the slice and forward that one, ignoring the others
+
+        # for each policy, zero its optimizer,
+        # stitch the minibatches together,
+        # forward the policy, and
+        # split the results back out to the slices.
+
 
     # ----------------- Evaluator/Simulation Methods -----------------
     def build_eval_plan(self, *args: Any, **kwargs: Any) -> None:

@@ -139,7 +139,7 @@ class CoreTrainingLoop:
             with context.stopwatch("_rollout.inference"):
                 context.training_env_id = training_env_id
                 self.trajectory_isolator.prep_rollout_tds(world_td)
-                
+
             self.experience.store(data_td=world_td, env_id=training_env_id) # av update
 
             avg_reward = context.state.avg_reward
@@ -271,14 +271,16 @@ class CoreTrainingLoop:
 
             stop_update_epoch = False
             for mb_idx in range(self.experience.num_minibatches):
-                optimizer = getattr(self.policy, "optimizer", None)
-                if optimizer is None:
-                    raise RuntimeError(
-                        "CoreTrainingLoop.training_phase requires an optimizer attached to the active policy "
-                        "(policy.optimizer is None)."
-                    )
+
                 if mb_idx % self.accumulate_minibatches == 0:
-                    optimizer.zero_grad()
+                    for policy in self.context.policy_assets.policies.values():
+                        optimizer = getattr(policy, "optimizer", None)
+                        if optimizer is None:
+                            raise RuntimeError(
+                                "CoreTrainingLoop.training_phase requires an optimizer attached to the active policy "
+                                "(policy.optimizer is None)."
+                            )
+                        optimizer.zero_grad()
 
                 total_loss = torch.tensor(0.0, dtype=torch.float32, device=self.device)
                 stop_update_epoch_mb = False
