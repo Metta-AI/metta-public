@@ -43,6 +43,30 @@ def make_arena_env(num_agents: int = 24) -> MettaGridConfig:
     return arena_env
 
 
+def _make_arena_tasks(arena_env: MettaGridConfig):
+    arena_tasks = cc.bucketed(arena_env)
+    for item in ["ore_red", "battery_red", "laser", "armor"]:
+        arena_tasks.add_bucket(f"game.agent.rewards.inventory.{item}", [0, 0.1, 0.5, 0.9, 1.0])
+        arena_tasks.add_bucket(f"game.agent.rewards.inventory_max.{item}", [1, 2])
+    arena_tasks.add_bucket("game.actions.attack.consumed_resources.laser", [1, 100])
+    return arena_tasks
+
+
+def _build_train_tool(
+    curriculum: CurriculumConfig, policy_architecture: Optional[PolicyArchitecture] = None
+) -> TrainTool:
+    trainer_cfg = TrainerConfig(losses=LossesConfig(ppo=PPOConfig()))
+    policy_config = policy_architecture or ViTSlidingTransConfig()
+    evaluator = EvaluatorConfig(simulations=make_evals())
+    training_env = TrainingEnvironmentConfig(curriculum=curriculum)
+    return TrainTool(
+        trainer=trainer_cfg,
+        training_env=training_env,
+        evaluator=evaluator,
+        policy_architecture=policy_config,
+    )
+
+
 def make_prioritized_regret_curriculum(
     arena_env: Optional[MettaGridConfig] = None,
     enable_detailed_slice_logging: bool = False,
@@ -52,13 +76,7 @@ def make_prioritized_regret_curriculum(
     """Create a PrioritizedRegret curriculum."""
     arena_env = arena_env or make_arena_env()
 
-    arena_tasks = cc.bucketed(arena_env)
-
-    for item in ["ore_red", "battery_red", "laser", "armor"]:
-        arena_tasks.add_bucket(f"game.agent.rewards.inventory.{item}", [0, 0.1, 0.5, 0.9, 1.0])
-        arena_tasks.add_bucket(f"game.agent.rewards.inventory_max.{item}", [1, 2])
-
-    arena_tasks.add_bucket("game.actions.attack.consumed_resources.laser", [1, 100])
+    arena_tasks = _make_arena_tasks(arena_env)
 
     algorithm_config = PrioritizedRegretConfig(
         optimal_value=optimal_value,
@@ -83,13 +101,7 @@ def make_regret_learning_progress_curriculum(
     """Create a RegretLearningProgress curriculum."""
     arena_env = arena_env or make_arena_env()
 
-    arena_tasks = cc.bucketed(arena_env)
-
-    for item in ["ore_red", "battery_red", "laser", "armor"]:
-        arena_tasks.add_bucket(f"game.agent.rewards.inventory.{item}", [0, 0.1, 0.5, 0.9, 1.0])
-        arena_tasks.add_bucket(f"game.agent.rewards.inventory_max.{item}", [1, 2])
-
-    arena_tasks.add_bucket("game.actions.attack.consumed_resources.laser", [1, 100])
+    arena_tasks = _make_arena_tasks(arena_env)
 
     algorithm_config = RegretLearningProgressConfig(
         optimal_value=optimal_value,
@@ -131,18 +143,7 @@ def train_prioritized_regret(
         enable_detailed_slice_logging=enable_detailed_slice_logging
     )
 
-    eval_simulations = make_evals()
-    trainer_cfg = TrainerConfig(losses=LossesConfig(ppo=PPOConfig()))
-    policy_config = policy_architecture or ViTSlidingTransConfig()
-    training_env = TrainingEnvironmentConfig(curriculum=curriculum)
-    evaluator = EvaluatorConfig(simulations=eval_simulations)
-
-    return TrainTool(
-        trainer=trainer_cfg,
-        training_env=training_env,
-        evaluator=evaluator,
-        policy_architecture=policy_config,
-    )
+    return _build_train_tool(curriculum, policy_architecture)
 
 
 def train_regret_learning_progress(
@@ -155,18 +156,7 @@ def train_regret_learning_progress(
         enable_detailed_slice_logging=enable_detailed_slice_logging
     )
 
-    eval_simulations = make_evals()
-    trainer_cfg = TrainerConfig(losses=LossesConfig(ppo=PPOConfig()))
-    policy_config = policy_architecture or ViTSlidingTransConfig()
-    training_env = TrainingEnvironmentConfig(curriculum=curriculum)
-    evaluator = EvaluatorConfig(simulations=eval_simulations)
-
-    return TrainTool(
-        trainer=trainer_cfg,
-        training_env=training_env,
-        evaluator=evaluator,
-        policy_architecture=policy_config,
-    )
+    return _build_train_tool(curriculum, policy_architecture)
 
 
 def evaluate(run: str = "local.regret_test.1") -> EvaluateTool:
@@ -181,13 +171,7 @@ def compare_curricula(enable_detailed_slice_logging: bool = False) -> dict[str, 
     """Create training configs to compare three curricula."""
     from metta.cogworks.curriculum.learning_progress_algorithm import LearningProgressConfig
 
-    arena_env = make_arena_env()
-
-    arena_tasks = cc.bucketed(arena_env)
-    for item in ["ore_red", "battery_red", "laser", "armor"]:
-        arena_tasks.add_bucket(f"game.agent.rewards.inventory.{item}", [0, 0.1, 0.5, 0.9, 1.0])
-        arena_tasks.add_bucket(f"game.agent.rewards.inventory_max.{item}", [1, 2])
-    arena_tasks.add_bucket("game.actions.attack.consumed_resources.laser", [1, 100])
+    arena_tasks = _make_arena_tasks(make_arena_env())
 
     lp_curriculum = arena_tasks.to_curriculum(
         algorithm_config=LearningProgressConfig(
@@ -225,28 +209,8 @@ def compare_curricula(enable_detailed_slice_logging: bool = False) -> dict[str, 
         )
     )
 
-    eval_simulations = make_evals()
-    trainer_cfg = TrainerConfig(losses=LossesConfig(ppo=PPOConfig()))
-    policy_config = ViTSlidingTransConfig()
-    evaluator = EvaluatorConfig(simulations=eval_simulations)
-
     return {
-        "learning_progress": TrainTool(
-            trainer=trainer_cfg,
-            training_env=TrainingEnvironmentConfig(curriculum=lp_curriculum),
-            evaluator=evaluator,
-            policy_architecture=policy_config,
-        ),
-        "prioritized_regret": TrainTool(
-            trainer=trainer_cfg,
-            training_env=TrainingEnvironmentConfig(curriculum=pr_curriculum),
-            evaluator=evaluator,
-            policy_architecture=policy_config,
-        ),
-        "regret_learning_progress": TrainTool(
-            trainer=trainer_cfg,
-            training_env=TrainingEnvironmentConfig(curriculum=rlp_curriculum),
-            evaluator=evaluator,
-            policy_architecture=policy_config,
-        ),
+        "learning_progress": _build_train_tool(lp_curriculum),
+        "prioritized_regret": _build_train_tool(pr_curriculum),
+        "regret_learning_progress": _build_train_tool(rlp_curriculum),
     }

@@ -70,10 +70,7 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
 
     def score_tasks(self, task_ids: List[int]) -> Dict[int, float]:
         """Score tasks by regret learning progress."""
-        scores = {}
-        for task_id in task_ids:
-            scores[task_id] = self._get_regret_learning_progress_score(task_id)
-        return scores
+        return {task_id: self._get_regret_learning_progress_score(task_id) for task_id in task_ids}
 
     def _get_regret_learning_progress_score(self, task_id: int) -> float:
         """Calculate regret learning progress score for a task."""
@@ -94,14 +91,9 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
             if regret_progress is None:
                 score = self.hypers.exploration_bonus
             else:
-                if self.hypers.invert_regret_progress:
-                    score = max(0.0, -regret_progress)
-                else:
-                    score = abs(regret_progress)
-
+                score = max(0.0, -regret_progress) if self.hypers.invert_regret_progress else abs(regret_progress)
                 if task_stats["completion_count"] < 10:
-                    exploration_factor = (10 - task_stats["completion_count"]) / 10
-                    score += self.hypers.exploration_bonus * exploration_factor
+                    score += self.hypers.exploration_bonus * (10 - task_stats["completion_count"]) / 10
 
         self._score_cache[task_id] = score
         self._cache_valid_tasks.add(task_id)
@@ -117,7 +109,7 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
         if self._task_dist is None or self._stale_dist:
             self._calculate_regret_task_distribution()
 
-        task_indices = sorted(self._regret_outcomes.keys())
+        task_indices = self._task_ids or sorted(self._regret_outcomes.keys())
         if task_id in task_indices and self._task_dist is not None:
             task_idx = task_indices.index(task_id)
             if task_idx < len(self._task_dist):
@@ -131,51 +123,48 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
             return
 
         task_ids = sorted(self._regret_outcomes.keys())
-        num_tasks = len(task_ids)
-
-        if num_tasks == 0:
+        if not task_ids:
             return
+        num_tasks = len(task_ids)
 
         mean_regrets = np.array(
             [np.mean(self._regret_outcomes[task_id]) if self._regret_outcomes[task_id] else 0.0 for task_id in task_ids]
         )
 
         self._update_mask = np.array([len(self._regret_outcomes[task_id]) >= 2 for task_id in task_ids])
-
-        if not np.any(self._update_mask):
-            return
-
         old_task_ids = self._task_ids
         old_index = {task_id: idx for idx, task_id in enumerate(old_task_ids)}
+        self._task_ids = task_ids
 
         new_r_fast = np.zeros(num_tasks)
         new_r_slow = np.zeros(num_tasks)
 
-        if self._r_fast is not None and self._r_slow is not None:
+        if self._r_fast is None or self._r_slow is None:
+            new_r_fast = mean_regrets.copy()
+            new_r_slow = mean_regrets.copy()
+        else:
             for idx, task_id in enumerate(task_ids):
                 old_idx = old_index.get(task_id)
-                if old_idx is not None and old_idx < len(self._r_fast):
+                if old_idx is not None:
                     new_r_fast[idx] = self._r_fast[old_idx]
                     new_r_slow[idx] = self._r_slow[old_idx]
-
-        for idx, task_id in enumerate(task_ids):
-            if task_id not in old_index and self._update_mask[idx]:
-                new_r_fast[idx] = mean_regrets[idx]
-                new_r_slow[idx] = mean_regrets[idx]
+                else:
+                    new_r_fast[idx] = mean_regrets[idx]
+                    new_r_slow[idx] = mean_regrets[idx]
 
         self._r_fast = new_r_fast
         self._r_slow = new_r_slow
-        self._task_ids = task_ids
 
-        self._r_fast[self._update_mask] = mean_regrets[
-            self._update_mask
-        ] * self.hypers.regret_ema_timescale + self._r_fast[self._update_mask] * (
-            1.0 - self.hypers.regret_ema_timescale
-        )
-        slow_timescale = self.hypers.regret_ema_timescale * 0.2
-        self._r_slow[self._update_mask] = mean_regrets[self._update_mask] * slow_timescale + self._r_slow[
-            self._update_mask
-        ] * (1.0 - slow_timescale)
+        if np.any(self._update_mask):
+            self._r_fast[self._update_mask] = mean_regrets[
+                self._update_mask
+            ] * self.hypers.regret_ema_timescale + self._r_fast[self._update_mask] * (
+                1.0 - self.hypers.regret_ema_timescale
+            )
+            slow_timescale = self.hypers.regret_ema_timescale * 0.2
+            self._r_slow[self._update_mask] = mean_regrets[self._update_mask] * slow_timescale + self._r_slow[
+                self._update_mask
+            ] * (1.0 - slow_timescale)
 
         self._stale_dist = True
 
@@ -205,8 +194,7 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
         task_dist = np.ones(num_tasks) / num_tasks
 
         regret_lp = self._regret_learning_progress()
-
-        if len(regret_lp) == 0:
+        if regret_lp.size == 0:
             self._task_dist = task_dist
             self._stale_dist = False
             return
@@ -216,11 +204,10 @@ class RegretLearningProgressAlgorithm(CurriculumAlgorithm):
         any_progress = len(posidxs) > 0
         subprobs = regret_lp[posidxs] if any_progress else regret_lp
 
+        subprobs = subprobs - np.mean(subprobs)
         std = np.std(subprobs)
         if std > 0:
-            subprobs = (subprobs - np.mean(subprobs)) / std
-        else:
-            subprobs = subprobs - np.mean(subprobs)
+            subprobs = subprobs / std
 
         subprobs = self._sigmoid(subprobs)
 

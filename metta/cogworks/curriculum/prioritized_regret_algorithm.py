@@ -50,10 +50,7 @@ class PrioritizedRegretAlgorithm(CurriculumAlgorithm):
 
     def score_tasks(self, task_ids: List[int]) -> Dict[int, float]:
         """Score tasks by regret (higher = higher priority)."""
-        scores = {}
-        for task_id in task_ids:
-            scores[task_id] = self._get_regret_score(task_id)
-        return scores
+        return {task_id: self._get_regret_score(task_id) for task_id in task_ids}
 
     def _get_regret_score(self, task_id: int) -> float:
         """Calculate regret-based score for a task."""
