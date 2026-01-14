@@ -26,6 +26,7 @@ from mettagrid.policy.policy import (
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 from mettagrid.simulator import Action
 from mettagrid.simulator.interface import AgentObservation
+from mettagrid.simulator.simulator import Simulation
 
 from .adaptation import MissionAdapter, AdaptiveThresholds
 from .belief import BeliefState, BeliefUpdater
@@ -175,6 +176,20 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Vibe Protocol (Phase 5 refactoring)
         # Structured vibe-based coordination for multi-agent missions
         self.vibe_protocol = VibeProtocol(agent_id, self._logger)
+
+    def reset(self, simulation: Optional["Simulation"] = None) -> None:
+        """Reset policy state for a new episode.
+
+        Args:
+            simulation: Optional simulation object containing episode seed
+        """
+        if simulation is not None:
+            # DETERMINISM: Reseed RNG with episode seed + agent_id
+            # This makes policy deterministic per episode while different agents vary
+            episode_seed = simulation.seed + self._agent_id
+            self._rng.seed(episode_seed)
+            if self._verbose:
+                self._logger.info(f"  RESET: Reseeded RNG with episode_seed={simulation.seed} + agent_id={self._agent_id} = {episode_seed}")
 
     def initial_agent_state(self) -> HarvestState:
         """Initialize state for the agent."""
