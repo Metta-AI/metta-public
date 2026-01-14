@@ -294,7 +294,7 @@ cogames run -m machina_1 -p ./train_dir/my_run:v5,proportion=3 -p class=random,p
 - `--format [json/yaml]`: Output results as structured json or yaml (default: None for human-readable tables)
 
 When multiple policies are provided, `cogames run` fixes the number of agents each policy will control, but randomizes
-their assignments each episode. ``
+their assignments each episode. ```
 
 ### `cogames make-mission -m [BASE_MISSION]`
 
