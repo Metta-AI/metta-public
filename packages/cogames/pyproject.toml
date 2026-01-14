@@ -17,6 +17,7 @@ dependencies = [
   "einops>=0.8.0",
   "scipy>=1.15.3",
   "typer>=0.19.2",
+  "nbstripout>=0.8.0",
   "rich>=13.7.0",
   "fastapi>=0.115.0",
   "uvicorn>=0.34.0",

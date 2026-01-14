@@ -21,6 +21,7 @@ import typer
 import nbformat
 from nbconvert import MarkdownExporter
 from nbconvert.preprocessors import Preprocessor
+from nbstripout import strip_output
 
 app = typer.Typer(help="Export Jupyter notebooks to GitHub-flavored markdown.")
 
@@ -204,6 +205,14 @@ def _run_notebook(*, nb_path: Path) -> None:
     typer.echo(f"  Done! Executed {nb_path.name}")
 
 
+def _clean_notebook_metadata(*, nb_path: Path) -> None:
+    """Strip metadata (execution counts, cell IDs) but keep outputs."""
+    nb = nbformat.read(nb_path, as_version=4)
+    strip_output(nb, keep_output=True, keep_count=False, keep_id=False)
+    nbformat.write(nb, nb_path)
+    typer.echo(f"  Cleaned metadata from {nb_path.name}")
+
+
 class NotebookResources(TypedDict):
     """Resources returned by nbconvert."""
     outputs: dict[str, bytes]
@@ -262,6 +271,8 @@ def export_notebook(*, nb_path: Path, should_rerun: bool) -> None:
         md=md,
         resources=resources
     )
+
+    _clean_notebook_metadata(nb_path=nb_path)
 
 
 # endregion

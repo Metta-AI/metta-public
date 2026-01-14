@@ -270,3 +270,36 @@ def test_export_execute_result():
 
         assert "1 + 1" in md
         assert "2" in md
+
+
+def test_export_cleans_metadata():
+    """Test that export strips metadata but keeps outputs."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        cell = new_code_cell("1 + 1")
+        cell.execution_count = 42
+        cell.outputs = [
+            new_output(
+                output_type="execute_result",
+                data={"text/plain": "2"},
+                metadata={},
+                execution_count=42,
+            )
+        ]
+
+        nb = _create_notebook(cells=[cell])
+        notebook_path = tmp_path / "test.ipynb"
+        nbformat.write(nb, notebook_path)
+
+        export_notebook(nb_path=notebook_path, should_rerun=False)
+
+        # Read back the notebook
+        nb_after = nbformat.read(notebook_path, as_version=4)
+
+        # Outputs should be preserved
+        assert len(nb_after.cells[0].outputs) == 1
+        assert nb_after.cells[0].outputs[0]["data"]["text/plain"] == "2"
+
+        # Execution count should be stripped
+        assert nb_after.cells[0].execution_count is None
