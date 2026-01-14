@@ -46,8 +46,9 @@ class Rollout:
         self._agents = self._sim.agents()
 
         # Reset policies and create agent policies if needed
+        # Pass simulation so policies can access episode seed for deterministic behavior
         for policy in self._policies:
-            policy.reset()
+            policy.reset(self._sim)
 
         self._step_count = 0
 
