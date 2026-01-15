@@ -345,10 +345,8 @@ class PhaseManager:
             if not self.should_exit_recharge(state, mission_profile):
                 return HarvestPhase.RECHARGE
             # Else: fully charged, can proceed to other phases below
-        elif self.should_enter_recharge(state, mission_profile):
-            # Not recharging but need to - enter recharge phase
-            return HarvestPhase.RECHARGE
 
+        # CRITICAL: Check resources BEFORE recharge! Agents with all resources should craft, not recharge!
         # If we have hearts, deliver them
         if state.hearts > 0:
             if state.discovery.stations.chest is not None:
@@ -357,7 +355,7 @@ class PhaseManager:
                 # Don't have chest yet, keep gathering to find it
                 return HarvestPhase.GATHER
 
-        # If we have enough resources, craft hearts
+        # If we have enough resources, craft hearts (BEFORE checking recharge!)
         has_resources = self._has_crafting_resources(state)
         if has_resources:
             # Check if assembler is temporarily blacklisted due to timeout
@@ -414,6 +412,10 @@ class PhaseManager:
                     "  ⚠️ NO ASSEMBLER: Have all resources but assembler position unknown!"
                 )
                 return HarvestPhase.GATHER
+
+        # Check recharge AFTER resource check (so agents with all resources craft first!)
+        if self.should_enter_recharge(state, mission_profile):
+            return HarvestPhase.RECHARGE
 
         # Otherwise, gather resources
         return HarvestPhase.GATHER
