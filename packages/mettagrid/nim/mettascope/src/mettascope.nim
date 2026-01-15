@@ -158,11 +158,7 @@ proc createDefaultPanelLayout() =
 proc initPanels() =
   ## Initialize panels, loading layout from config if available.
   let config = loadConfig()
-
-  # Apply UI state from config
   applyUIState(config)
-
-  # Create default layout first to use as reference for panel draw functions
   createDefaultPanelLayout()
 
   var layoutLoaded = false
@@ -210,7 +206,6 @@ proc initMettascope*() =
   window.onFrame = onFrame
 
   window.onResize = proc() =
-    ## Save window size to config when window is resized.
     var currentConfig = loadConfig()
     currentConfig.windowWidth = window.size.x.int32
     currentConfig.windowHeight = window.size.y.int32
