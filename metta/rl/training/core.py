@@ -9,6 +9,7 @@ from metta.agent.policy import Policy
 from metta.rl.advantage import compute_advantage, compute_delta_lambda
 from metta.rl.loss.loss import Loss
 from metta.rl.training import ComponentContext, Experience, TrainingEnvironment
+from metta.rl.training.trajectory_isolation import TrajectoryIsolator
 from metta.rl.utils import add_dummy_loss_for_unused_params, ensure_sequence_metadata, forward_policy_for_training
 from mettagrid.base_config import Config
 
@@ -36,6 +37,7 @@ class CoreTrainingLoop:
         optimizer: torch.optim.Optimizer,
         device: torch.device,
         context: ComponentContext,
+        trajectory_isolator: TrajectoryIsolator,
     ):
         """Initialize core training loop.
 
@@ -63,6 +65,7 @@ class CoreTrainingLoop:
         self._env_index_cache = experience._range_tensor.to(device=device)
         # Get policy spec for experience buffer
         self.policy_spec = policy.get_agent_experience_spec()
+        self.trajectory_isolator = trajectory_isolator
 
     def rollout_phase(
         self,
@@ -137,8 +140,8 @@ class CoreTrainingLoop:
             # Allow losses to mutate td (policy inference, bookkeeping, etc.)
             with context.stopwatch("_rollout.inference"):
                 context.training_env_id = training_env_id
-                for loss in self.losses.values():
-                    loss.rollout(td, context)
+                self.trajectory_isolator.prep_rollout_tds(td)
+                self.experience.store(data_td=td, env_id=training_env_id)
 
             avg_reward = context.state.avg_reward
             beta = float(context.config.advantage.reward_centering.beta)
