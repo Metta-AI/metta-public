@@ -147,6 +147,7 @@ class Policy(MultiAgentPolicy, nn.Module):
             env_obs=UnboundedDiscrete(shape=torch.Size([200, 3]), dtype=torch.uint8),
             dones=UnboundedDiscrete(shape=torch.Size([]), dtype=torch.float32),
             truncateds=UnboundedDiscrete(shape=torch.Size([]), dtype=torch.float32),
+            training_env_ids=UnboundedDiscrete(shape=torch.Size([1]), dtype=torch.int64),
         )
 
     def initialize_to_environment(self, policy_env_info: PolicyEnvInterface, device: torch.device):

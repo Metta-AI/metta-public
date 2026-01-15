@@ -5,7 +5,7 @@ from typing import Any, Dict, Iterable, List
 import torch
 from tensordict import TensorDict
 from torch import Tensor
-from torchrl.data import Composite, UnboundedContinuous
+from torchrl.data import Composite, UnboundedContinuous, UnboundedDiscrete
 
 from metta.common.util.collections import duplicates
 from metta.rl.training.batch import calculate_prioritized_sampling_params
@@ -44,6 +44,15 @@ class Experience:
                 f"Segments = batch_size // bptt_horizon = {batch_size} // {bptt_horizon} = {self.segments}\n"
                 f"But we need segments >= total_agents ({total_agents}).\n"
                 f"Please set trainer.batch_size >= {mini_batch_size} in your configuration."
+            )
+
+        # prevent wrap around behavior - overwriting rows
+        recycling_expected = self.segments % total_agents != 0
+        if self.device.type != "mps":
+            assert not recycling_expected, (
+                "Segment recycling only allowed on MPS (and will too be disabled there in the future). "
+                f"Set batch_size so segments is divisible by total_agents "
+                f"(segments={self.segments}, total_agents={total_agents})."
             )
 
         spec = experience_spec.expand(self.segments, self.bptt_horizon).to(self.device)
@@ -167,10 +176,6 @@ class Experience:
                 # For discrete actions, we can add distribution info
                 stats["actions_mean"] = actions.float().mean().item()
                 stats["actions_std"] = actions.float().std().item()
-            else:
-                # For continuous actions
-                stats["actions_mean"] = actions.mean().item()
-                stats["actions_std"] = actions.std().item()
 
         return stats
 
@@ -214,10 +219,8 @@ class Experience:
         if end <= total_segments:
             idx = torch.arange(start, end, dtype=torch.long, device=self.device)
         else:
-            overflow = end - total_segments
-            front = torch.arange(start, total_segments, dtype=torch.long, device=self.device)
-            back = torch.arange(0, overflow, dtype=torch.long, device=self.device)
-            idx = torch.cat((front, back), dim=0)
+            # this is the case where the minibatch is wrapping around the end of the buffer.
+            raise ValueError("Minibatch is wrapping around the end of the buffer. This should not happen.")
 
         minibatch = self.buffer[idx]
         return minibatch.clone(), idx
@@ -319,6 +322,10 @@ class Experience:
         merged_spec_dict.setdefault(
             "reward_baseline",
             UnboundedContinuous(shape=torch.Size([]), dtype=torch.float32),
+        )
+        merged_spec_dict.setdefault(
+            "training_env_ids",
+            UnboundedDiscrete(shape=torch.Size([1]), dtype=torch.int64),
         )
 
         # Create experience buffer

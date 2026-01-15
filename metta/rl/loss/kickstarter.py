@@ -75,9 +75,16 @@ class Kickstarter(Loss):
         )
 
     def run_rollout_postprocess(self, td: TensorDict, context: ComponentContext) -> None:
+        teacher_td = td.get(self.cfg.teacher, None)
+        student_td = td.get(self.cfg.student, None)
+        # move teacher's logits and values to the student's td, under the keys listed in our experience spec.
+        # we only pass the student_td to the buffer for saving by key listed in the experience spec.
+        student_td.set("teacher_logits", teacher_td.get("logits"))
+        student_td.set("teacher_values", teacher_td.get("values"))
+
         if torch.rand(1) < self.cfg.teacher_led_proportion:
             # overwrite student actions w teacher actions with some probability. anneal this.
-            td["actions"] = td[self.cfg.teacher]["actions"]
+            student_td["actions"] = teacher_td["actions"]
 
     def policy_output_keys(self, policy_td: Optional[TensorDict] = None) -> set[str]:
         return {"logits", "values"}

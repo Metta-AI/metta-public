@@ -133,14 +133,12 @@ class CoreTrainingLoop:
 
                 self._ensure_rollout_metadata(td)
 
-                world_td = TensorDict({"env": td}, batch_size=td.batch_size, device=td.device)
-
             # Allow losses to mutate td (policy inference, bookkeeping, etc.)
             with context.stopwatch("_rollout.inference"):
                 context.training_env_id = training_env_id
-                self.trajectory_isolator.prep_rollout_tds(world_td)
+                self.trajectory_isolator.prep_rollout_tds(td)
 
-            self.experience.store(data_td=world_td, env_id=training_env_id) # av update
+            self.experience.store(data_td=td, env_id=training_env_id) # av update
 
             avg_reward = context.state.avg_reward
             beta = float(context.config.advantage.reward_centering.beta)
@@ -242,6 +240,11 @@ class CoreTrainingLoop:
         Returns:
             Dictionary of loss statistics
         """
+        if self.trajectory_isolator.config and self.trajectory_isolator.config.slices:
+            return self.trajectory_isolator.training_process(
+                self.experience, update_epochs=update_epochs, max_grad_norm=max_grad_norm
+            )
+
         self.experience.reset_importance_sampling_ratios()
 
         for loss in self.losses.values():

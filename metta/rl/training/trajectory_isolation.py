@@ -1,18 +1,25 @@
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
-from typing import Any, Literal, Mapping
+from typing import TYPE_CHECKING, Any, Literal, Mapping
 
 import torch
 from pydantic import Field, model_validator
-from tensordict import TensorDict
+from tensordict import NonTensorData, TensorDict
 
+from metta.rl.advantage import compute_advantage
+from metta.rl.training.batch import calculate_prioritized_sampling_params
 from metta.rl.training.component import TrainerComponent
 from metta.rl.training.scheduler import ScheduleRule
+from metta.rl.utils import add_dummy_loss_for_unused_params, forward_policy_for_training
 from mettagrid.base_config import Config
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from metta.rl.training import Experience
 
 
 class SamplingConfig(Config):
@@ -135,6 +142,7 @@ class TrajectoryIsolationSliceRuntime:
     """
 
     cfg: TrajectoryIsolationSliceConfig
+    primary_policy: str
     lower: float
     upper: float
     env_mask: torch.Tensor  # bool tensor aligned with env batch dimension
@@ -247,6 +255,7 @@ class TrajectoryIsolator(TrainerComponent):
             plan.append(
                 TrajectoryIsolationSliceRuntime(
                     cfg=slice_cfg,
+                    primary_policy=slice_cfg.policies[0],
                     lower=float(lower),
                     upper=float(upper),
                     env_mask=env_mask,
@@ -266,10 +275,12 @@ class TrajectoryIsolator(TrainerComponent):
         return
 
     # ----------------- Rollout Methods -----------------
-    def prep_rollout_tds(self, world_td: TensorDict) -> None:
-        """For each slice, create a nested key in the td with obs."""
+    def prep_rollout_tds(self, td: TensorDict) -> None:
+        """For each slice, create policy-keyed tds for active envs."""
         # These views are runtime-only and are overwritten each rollout.
         self._latest_slice_tds = {}
+        self._latest_slice_masks: dict[str, torch.Tensor] = {}
+        training_env_id = self.context.training_env_id
 
         # av need to figure out pre-allocation
         for runtime_slice in self._slice_plan:
@@ -277,11 +288,17 @@ class TrajectoryIsolator(TrainerComponent):
             if runtime_slice.env_mask.numel() == 0 or not bool(runtime_slice.env_mask.any()):
                 # this slice no longer has any envs assigned to it
                 continue
-            slice_td = world_td[runtime_slice.env_mask]
+            env_indices = torch.arange(training_env_id.start, training_env_id.stop, device=td.device)
+            slice_mask = runtime_slice.env_mask[env_indices]
+            if not bool(slice_mask.any()):
+                continue
+            base_td = td[slice_mask]
+
+            slice_td = TensorDict({}, batch_size=base_td.batch_size, device=base_td.device)
             for policy in runtime_slice.cfg.policies:
-                # Use nested-key set to avoid relying on implicit TensorDict construction.
-                slice_td.set((policy, "env_obs"), slice_td["env"])
+                slice_td.set(policy, base_td.clone())
             self._latest_slice_tds[runtime_slice.name] = slice_td
+            self._latest_slice_masks[runtime_slice.name] = slice_mask
 
             # for each loss in each slice, run the loss's preprocess_tds method
             for loss_key in runtime_slice.cfg.losses:
@@ -297,7 +314,7 @@ class TrajectoryIsolator(TrainerComponent):
             if not slices_with_policy:
                 continue
 
-            tds_with_policy = [self._latest_slice_tds[s.name] for s in slices_with_policy]
+            tds_with_policy = [self._latest_slice_tds[s.name][policy] for s in slices_with_policy]
             stitched_td = torch.cat(tds_with_policy, dim=0)
             with torch.no_grad():
                 self.context.policy_assets.get(policy).reset_memory()
@@ -308,47 +325,289 @@ class TrajectoryIsolator(TrainerComponent):
             split_tds = stitched_td.split(split_sizes, dim=0)
 
             for s, updated_td in zip(slices_with_policy, split_tds, strict=True):
-                self._latest_slice_tds[s.name] = updated_td
+                self._latest_slice_tds[s.name].set(policy, updated_td)
 
         for runtime_slice in self._slice_plan:
-            # move the actions given by the first policy in the slice's policy list to the outer td. The environment
-            # consumes actions read from the outer td. losses can override this behavior in their rollout postprocess
-            # method.
+            # The environment consumes actions read from the outer td. losses can override this behavior in their
+            # rollout postprocess method.
             slice_td = self._latest_slice_tds[runtime_slice.name]
-            first_policy_name = runtime_slice.cfg.policies[0]
-            slice_td["actions"] = slice_td[first_policy_name]["actions"]
 
             # run all losses' rollout_postprocess methods
             for loss_key in runtime_slice.cfg.losses:
                 loss = self.context.losses[loss_key]
                 loss.rollout_postprocess(slice_td, self.context)  # losses should expect the format of the td here
 
-        # write back to world_td
+            # move the primary policy's td to the outer td. we pass only this back, discarding secondary policy outputs.
+            slice_td = slice_td[runtime_slice.primary_policy]
+            self._latest_slice_tds[runtime_slice.name] = slice_td
+
+        # write back to td
         for runtime_slice in self._slice_plan:
             if runtime_slice.name in self._latest_slice_tds:
-                world_td[runtime_slice.env_mask] = self._latest_slice_tds[runtime_slice.name]
+                mask = self._latest_slice_masks[runtime_slice.name]
+                td[mask] = self._latest_slice_tds[runtime_slice.name]
 
         return
 
-    def training_process(self, Experience: Experience) -> None:
-        # for each slice, run its sampling method on Experience.
-        # take Experience, mask it, sample from the masked experience, return the minibatch and indices.
+    def _slice_row_indices(
+        self, experience: "Experience", runtime_slice: TrajectoryIsolationSliceRuntime
+    ) -> torch.Tensor:
+        env_ids = experience.buffer["training_env_ids"]
+        env_ids = env_ids[:, 0, 0]
+        env_ids = env_ids.to(dtype=torch.long, device=experience.device)
 
-        # ensure the proportions are correct ie it takes the right percentage of the envs assigned to it.
-        # for instance, if a policy has 50% of the envs assigned to it across multiple slices and there are two
-        # minibatches per update epoch, then its minibatch (created by combining all samples from its slices) should
-        # sample sum to 25% of the experience.
-        # in the case where there is just one policy then the combination should replicate the total minibatch size in
-        # core.py. This should be the case even if one slice is, say, 10% and another is 90%.
+        slice_env_ids = torch.nonzero(runtime_slice.env_mask, as_tuple=False).flatten()
+        if slice_env_ids.numel() == 0:
+            return torch.empty((0,), device=experience.device, dtype=torch.long)
+        if slice_env_ids.device != experience.device:
+            slice_env_ids = slice_env_ids.to(device=experience.device)
 
+        mask = torch.isin(env_ids, slice_env_ids)
+        return torch.nonzero(mask, as_tuple=False).flatten().to(dtype=torch.long)
 
+    def _allocate_slice_counts(
+        self, slices: list[TrajectoryIsolationSliceRuntime], minibatch_segments: int
+    ) -> dict[str, int]:
+        raw_counts = {s.name: float(minibatch_segments) * float(s.cfg.env_ratio) for s in slices}
+        total_target = int(round(sum(raw_counts.values())))
+        counts = {name: int(math.floor(raw)) for name, raw in raw_counts.items()}
+        remainder = total_target - sum(counts.values())
 
-        # Get the first policy listed in the slice and forward that one, ignoring the others
+        if remainder > 0:
+            sorted_slices = sorted(
+                raw_counts.items(), key=lambda item: item[1] - math.floor(item[1]), reverse=True
+            )
+            for name, _raw in sorted_slices[:remainder]:
+                counts[name] += 1
 
-        # for each policy, zero its optimizer,
-        # stitch the minibatches together,
-        # forward the policy, and
-        # split the results back out to the slices.
+        return counts
+
+    def _sample_from_indices(
+        self,
+        *,
+        experience: "Experience",
+        indices: torch.Tensor,
+        count: int,
+        mb_idx: int,
+        advantages: torch.Tensor,
+        runtime_slice: TrajectoryIsolationSliceRuntime,
+    ) -> TensorDict:
+        bptt_horizon = experience.bptt_horizon
+        device = experience.device
+
+        if count <= 0 or indices.numel() == 0:
+            empty_idx = torch.empty((0,), device=device, dtype=torch.long)
+            shared_loss_mb_data = TensorDict({}, batch_size=(0, bptt_horizon), device=device)
+            shared_loss_mb_data["sampled_mb"] = experience.buffer[empty_idx].clone()
+            shared_loss_mb_data["indices"] = empty_idx[:, None].expand(-1, bptt_horizon)
+            shared_loss_mb_data["advantages"] = torch.empty(
+                (0, bptt_horizon), device=device, dtype=advantages.dtype
+            )
+            shared_loss_mb_data["prio_weights"] = torch.empty(
+                (0, bptt_horizon), device=device, dtype=torch.float32
+            )
+            return shared_loss_mb_data
+
+        indices = indices.to(device=device, dtype=torch.long)
+        total = indices.numel()
+
+        if runtime_slice.cfg.sampling.method == "prioritized":
+            prio_alpha = runtime_slice.cfg.sampling.prio_alpha
+            if prio_alpha <= 0.0:
+                sampled_idx = self._sample_sequential_indices(indices, count, mb_idx)
+                prio_weights = torch.ones((count, bptt_horizon), device=device, dtype=torch.float32)
+            else:
+                adv_subset = advantages[indices]
+                adv_magnitude = adv_subset.abs().sum(dim=1)
+                prio_vals = torch.nan_to_num(adv_magnitude**prio_alpha, 0, 0, 0)
+                prio_probs = (prio_vals + 1e-6) / (prio_vals.sum() + 1e-6)
+                beta = calculate_prioritized_sampling_params(
+                    epoch=self.context.epoch,
+                    total_timesteps=self.context.config.total_timesteps,
+                    batch_size=self.context.config.batch_size,
+                    prio_alpha=prio_alpha,
+                    prio_beta0=runtime_slice.cfg.sampling.prio_beta0,
+                )
+                all_is_weights = (total * prio_probs) ** -beta
+                replace = count > total
+                picked = torch.multinomial(prio_probs, count, replacement=replace)
+                sampled_idx = indices[picked]
+                prio_weights = all_is_weights[picked].reshape(-1, 1).expand(-1, bptt_horizon)
+        else:
+            sampled_idx = self._sample_sequential_indices(indices, count, mb_idx)
+            prio_weights = torch.ones((count, bptt_horizon), device=device, dtype=torch.float32)
+
+        minibatch = experience.buffer[sampled_idx].clone()
+        shared_loss_mb_data = TensorDict({}, batch_size=minibatch.batch_size, device=device)
+        shared_loss_mb_data["prio_weights"] = prio_weights
+        shared_loss_mb_data["sampled_mb"] = minibatch
+        shared_loss_mb_data["indices"] = sampled_idx[:, None].expand(-1, bptt_horizon)
+        shared_loss_mb_data["advantages"] = advantages[sampled_idx]
+        return shared_loss_mb_data
+
+    def _sample_sequential_indices(
+        self, indices: torch.Tensor, count: int, mb_idx: int
+    ) -> torch.Tensor:
+        if count <= 0 or indices.numel() == 0:
+            return torch.empty((0,), device=indices.device, dtype=torch.long)
+
+        order = torch.sort(indices).values
+        total = order.numel()
+        start = (mb_idx * count) % total
+        offset = torch.arange(count, device=order.device, dtype=torch.long)
+        pick = (start + offset) % total
+        return order[pick]
+
+    def training_process(
+        self,
+        experience: "Experience",
+        update_epochs: int,
+        max_grad_norm: float = 0.5,
+    ) -> tuple[dict[str, float], int]:
+        context = self.context
+        device = experience.device
+
+        experience.reset_importance_sampling_ratios()
+
+        for loss in context.losses.values():
+            loss.zero_loss_tracker()
+
+        policy_specs = {name: p.get_agent_experience_spec() for name, p in context.policy_assets.policies.items()}
+        policy_to_slices: dict[str, list[TrajectoryIsolationSliceRuntime]] = {}
+        for runtime_slice in self._slice_plan:
+            policy_to_slices.setdefault(runtime_slice.primary_policy, []).append(runtime_slice)
+
+        policy_slice_counts = {
+            policy: self._allocate_slice_counts(policy_to_slices[policy], experience.minibatch_segments)
+            for policy in policy_to_slices
+        }
+
+        epochs_trained = 0
+        for _ in range(update_epochs):
+            stop_update_epoch = False
+
+            if "values" in experience.buffer.keys():
+                centered_rewards = experience.buffer["rewards"] - experience.buffer["reward_baseline"]
+                advantages = compute_advantage(
+                    experience.buffer["values"],
+                    centered_rewards,
+                    experience.buffer["dones"],
+                    torch.ones_like(experience.buffer["values"]),
+                    torch.zeros_like(experience.buffer["values"], device=device),
+                    context.config.advantage.gamma,
+                    context.config.advantage.gae_lambda,
+                    device,
+                    context.config.advantage.vtrace_rho_clip,
+                    context.config.advantage.vtrace_c_clip,
+                )
+            else:
+                advantages = torch.zeros(experience.buffer.batch_size, device=device, dtype=torch.float32)
+            experience.buffer["advantages_full"] = advantages
+
+            for mb_idx in range(experience.num_minibatches):
+                if mb_idx % experience.accumulate_minibatches == 0:
+                    for policy_name in policy_to_slices:
+                        policy = context.policy_assets.get(policy_name)
+                        optimizer = getattr(policy, "optimizer", None)
+                        if optimizer is None:
+                            continue
+                        optimizer.zero_grad()
+
+                for policy_name in policy_to_slices:
+                    policy = context.policy_assets.get(policy_name)
+                    policy_optimizer = getattr(policy, "optimizer", None)
+                    if policy_optimizer is None:
+                        continue
+
+                    slices_with_policy = policy_to_slices.get(policy_name, [])
+                    if not slices_with_policy:
+                        continue
+
+                    slice_mb_data: list[tuple[TrajectoryIsolationSliceRuntime, TensorDict]] = []
+                    for runtime_slice in slices_with_policy:
+                        count = policy_slice_counts[policy_name].get(runtime_slice.name, 0)
+                        row_indices = self._slice_row_indices(experience, runtime_slice)
+                        mb_data = self._sample_from_indices(
+                            experience=experience,
+                            indices=row_indices,
+                            count=count,
+                            mb_idx=mb_idx,
+                            advantages=advantages,
+                            runtime_slice=runtime_slice,
+                        )
+                        if mb_idx == 0:
+                            mb_data["advantages_full"] = NonTensorData(advantages)
+                        slice_mb_data.append((runtime_slice, mb_data))
+
+                    tds_for_policy = [mb["sampled_mb"] for _slice, mb in slice_mb_data]
+                    total_segments = sum(int(td.batch_size[0]) for td in tds_for_policy)
+                    if total_segments == 0:
+                        continue
+
+                    stitched_td = torch.cat(tds_for_policy, dim=0)
+                    policy_td = forward_policy_for_training(policy, stitched_td, policy_specs[policy_name])
+
+                    split_sizes = [int(td.batch_size[0]) for td in tds_for_policy]
+                    split_policy_tds = policy_td.split(split_sizes, dim=0)
+
+                    used_keys: set[str] = set()
+                    total_loss = torch.tensor(0.0, dtype=torch.float32, device=device)
+                    stop_update_epoch_mb = False
+
+                    for (runtime_slice, mb_data), policy_split_td in zip(
+                        slice_mb_data, split_policy_tds, strict=True
+                    ):
+                        mb_data["policy_td"] = policy_split_td
+                        for loss_key in runtime_slice.cfg.losses:
+                            loss_obj = context.losses[loss_key]
+                            if loss_obj._loss_gate_allows("train", context):
+                                used_keys.update(loss_obj.policy_output_keys(policy_split_td))
+                            loss_val, mb_data, loss_requests_stop = loss_obj.train(
+                                mb_data, context, mb_idx
+                            )
+                            total_loss = total_loss + loss_val
+                            stop_update_epoch_mb = stop_update_epoch_mb or loss_requests_stop
+
+                    if stop_update_epoch_mb:
+                        stop_update_epoch = True
+                        break
+
+                    total_loss = add_dummy_loss_for_unused_params(
+                        total_loss, td=policy_td, used_keys=used_keys
+                    )
+                    total_loss.backward()
+
+                    if (mb_idx + 1) % experience.accumulate_minibatches == 0:
+                        actual_max_grad_norm = max_grad_norm
+                        for loss_obj in context.losses.values():
+                            if hasattr(loss_obj.cfg, "max_grad_norm"):
+                                actual_max_grad_norm = loss_obj.cfg.max_grad_norm
+                                break
+
+                        torch.nn.utils.clip_grad_norm_(policy.parameters(), actual_max_grad_norm)
+                        policy_optimizer.step()
+
+                        if device.type == "cuda":
+                            torch.cuda.synchronize()
+
+                if stop_update_epoch:
+                    break
+
+                for loss_obj in context.losses.values():
+                    loss_obj.on_mb_end(context, mb_idx)
+
+            epochs_trained += 1
+            if stop_update_epoch:
+                break
+
+        for loss_obj in context.losses.values():
+            loss_obj.on_train_phase_end(context)
+
+        losses_stats: dict[str, float] = {}
+        for _loss_name, loss_obj in context.losses.items():
+            losses_stats.update(loss_obj.stats())
+
+        return losses_stats, epochs_trained
 
 
     # ----------------- Evaluator/Simulation Methods -----------------
