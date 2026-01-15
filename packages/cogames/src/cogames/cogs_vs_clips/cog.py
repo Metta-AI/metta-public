@@ -3,6 +3,11 @@ from __future__ import annotations
 from pydantic import Field
 
 from mettagrid.base_config import Config
+from mettagrid.config.mettagrid_config import (
+    AgentConfig,
+    InventoryConfig,
+    ResourceLimitsConfig,
+)
 
 
 class CogConfig(Config):
