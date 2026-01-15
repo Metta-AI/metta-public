@@ -285,6 +285,103 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         """Rate limit logging - only log every N steps to reduce spam."""
         return self._verbose or (state.step_count % self._log_every_n_steps == 0)
 
+    def _validate_position_against_observation(
+        self, state: HarvestState, obs: "AgentObservation"
+    ) -> None:
+        """Validate believed position by comparing observation to expected map contents.
+
+        The agent has a perfect 11x11 view of reality. If what it sees doesn't match
+        what the map says should be at the believed position, we know position is wrong.
+
+        This catches severe position drift where the agent thinks it's at (499, 0) on
+        the map edge but is actually somewhere in the middle of the map.
+
+        Args:
+            state: Current harvest state with believed position
+            obs: Current observation (ground truth of what's actually around the agent)
+        """
+        if not state.belief or not obs or not obs.tokens:
+            return
+
+        # Only validate after we have some map knowledge (step 50+)
+        # Early game has mostly UNKNOWN cells, making validation unreliable
+        if state.step_count < 50:
+            return
+
+        # Compare observation cells to map cells
+        believed_r = state.row
+        believed_c = state.col
+
+        # Count matches and mismatches for walls (most reliable indicator)
+        matches = 0
+        mismatches = 0
+        total_walls_checked = 0
+
+        # Check walls in observation against map at believed position
+        for tok in obs.tokens:
+            if tok.feature.name != "tag":
+                continue
+
+            tag_name = self._tag_names.get(tok.value, "").lower()
+            if "wall" not in tag_name:
+                continue
+
+            # This is a wall in observation
+            obs_r, obs_c = tok.location
+            world_r = believed_r + (obs_r - self._obs_hr)
+            world_c = believed_c + (obs_c - self._obs_wr)
+
+            # Check if this world position is valid
+            if not (0 <= world_r < state.map_height and 0 <= world_c < state.map_width):
+                # Believed position would place observation outside map bounds!
+                # This is STRONG evidence of wrong position
+                mismatches += 10  # Heavy penalty for out-of-bounds
+                total_walls_checked += 1
+                continue
+
+            # Check what the map says should be at this position
+            map_cell = self.map_manager.grid[world_r][world_c]
+            total_walls_checked += 1
+
+            if map_cell == MapCellType.WALL:
+                matches += 1
+            elif map_cell == MapCellType.UNKNOWN:
+                # Unknown cells don't count as mismatch (we haven't explored there yet)
+                pass
+            else:
+                # Map says FREE/STATION but observation shows WALL - mismatch!
+                mismatches += 1
+
+        # If we checked at least 3 walls and have significant mismatches, position is wrong
+        if total_walls_checked >= 3:
+            mismatch_ratio = mismatches / total_walls_checked if total_walls_checked > 0 else 0.0
+
+            if mismatch_ratio > 0.5:
+                # More than 50% of walls don't match - position is definitely wrong!
+                old_conf = state.belief.position.confidence
+                state.belief.position.confidence = max(0.0, state.belief.position.confidence * 0.1)
+                self._logger.warning(
+                    f"  🚨 POSITION VALIDATION FAILED: {mismatches}/{total_walls_checked} walls mismatch "
+                    f"at believed pos ({believed_r}, {believed_c}). "
+                    f"Confidence {old_conf:.2f} -> {state.belief.position.confidence:.2f}"
+                )
+            elif mismatch_ratio > 0.25:
+                # 25-50% mismatch - position may be slightly off
+                old_conf = state.belief.position.confidence
+                state.belief.position.confidence = max(0.0, state.belief.position.confidence * 0.5)
+                self._logger.debug(
+                    f"  ⚠️  Position validation uncertain: {mismatches}/{total_walls_checked} walls mismatch. "
+                    f"Confidence {old_conf:.2f} -> {state.belief.position.confidence:.2f}"
+                )
+            else:
+                # Good match - position seems correct, maintain or slightly boost confidence
+                if matches >= 3:
+                    state.belief.position.confidence = min(1.0, state.belief.position.confidence * 1.05)
+                    self._logger.debug(
+                        f"  ✅ Position validated: {matches}/{total_walls_checked} walls match, "
+                        f"conf={state.belief.position.confidence:.2f}"
+                    )
+
     def _extract_triangulation_landmarks(self, state: HarvestState) -> list[LandmarkObservation]:
         """Extract landmark observations for particle filter update.
 
@@ -456,6 +553,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Clear updated cells set after syncing (ready for next step)
         self.map_manager.updated_cells.clear()
+
+        # CRITICAL: Validate believed position against observation reality
+        # If what we see doesn't match what the map says should be here, position is wrong!
+        # This catches severe position drift where agent thinks it's at map edge but isn't.
+        self._validate_position_against_observation(state, obs)
 
         # Detect mission profile early (step 3) for better initial thresholds
         if state.mission_profile is None and state.step_count >= 3:
