@@ -72,3 +72,5 @@ proc drawFooter*(pos, size: Vec2) =
       clickableIcon("ui/cloud", settings.showFogOfWar):
         settings.showFogOfWar = not settings.showFogOfWar
         if saveUIStateCallback != nil: saveUIStateCallback()
+      clickableIcon("ui/heatmap", settings.showHeatmap):
+        settings.showHeatmap = not settings.showHeatmap
