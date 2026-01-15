@@ -1,10 +1,13 @@
 import
-  std/[times, tables, os],
+  std/[times, tables, os, pathnorm],
   boxy, windy, vmath, silky,
   replays
 
-let rootDir* = "packages/mettagrid/nim/mettascope/"
-let dataDir* = rootDir / "data"
+var dataDir* = "packages/mettagrid/nim/mettascope/data"
+
+proc setDataDir*(path: string) =
+  ## Set the data directory path. Called from Python bindings with absolute path.
+  dataDir = path.normalizePath
 
 type
   IRect* = object

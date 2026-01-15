@@ -32,7 +32,10 @@ def forward(self, td: TensorDict, action: torch.Tensor = None) -> TensorDict:
     td["pred_input"] = torch.cat([td["core"], td["logits"]], dim=-1)
     self.returns_pred(td)
     self.reward_pred(td)
+    self.future_latent_pred(td)
     td["values"] = td["values"].flatten()
+    if "h_values" in td.keys():
+        td["h_values"] = td["h_values"].flatten()
     return td
 
 
@@ -83,6 +86,14 @@ class FastDynamicsConfig(PolicyArchitecture):
             out_features=1,
             hidden_features=[1024],
         ),
+        MLPConfig(
+            in_key="core",
+            out_key="h_values",
+            name="gtd_aux",
+            in_features=_core_out_dim,
+            out_features=1,
+            hidden_features=[1024],
+        ),
         ActorHeadConfig(in_key="core", out_key="logits", input_dim=_core_out_dim),
     ]
 
@@ -96,8 +107,14 @@ class FastDynamicsConfig(PolicyArchitecture):
         pred_input_dim = self._core_out_dim + num_actions
         returns_module = nn.Linear(pred_input_dim, 1)
         reward_module = nn.Linear(pred_input_dim, 1)
+        future_latent_module = nn.Linear(pred_input_dim, self._core_out_dim)
         policy.returns_pred = TDM(returns_module, in_keys=["pred_input"], out_keys=["returns_pred"])
         policy.reward_pred = TDM(reward_module, in_keys=["pred_input"], out_keys=["reward_pred"])
+        policy.future_latent_pred = TDM(
+            future_latent_module,
+            in_keys=["pred_input"],
+            out_keys=["future_latent_pred"],
+        )
 
         policy.forward = types.MethodType(forward, policy)
 

@@ -220,16 +220,21 @@ class CurriculumConfig(Config):
 
     task_generator: AnyTaskGeneratorConfig = Field(description="TaskGenerator configuration")
     max_task_id: int = Field(default=1000000, gt=0, description="Maximum task ID to generate")
-    num_active_tasks: int = Field(default=10000, gt=0, description="Number of active tasks to maintain")
+    num_active_tasks: int = Field(default=64, gt=0, description="Number of active tasks to maintain")
 
     # Curriculum behavior options
     min_presentations_for_eviction: int = Field(
         default=5, gt=0, description="Minimum task presentations before eviction"
     )
 
-    algorithm_config: Optional[Union["DiscreteRandomConfig", "LearningProgressConfig"]] = Field(
-        default=None, description="Curriculum algorithm hyperparameters"
-    )
+    algorithm_config: Optional[
+        Union[
+            "DiscreteRandomConfig",
+            "LearningProgressConfig",
+            "PrioritizedRegretConfig",
+            "RegretLearningProgressConfig",
+        ]
+    ] = Field(default=None, description="Curriculum algorithm hyperparameters")
 
     @classmethod
     def from_mg(cls, mg_config: MettaGridConfig) -> "CurriculumConfig":
@@ -472,6 +477,8 @@ class Curriculum(StatsLogger):
 # Import concrete config classes at the end to avoid circular imports
 # ruff: noqa: E402
 from metta.cogworks.curriculum.learning_progress_algorithm import LearningProgressConfig
+from metta.cogworks.curriculum.prioritized_regret_algorithm import PrioritizedRegretConfig
+from metta.cogworks.curriculum.regret_learning_progress_algorithm import RegretLearningProgressConfig
 
 # Rebuild the model to resolve forward references
 CurriculumConfig.model_rebuild()

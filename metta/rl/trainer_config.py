@@ -3,11 +3,11 @@ from typing import Any, ClassVar, Literal, Optional
 from pydantic import ConfigDict, Field, model_validator
 
 from metta.rl.loss.losses import LossesConfig
+from metta.rl.policy_assets import PolicyAssetConfig
 from metta.rl.training import HeartbeatConfig
 from metta.rl.training.trajectory_isolation import TrajectoryIsolationConfig
 from metta.rl.training.update_epochs_tuner import UpdateEpochAutoTunerConfig
 from mettagrid.base_config import Config
-from metta.rl.policy_assets import PolicyAssetConfig
 
 
 class RewardCenteringConfig(Config):
@@ -24,7 +24,7 @@ class AdvantageConfig(Config):
     reward_centering: RewardCenteringConfig = Field(default_factory=RewardCenteringConfig)
 
     gamma: float = Field(default=1.0, ge=0, le=1.0)
-    gae_lambda: float = Field(default=0.9900000095367432, ge=0, le=1.0)
+    gae_lambda: float = Field(default=0.95, ge=0, le=1.0)
 
 
 class InitialPolicyConfig(Config):

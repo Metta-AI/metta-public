@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 import torch
 import torch.nn.functional as F
-from pydantic import Field
 from tensordict import TensorDict
 from torch import Tensor
 from torchrl.data import Composite
@@ -13,6 +12,7 @@ from torchrl.data import Composite
 from metta.rl.training import ComponentContext, Experience, TrainingEnvironment
 from mettagrid.base_config import Config
 
+# Keep: heavy module + manages circular dependency (loss <-> trainer)
 if TYPE_CHECKING:
     from metta.rl.policy_assets import PolicyAssetRegistry
     from metta.rl.trainer_config import TrainerConfig

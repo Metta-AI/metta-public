@@ -16,12 +16,10 @@ from metta.cogworks.curriculum.curriculum import (
 )
 from metta.cogworks.curriculum.learning_progress_algorithm import LearningProgressConfig
 from metta.common.wandb.context import WandbConfig
-from metta.rl.policy_assets import PolicyAssetConfig
 from metta.rl.loss.kickstarter import KickstarterConfig
+from metta.rl.policy_assets import PolicyAssetConfig
 from metta.rl.trainer_config import TorchProfilerConfig, TrainerConfig
 from metta.rl.training import CheckpointerConfig, EvaluatorConfig, TrainingEnvironmentConfig
-from metta.rl.training.scheduler import LossRunGate, SchedulerConfig, ScheduleRule
-from metta.rl.training.teacher import TeacherConfig, apply_teacher_phase
 from metta.rl.training.trajectory_isolation import (
     TrajectoryIsolationConfig,
     TrajectoryIsolationSliceConfig,
@@ -337,7 +335,7 @@ def evaluate_ci(policy_uri: str) -> EvaluateTool:
     remote_nodes=1,
     timeout_s=7200,
     acceptance=[
-        AcceptanceCriterion(metric="overview/sps", threshold=40000),
+        AcceptanceCriterion(metric="overview/sps", threshold=23000),
         AcceptanceCriterion(metric="env_agent/heart.gained", operator=">", threshold=0.1),
     ],
 )

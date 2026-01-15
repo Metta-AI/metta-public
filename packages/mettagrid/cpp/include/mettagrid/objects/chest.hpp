@@ -1,6 +1,7 @@
 #ifndef PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_OBJECTS_CHEST_HPP_
 #define PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_OBJECTS_CHEST_HPP_
 
+#include <algorithm>
 #include <set>
 #include <unordered_map>
 #include <vector>
@@ -12,11 +13,10 @@
 #include "objects/agent.hpp"
 #include "objects/chest_config.hpp"
 #include "objects/constants.hpp"
-#include "objects/has_inventory.hpp"
-#include "objects/usable.hpp"
 #include "systems/observation_encoder.hpp"
 #include "systems/stats_tracker.hpp"
-class Chest : public GridObject, public Usable, public HasInventory {
+
+class Chest : public GridObject {
 private:
   // a reference to the game stats tracker
   StatsTracker* stats_tracker;
@@ -72,8 +72,7 @@ public:
   const ObservationEncoder* obs_encoder = nullptr;
 
   Chest(GridCoord r, GridCoord c, const ChestConfig& cfg, StatsTracker* stats_tracker)
-      : GridObject(),
-        HasInventory(cfg.inventory_config),
+      : GridObject(cfg.inventory_config),
         vibe_transfers(cfg.vibe_transfers),
         stats_tracker(stats_tracker),
         grid(nullptr) {
@@ -99,7 +98,7 @@ public:
   }
 
   // Implement pure virtual method from Usable
-  virtual bool onUse(Agent& actor, ActionArg /*arg*/) override {
+  virtual bool onUse(Agent& actor, ActionArg arg) override {
     if (!grid) {
       return false;
     }
@@ -114,10 +113,11 @@ public:
       if (vibe_it != vibe_transfers.end()) {
         return transfer_resources(actor, vibe_it->second);
       }
-      return false;  // No action configured for this vibe
+      // No vibe_transfer for this vibe, fall through to handler system
     }
 
-    return false;
+    // Fall back to parent class handler system (for handlers like Withdraw)
+    return GridObject::onUse(actor, arg);
   }
 
   virtual std::vector<PartialObservationToken> obs_features() const override {
@@ -125,15 +125,15 @@ public:
       throw std::runtime_error("Observation encoder not set for chest");
     }
     std::vector<PartialObservationToken> features;
-    features.reserve(1 + this->inventory.get().size() + this->tag_ids.size() + (this->vibe != 0 ? 1 : 0));
+    features.reserve(1 + this->inventory.get().size() * this->obs_encoder->get_num_inventory_tokens() +
+                     this->tag_ids.size() + (this->vibe != 0 ? 1 : 0));
 
     if (this->vibe != 0) features.push_back({ObservationFeature::Vibe, static_cast<ObservationType>(this->vibe)});
 
-    // Add current inventory (inv:resource)
+    // Add current inventory using multi-token encoding
     for (const auto& [item, amount] : this->inventory.get()) {
       assert(amount > 0);
-      ObservationType item_observation_feature = this->obs_encoder->get_inventory_feature_id(item);
-      features.push_back({item_observation_feature, static_cast<ObservationType>(amount)});
+      this->obs_encoder->append_inventory_tokens(features, item, amount);
     }
 
     // Emit tag features

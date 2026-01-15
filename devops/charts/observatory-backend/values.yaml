@@ -19,5 +19,15 @@ cert_manager_issuer: letsencrypt
 
 replicaCount: 2
 
+episodeRunnerImage:
+  registry: 751442549699.dkr.ecr.us-east-1.amazonaws.com
+  name: metta-policy-evaluator
+  tag: latest
+
 env:
   RUN_MIGRATIONS: "true"
+  OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: "http://$(HOST_IP):4318"
+  OTEL_EXPORTER_OTLP_METRICS_PROTOCOL: "http/protobuf"
+
+secrets:
+  machineToken: "machine-token-secret"
