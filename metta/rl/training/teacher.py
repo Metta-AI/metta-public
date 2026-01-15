@@ -35,7 +35,7 @@ class TeacherConfig(Config):
     student_led_proportion: float = Field(default=0.0, ge=0.0, le=1.0)
     # Optional step to begin annealing proportions; defaults to 0 when unset.
     anneal_start_step: int | None = Field(default=None, ge=0)
-    # Optional step to enable PPO losses; overrides default teacher PPO gating when set.
+    # Optional step to enable PPO training; rollout gating still avoids double-store with teacher phases.
     ppo_begin_step: int | None = Field(default=None, ge=0)
     # Optional per-mode overrides applied to the selected teacher loss config.
     #
@@ -101,22 +101,19 @@ def apply_teacher_phase(
                     LossRunGate(loss_instance_name="quantile_ppo_critic", phase="rollout", begin_at_step=total_steps)
                 )
 
-    def _gate_ppo_from_step(begin_at_step: int) -> None:
+    def _gate_ppo_train_from_step(begin_at_step: int) -> None:
         for loss_name in ("ppo_actor", "ppo_critic"):
-            for phase in ("rollout", "train"):
-                scheduler_run_gates.append(
-                    LossRunGate(loss_instance_name=loss_name, phase=phase, begin_at_step=begin_at_step)
-                )
+            scheduler_run_gates.append(
+                LossRunGate(loss_instance_name=loss_name, phase="train", begin_at_step=begin_at_step)
+            )
         if trainer_cfg.losses.quantile_ppo_critic.enabled:
-            for phase in ("rollout", "train"):
-                scheduler_run_gates.append(
-                    LossRunGate(loss_instance_name="quantile_ppo_critic", phase=phase, begin_at_step=begin_at_step)
-                )
+            scheduler_run_gates.append(
+                LossRunGate(loss_instance_name="quantile_ppo_critic", phase="train", begin_at_step=begin_at_step)
+            )
 
     def _gate_ppo_after_teacher() -> None:
         if teacher_cfg.ppo_begin_step is not None:
-            _gate_ppo_from_step(int(teacher_cfg.ppo_begin_step))
-            return
+            _gate_ppo_train_from_step(int(teacher_cfg.ppo_begin_step))
         _gate_critic_after_teacher()
 
     def _anneal(loss_name: str, attr_path: str, start_value: float) -> None:
@@ -181,6 +178,7 @@ def apply_teacher_phase(
         supervisor.teacher_led_proportion = teacher_cfg.teacher_led_proportion
 
         _gate_loss("supervisor")
+        _gate_ppo_after_teacher()
         _anneal("supervisor", attr_path="action_loss_coef", start_value=supervisor.action_loss_coef)
         _anneal(
             "supervisor",
@@ -189,8 +187,6 @@ def apply_teacher_phase(
         )
         if supervisor.add_action_loss_to_rewards:
             _anneal("supervisor", attr_path="action_reward_coef", start_value=supervisor.action_reward_coef)
-        if teacher_cfg.ppo_begin_step is not None:
-            _gate_ppo_from_step(int(teacher_cfg.ppo_begin_step))
 
     elif teacher_cfg.mode == "sliced_kickstarter":
         _require_policy_uri(teacher_cfg)
