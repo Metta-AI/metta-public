@@ -733,6 +733,7 @@ class PhaseExecutor:
                             dr = target_r - state.row
                             dc = target_c - state.col
                             dist = abs(dr) + abs(dc)
+                            self._logger.warning(f"  🏠 LOST NAV: dr={dr}, dc={dc}, dist={dist}")
 
                             if dist > 0:
                                 # Navigate toward stored position using alternating axes
