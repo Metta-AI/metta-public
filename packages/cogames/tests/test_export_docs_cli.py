@@ -254,6 +254,42 @@ def test_cli_nb_to_md_rejects_non_ipynb():
 
 
 # endregion
+# region clean_notebook_metadata tests
+
+
+def test_clean_notebook_metadata_strips_execution_timestamps():
+    """Test that clean_notebook_metadata strips execution timestamps from cells."""
+    import export_docs
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        # Create a notebook with execution metadata (as would be added by jupyter execute)
+        nb = _create_notebook(cells=[new_code_cell("print('hello')")])
+        nb.cells[0].metadata["execution"] = {
+            "iopub.execute_input": "2024-01-15T10:00:00.000000Z",
+            "iopub.status.busy": "2024-01-15T10:00:00.000000Z",
+            "iopub.status.idle": "2024-01-15T10:00:00.100000Z",
+            "shell.execute_reply": "2024-01-15T10:00:00.100000Z",
+        }
+        nb_path = tmp_path / "test.ipynb"
+        nbformat.write(nb, nb_path)
+
+        # Verify execution metadata is present before cleaning
+        nb_before = nbformat.read(nb_path, as_version=4)
+        assert "execution" in nb_before.cells[0].metadata
+
+        # Run clean_notebook_metadata
+        export_docs.clean_notebook_metadata(nb_path=nb_path)
+
+        # Verify execution metadata is stripped
+        nb_after = nbformat.read(nb_path, as_version=4)
+        assert "execution" not in nb_after.cells[0].metadata, (
+            "clean_notebook_metadata should strip cell.metadata.execution timestamps"
+        )
+
+
+# endregion
 # region all command CLI tests
 
 
