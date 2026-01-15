@@ -46,7 +46,7 @@ class CommandResult:
     def assert_output_contains(self, substring: str) -> None:
         """Assert the output contains a substring."""
         assert substring in self.output, (
-            f"Output does not contain '{substring}'.\n" f"stdout: {self.stdout[:1000]}\n" f"stderr: {self.stderr[:1000]}"
+            f"Output does not contain '{substring}'.\nstdout: {self.stdout[:1000]}\nstderr: {self.stderr[:1000]}"
         )
 
 

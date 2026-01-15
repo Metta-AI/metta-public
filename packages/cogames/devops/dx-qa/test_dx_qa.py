@@ -282,7 +282,9 @@ class TestErrorHandling:
         result = run_cogames("missions", "-m", "nonexistent_mission_xyz")
         # May exit 0 or 1 depending on version, but should provide guidance
         output_lower = result.output.lower()
-        has_helpful_message = "could not find" in output_lower or "not found" in output_lower or "mission" in output_lower
+        has_helpful_message = (
+            "could not find" in output_lower or "not found" in output_lower or "mission" in output_lower
+        )
         assert has_helpful_message, f"Expected helpful error message, got: {result.output[:500]}"
 
     def test_cogames_handles_invalid_policy_gracefully(self) -> None:
