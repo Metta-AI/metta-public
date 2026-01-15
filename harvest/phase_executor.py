@@ -337,7 +337,7 @@ class PhaseExecutor:
                 # Check if blocked by ANY impassable object (walls, extractors, stations)
                 if not self._is_obs_cell_impassable(obs, check_r, check_c):
                     self._logger.info(f"  👁️  OBS NAV: Found clear direction: {direction}")
-                    return direction, f"obs_nav_unstuck_{direction}"
+                    return self._make_move(state, obs, direction, f"obs_nav_unstuck")
 
             # All directions blocked - return None to fallback to random
             self._logger.warning("  👁️  OBS NAV: All directions blocked, using random fallback")
@@ -532,17 +532,17 @@ class PhaseExecutor:
             if manhattan_dist == 1:
                 # Determine direction to move into target
                 if dr == -1:
-                    direction = "move_north"
+                    direction = "north"
                 elif dr == 1:
-                    direction = "move_south"
+                    direction = "south"
                 elif dc == -1:
-                    direction = "move_west"
+                    direction = "west"
                 else:
-                    direction = "move_east"
+                    direction = "east"
                 self._logger.info(
                     f"  👁️  OBS NAV: ADJACENT to {target_name} at obs{target}, moving {direction} INTO it to interact"
                 )
-                return direction, f"obs_nav_interact_{target_name}"
+                return self._make_move(state, obs, direction, f"obs_nav_interact_{target_name}")
 
             # If target is at same position (distance 0), move off to re-approach
             if manhattan_dist == 0:
@@ -582,7 +582,7 @@ class PhaseExecutor:
                         f"  👁️  OBS NAV: Moving {direction} toward visible {target_name} at obs{target} "
                         f"(distance={manhattan_dist})"
                     )
-                    return direction, f"obs_nav_to_{target_name}"
+                    return self._make_move(state, obs, direction, f"obs_nav_to_{target_name}")
 
             # Both directions blocked - try random
             self._logger.warning(
@@ -964,30 +964,30 @@ class PhaseExecutor:
                     elif obs_dist == 1:
                         # ADJACENT - move INTO assembler to trigger onUse()
                         if dr == -1:
-                            direction = "move_north"
+                            direction = "north"
                         elif dr == 1:
-                            direction = "move_south"
+                            direction = "south"
                         elif dc == -1:
-                            direction = "move_west"
+                            direction = "west"
                         else:
-                            direction = "move_east"
+                            direction = "east"
 
                         self._logger.info(
                             f"  🔧 LOW CONF OBS CRAFTING: Adjacent to assembler at obs({obs_r}, {obs_c}), "
-                            f"moving {direction.replace('move_', '')} to trigger onUse()"
+                            f"moving {direction} to trigger onUse()"
                         )
-                        return direction, "obs_low_conf_crafting_at_assembler"
+                        return self._make_move(state, obs, direction, "obs_low_conf_crafting_at_assembler")
 
                     else:
                         # Not adjacent - navigate toward assembler using observation
                         if abs(dr) >= abs(dc):
-                            direction = "move_north" if dr < 0 else "move_south"
+                            direction = "north" if dr < 0 else "south"
                         else:
-                            direction = "move_west" if dc < 0 else "move_east"
+                            direction = "west" if dc < 0 else "east"
                         self._logger.debug(
-                            f"  👁️  LOW CONF NAV: Moving {direction.replace('move_', '')} toward assembler (dist={obs_dist})"
+                            f"  👁️  LOW CONF NAV: Moving {direction} toward assembler (dist={obs_dist})"
                         )
-                        return direction, f"obs_low_conf_nav_to_assembler_dist_{obs_dist}"
+                        return self._make_move(state, obs, direction, f"obs_low_conf_nav_to_assembler_dist_{obs_dist}")
 
                 else:
                     # Assembler NOT visible - use BLIND NAVIGATION toward stored position
@@ -1029,19 +1029,19 @@ class PhaseExecutor:
                                 # Navigate toward stored position using alternating axes
                                 prefer_vertical = (state.step_count % 2 == 0)
                                 if prefer_vertical and dr != 0:
-                                    direction = "move_south" if dr > 0 else "move_north"
+                                    direction = "south" if dr > 0 else "north"
                                 elif not prefer_vertical and dc != 0:
-                                    direction = "move_east" if dc > 0 else "move_west"
+                                    direction = "east" if dc > 0 else "west"
                                 elif dr != 0:
-                                    direction = "move_south" if dr > 0 else "move_north"
+                                    direction = "south" if dr > 0 else "north"
                                 else:
-                                    direction = "move_east" if dc > 0 else "move_west"
+                                    direction = "east" if dc > 0 else "west"
 
                                 self._logger.warning(
                                     f"  🏠 LOST NAV: Moving {direction} toward assembler_area_position "
                                     f"{state.assembler_area_position} (believed dist={dist})"
                                 )
-                                return direction, f"lost_nav_to_assembler_area_dist_{dist}"
+                                return self._make_move(state, obs, direction, f"lost_nav_to_assembler_area_dist_{dist}")
 
                         # Last resort - use systematic search
                         self._logger.warning("  🔍 Assembler not visible, using systematic search pattern")
@@ -1050,18 +1050,18 @@ class PhaseExecutor:
                     # CRITICAL: If adjacent to assembler (distance 1), MOVE INTO IT to trigger crafting!
                     if manhattan_dist == 1:
                         if dr == -1:
-                            direction = "move_north"
+                            direction = "north"
                         elif dr == 1:
-                            direction = "move_south"
+                            direction = "south"
                         elif dc == -1:
-                            direction = "move_west"
+                            direction = "west"
                         else:
-                            direction = "move_east"
+                            direction = "east"
                         self._logger.info(
                             f"  🎯 BLIND NAV: ADJACENT to assembler at ({assembler_r}, {assembler_c}), "
-                            f"moving {direction.replace('move_', '')} INTO it to craft!"
+                            f"moving {direction} INTO it to craft!"
                         )
-                        return direction, "blind_nav_craft_at_assembler"
+                        return self._make_move(state, obs, direction, "blind_nav_craft_at_assembler")
 
                     if manhattan_dist == 0:
                         # AT assembler position but can't see it - position must be wrong
@@ -1075,19 +1075,19 @@ class PhaseExecutor:
                     # Navigate toward stored assembler position using alternating axes
                     prefer_vertical = (state.step_count % 2 == 0)
                     if prefer_vertical and dr != 0:
-                        direction = "move_south" if dr > 0 else "move_north"
+                        direction = "south" if dr > 0 else "north"
                     elif not prefer_vertical and dc != 0:
-                        direction = "move_east" if dc > 0 else "move_west"
+                        direction = "east" if dc > 0 else "west"
                     elif dr != 0:
-                        direction = "move_south" if dr > 0 else "move_north"
+                        direction = "south" if dr > 0 else "north"
                     else:
-                        direction = "move_east" if dc > 0 else "move_west"
+                        direction = "east" if dc > 0 else "west"
 
                     self._logger.warning(
-                        f"  🎯 BLIND NAV: Navigating {direction.replace('move_', '')} toward assembler "
+                        f"  🎯 BLIND NAV: Navigating {direction} toward assembler "
                         f"at ({assembler_r}, {assembler_c}) (dr={dr}, dc={dc}, dist={manhattan_dist})"
                     )
-                    return direction, f"blind_nav_to_assembler_dist_{manhattan_dist}"
+                    return self._make_move(state, obs, direction, f"blind_nav_to_assembler_dist_{manhattan_dist}")
 
             # Not in special ASSEMBLE case - use normal observation-driven navigation
             obs_nav_action = self._observation_driven_navigation(state, obs)
@@ -1174,7 +1174,13 @@ class PhaseExecutor:
         else:
             return "noop", f"Unknown phase: {state.phase}"
 
-        # Note: All move actions now go through _make_move() which validates against walls
+        # CRITICAL: Validate ALL moves (including pathfinding) against observation
+        # Pathfinding uses map data which can be stale when position drifts.
+        # The 11x11 observation window is ground truth - validate all moves against it.
+        # This prevents 40%+ move failures from pathfinding routes through visible walls.
+        if action.startswith("move_") or action in ["north", "south", "east", "west"]:
+            action, reason = self._validate_move_against_observation(state, obs, action, reason)
+
         return action, reason
 
     def do_gather(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
@@ -1360,10 +1366,10 @@ class PhaseExecutor:
                 if dist > 1:
                     # Navigate toward assembler using observation
                     if abs(dr) >= abs(dc):
-                        direction = "move_north" if dr < 0 else "move_south"
+                        direction = "north" if dr < 0 else "south"
                     else:
-                        direction = "move_west" if dc < 0 else "move_east"
-                    return direction, f"tether_nav_to_visible_assembler_dist_{dist}"
+                        direction = "west" if dc < 0 else "east"
+                    return self._make_move(state, obs, direction, f"tether_nav_to_visible_assembler_dist_{dist}")
 
             # Assembler not visible - try to navigate toward stored position
             assembler_pos = state.discovery.stations.assembler
@@ -1387,10 +1393,10 @@ class PhaseExecutor:
                 dc = state.assembler_area_position[1] - state.col
                 if abs(dr) > 0 or abs(dc) > 0:
                     if abs(dr) >= abs(dc):
-                        direction = "move_north" if dr < 0 else "move_south"
+                        direction = "north" if dr < 0 else "south"
                     else:
-                        direction = "move_west" if dc < 0 else "move_east"
-                    return direction, f"tether_blind_nav_to_assembler_area_conf_{belief_conf:.2f}"
+                        direction = "west" if dc < 0 else "east"
+                    return self._make_move(state, obs, direction, f"tether_blind_nav_to_assembler_area_conf_{belief_conf:.2f}")
 
         # STUCK DETECTION: If agent has 3/4 resources but missing one for extended period, force exploration
         # IMPORTANT: Don't trigger if agent is actively working on a partial resource (e.g., Si:15/30)
@@ -2060,25 +2066,25 @@ class PhaseExecutor:
             elif obs_dist == 1:
                 # Adjacent to assembler in observation - move INTO it to craft!
                 if dr == -1:
-                    direction = "move_north"
+                    direction = "north"
                 elif dr == 1:
-                    direction = "move_south"
+                    direction = "south"
                 elif dc == -1:
-                    direction = "move_west"
+                    direction = "west"
                 else:
-                    direction = "move_east"
+                    direction = "east"
                 self._logger.info(
                     f"  ✅ OBS VERIFY CRAFT: Assembler visible and adjacent in obs, "
-                    f"moving {direction.replace('move_', '')} to craft!"
+                    f"moving {direction} to craft!"
                 )
-                return direction, "obs_verified_crafting"
+                return self._make_move(state, obs, direction, "obs_verified_crafting")
             else:
                 # Visible but not adjacent - navigate closer using observation
                 if abs(dr) >= abs(dc):
-                    direction = "move_north" if dr < 0 else "move_south"
+                    direction = "north" if dr < 0 else "south"
                 else:
-                    direction = "move_west" if dc < 0 else "move_east"
-                return direction, f"obs_navigate_to_assembler_dist_{obs_dist}"
+                    direction = "west" if dc < 0 else "east"
+                return self._make_move(state, obs, direction, f"obs_navigate_to_assembler_dist_{obs_dist}")
 
         # CRITICAL: If assembler not visible but we have all resources, SEARCH for it!
         # Don't rely on coordinates - they're unreliable. Use systematic visual search.
@@ -2193,30 +2199,30 @@ class PhaseExecutor:
                 # Agent is ADJACENT to assembler - move INTO it to trigger onUse()
                 # The Move action handler calls onUse() when you try to enter the cell
                 if dr == -1:
-                    direction = "move_north"
+                    direction = "north"
                 elif dr == 1:
-                    direction = "move_south"
+                    direction = "south"
                 elif dc == -1:
-                    direction = "move_west"
+                    direction = "west"
                 else:
-                    direction = "move_east"
+                    direction = "east"
 
                 self._logger.info(
                     f"  🔧 OBS CRAFTING: Adjacent to assembler at obs({obs_r}, {obs_c}), "
-                    f"moving {direction.replace('move_', '')} to trigger onUse()"
+                    f"moving {direction} to trigger onUse()"
                 )
-                return direction, f"obs_crafting_at_assembler"
+                return self._make_move(state, obs, direction, f"obs_crafting_at_assembler")
 
             else:
                 # Not adjacent - navigate toward assembler using observation
                 if abs(dr) >= abs(dc):
-                    direction = "move_north" if dr < 0 else "move_south"
+                    direction = "north" if dr < 0 else "south"
                 else:
-                    direction = "move_west" if dc < 0 else "move_east"
+                    direction = "west" if dc < 0 else "east"
                 self._logger.debug(
-                    f"  👁️  OBS NAV: Moving {direction.replace('move_', '')} toward assembler (dist={obs_dist})"
+                    f"  👁️  OBS NAV: Moving {direction} toward assembler (dist={obs_dist})"
                 )
-                return direction, f"obs_navigate_to_assembler_dist_{obs_dist}"
+                return self._make_move(state, obs, direction, f"obs_navigate_to_assembler_dist_{obs_dist}")
 
         # Assembler NOT visible in observation - fall back to map-based navigation
         assembler_pos = state.discovery.stations.assembler
@@ -2312,18 +2318,18 @@ class PhaseExecutor:
                 dc = assembler_pos[1] - current_pos[1]
 
                 if dr == -1:
-                    direction = "move_north"
+                    direction = "north"
                 elif dr == 1:
-                    direction = "move_south"
+                    direction = "south"
                 elif dc == -1:
-                    direction = "move_west"
+                    direction = "west"
                 else:
-                    direction = "move_east"
+                    direction = "east"
 
                 self._logger.info(
-                    f"  🔧 CRAFTING: Adjacent to assembler at {assembler_pos}, moving {direction.replace('move_', '')} to trigger onUse()"
+                    f"  🔧 CRAFTING: Adjacent to assembler at {assembler_pos}, moving {direction} to trigger onUse()"
                 )
-                return direction, f"crafting_at_assembler_{assembler_pos}"
+                return self._make_move(state, obs, direction, f"crafting_at_assembler_{assembler_pos}")
 
             # Not adjacent yet - navigate to become adjacent to assembler
             # Then move INTO it to trigger onUse()
@@ -2807,19 +2813,19 @@ class PhaseExecutor:
             dc = assembler_pos[1] - current_pos[1]
 
             if dr == -1:
-                direction = "move_north"
+                direction = "north"
             elif dr == 1:
-                direction = "move_south"
+                direction = "south"
             elif dc == -1:
-                direction = "move_west"
+                direction = "west"
             else:
-                direction = "move_east"
+                direction = "east"
 
             self._logger.info(
                 f"  🧠 SMART ASSEMBLE RECOVERY: Adjacent to assembler at {assembler_pos}, "
-                f"moving {direction.replace('move_', '')} to trigger onUse()"
+                f"moving {direction} to trigger onUse()"
             )
-            return direction, f"smart_recovery_crafting_at_assembler_{assembler_pos}"
+            return self._make_move(state, obs, direction, f"smart_recovery_crafting_at_assembler_{assembler_pos}")
 
         # Navigate to become adjacent to assembler
         self._logger.info(
