@@ -144,14 +144,23 @@ class ObjectDiscovery:
                     self._discover_chest(state, world_r, world_c)
 
             # Discover extractors
+            # CRITICAL FIX: Apply belief confidence check to extractors too!
+            # When belief_conf is very low (< 0.10), world coordinates are WRONG.
+            # Discovering extractors at wrong positions causes agents to navigate to phantom extractors.
+            # Use a LOW threshold (0.10) since extractors are less critical than stations.
+            # If extractor already discovered nearby, we'll deduplicate and update state anyway.
             elif "carbon_extractor" in tag_name:
-                self._discover_extractor(state, world_r, world_c, "carbon", tok.location)
+                if belief_conf >= 0.10:
+                    self._discover_extractor(state, world_r, world_c, "carbon", tok.location)
             elif "oxygen_extractor" in tag_name:
-                self._discover_extractor(state, world_r, world_c, "oxygen", tok.location)
+                if belief_conf >= 0.10:
+                    self._discover_extractor(state, world_r, world_c, "oxygen", tok.location)
             elif "germanium_extractor" in tag_name:
-                self._discover_extractor(state, world_r, world_c, "germanium", tok.location)
+                if belief_conf >= 0.10:
+                    self._discover_extractor(state, world_r, world_c, "germanium", tok.location)
             elif "silicon_extractor" in tag_name:
-                self._discover_extractor(state, world_r, world_c, "silicon", tok.location)
+                if belief_conf >= 0.10:
+                    self._discover_extractor(state, world_r, world_c, "silicon", tok.location)
 
     def _discover_charger(self, state: HarvestState, row: int, col: int):
         """Discover a charger station.
@@ -196,6 +205,25 @@ class ObjectDiscovery:
             col: Assembler column
         """
         pos = (row, col)
+
+        # Update assembler tracking for tethering
+        state.last_assembler_seen_step = state.step_count
+
+        # Store position as anchor if we have reasonable confidence
+        belief_conf = state.belief.position.confidence if state.belief else 0.0
+        if belief_conf >= 0.5 and state.assembler_area_position is None:
+            state.assembler_area_position = (state.row, state.col)
+            self._logger.warning(
+                f"  📍 ANCHOR: Stored assembler area position {state.assembler_area_position} "
+                f"(conf={belief_conf:.2f})"
+            )
+        elif belief_conf >= 0.7:
+            # Update anchor if we get even better confidence
+            state.assembler_area_position = (state.row, state.col)
+            self._logger.warning(
+                f"  📍 ANCHOR (updated): Stored assembler area position {state.assembler_area_position} "
+                f"(conf={belief_conf:.2f})"
+            )
 
         # Only keep ONE assembler position - always use most recent observation
         if state.discovery.stations.assembler != pos:

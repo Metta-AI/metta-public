@@ -90,6 +90,27 @@ class StateTracker:
 
             # Discover assembler
             if "assembler" in tag_name:
+                # ALWAYS update last_assembler_seen_step when assembler is visible
+                # This is critical for tethering - keeps agent aware of assembler location
+                state.last_assembler_seen_step = state.step_count
+
+                # Only update assembler_area_position when belief confidence is HIGH
+                # This ensures we store an accurate position for later navigation
+                belief_conf = state.belief.position.confidence if state.belief else 0.0
+                if belief_conf >= 0.7:
+                    state.assembler_area_position = (state.row, state.col)
+                    self._logger.warning(
+                        f"  📍 ANCHOR: Stored assembler area position {state.assembler_area_position} "
+                        f"(conf={belief_conf:.2f})"
+                    )
+                elif belief_conf >= 0.3 and state.assembler_area_position is None:
+                    # Fallback: if we never got high confidence, store with moderate confidence
+                    state.assembler_area_position = (state.row, state.col)
+                    self._logger.warning(
+                        f"  📍 ANCHOR (moderate): Stored assembler area position {state.assembler_area_position} "
+                        f"(conf={belief_conf:.2f})"
+                    )
+
                 if world_pos not in state.discovery.discovered_assemblers:
                     DiscoveryStateManager.add_assembler_to_discovered(state.discovery, world_pos)
                     self._logger.info(f"  ★ DISCOVERED assembler at {world_pos}")

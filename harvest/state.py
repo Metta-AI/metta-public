@@ -410,17 +410,13 @@ class NavigationState:
     junction_positions: dict[Position, int] = field(default_factory=dict)
     tried_directions_from_junction: dict[Position, set[str]] = field(default_factory=dict)
 
-    # Systematic search pattern for finding assembler
-    # Used when belief_conf is low and we need to methodically search the area
-    search_pattern_active: bool = False
-    search_pattern_steps: int = 0
-    search_pattern_leg_length: int = 5
-    search_pattern_legs_completed: int = 0
+    # Dead-end escape - backtracking support
     backtrack_target_junction: Optional[Position] = None
     backtrack_path: Optional[list[Position]] = None
     in_dead_end_corridor: bool = False
 
     # Systematic search pattern - expanding square spiral for finding assembler when lost
+    # Used when belief_conf is low and we need to methodically search the area
     search_pattern_active: bool = False
     search_pattern_start_pos: Optional[Position] = None
     search_pattern_steps: int = 0  # Steps taken in current leg
@@ -568,6 +564,11 @@ class HarvestState:
 
     # VIBE COORDINATION: Track how long we've been waiting for teammates with matching vibes
     vibe_coordination_wait_start: int = 0  # Step when we started waiting (0 = not waiting)
+
+    # ASSEMBLER TETHERING: Track when assembler was last visible to prevent wandering too far
+    # During GATHER, if we haven't seen the assembler in a while, return toward it
+    last_assembler_seen_step: int = 0  # Step when assembler was last in observation
+    assembler_area_position: Optional[Position] = None  # Position when assembler was last seen
 
 
 # Needed to avoid circular import with Action

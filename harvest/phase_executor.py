@@ -95,6 +95,32 @@ class PhaseExecutor:
             rng=self._rng,
         )
 
+    def _find_assembler_obs_relative(self, obs: "AgentObservation") -> Optional[tuple[int, int]]:
+        """Find assembler in observation, returning OBSERVATION-RELATIVE position.
+
+        Unlike station_finder.find_assembler_in_observation which returns world coordinates,
+        this returns the raw observation position (row, col) which is immune to position drift.
+
+        Args:
+            obs: Current observation
+
+        Returns:
+            Observation position (obs_r, obs_c) of assembler, or None if not found.
+            The agent is at position (obs_hr, obs_wr) in the observation (center).
+        """
+        if not obs.tokens:
+            return None
+
+        for tok in obs.tokens:
+            if tok.feature.name != "tag":
+                continue
+
+            tag_name = self.tag_names.get(tok.value, "").lower()
+            if "assembler" in tag_name:
+                return tok.location  # Returns (obs_r, obs_c)
+
+        return None
+
     def _observation_driven_navigation(
         self, state: HarvestState, obs: "AgentObservation"
     ) -> Optional[tuple[str, str]]:
@@ -202,16 +228,62 @@ class PhaseExecutor:
         target_name = None
 
         if state.phase == HarvestPhase.GATHER:
-            # Look for extractors for needed resources
+            # Look for extractors for needed resources - SMART PRIORITY
+            # Priority order:
+            # 1. Resources with 0 discovered extractors (MUST find them!)
+            # 2. Resources partially gathered (finish what we started)
+            # 3. Resources with 0 inventory but known extractors (by deficit)
             recipe = state.discovery.heart_recipe or {"carbon": 1, "oxygen": 1, "germanium": 1, "silicon": 1}
+
+            # Get extractor counts for each resource type
+            extractor_counts = {
+                "carbon": len(self.map_manager.carbon_extractors),
+                "oxygen": len(self.map_manager.oxygen_extractors),
+                "germanium": len(self.map_manager.germanium_extractors),
+                "silicon": len(self.map_manager.silicon_extractors),
+            }
+
+            # Categorize resources by priority
+            undiscovered = []  # No extractors discovered yet
+            partial = []  # Have some inventory
+            zero_with_extractors = []  # Have 0 but know where extractors are
+
             for resource in ["carbon", "oxygen", "germanium", "silicon"]:
-                if resource in visible_extractors:
-                    current = getattr(state, resource, 0)
-                    needed = recipe.get(resource, 1)
-                    if current < needed:
-                        target = visible_extractors[resource]
-                        target_name = f"{resource}_extractor"
-                        break
+                if resource not in visible_extractors:
+                    continue  # Can't target if not visible
+
+                current = getattr(state, resource, 0)
+                needed = recipe.get(resource, 1)
+                deficit = needed - current
+                if deficit <= 0:
+                    continue  # Don't need more
+
+                has_extractors = extractor_counts.get(resource, 0) > 0
+
+                if not has_extractors:
+                    undiscovered.append((resource, deficit))
+                elif current > 0:
+                    partial.append((resource, deficit))
+                else:
+                    zero_with_extractors.append((resource, deficit))
+
+            # Sort categories
+            undiscovered.sort(key=lambda x: x[1])  # Smallest deficit first
+            partial.sort(key=lambda x: x[1])  # Smallest deficit first
+            zero_with_extractors.sort(key=lambda x: x[1], reverse=True)  # Largest deficit first
+
+            # Combine in priority order
+            priority_list = undiscovered + partial + zero_with_extractors
+
+            # Target highest priority visible resource
+            for resource, deficit in priority_list:
+                target = visible_extractors[resource]
+                target_name = f"{resource}_extractor"
+                self._logger.debug(
+                    f"  👁️  OBS NAV GATHER: Targeting {resource} extractor "
+                    f"(deficit={deficit}, discovered={extractor_counts.get(resource, 0)})"
+                )
+                break
 
         elif state.phase == HarvestPhase.ASSEMBLE:
             if visible_assembler:
@@ -430,16 +502,25 @@ class PhaseExecutor:
                 f"leg_length={state.nav.search_pattern_leg_length}"
             )
 
-        # Reset search pattern if we've searched too far (100 steps = 10×10 area)
-        # At this point, try relocalization instead
-        if state.nav.search_pattern_legs_completed >= 40:
+        # Reset search pattern if we've searched too far
+        # For LARGE maps (machina_1 is 200x200), we need a MUCH bigger search area
+        # After 80 legs, leg_length=40, covering ~40x40 = 1600 cells
+        # If still not found after 80 legs, restart from a random offset
+        if state.nav.search_pattern_legs_completed >= 80:
             self._logger.warning(
-                "  🔍 SEARCH PATTERN: Searched 100+ cells without finding assembler, "
-                "resetting pattern and trying relocalization"
+                "  🔍 SEARCH PATTERN: Searched 1600+ cells without finding assembler, "
+                "restarting pattern from new position"
             )
+            # Reset pattern state but move to a random offset before restarting
             state.nav.search_pattern_active = False
-            # Fall back to immediate observation move
-            return self._immediate_observation_move(state, obs, f"{reason}_pattern_exhausted")
+            state.nav.search_pattern_legs_completed = 0
+            state.nav.search_pattern_leg_length = 1
+            state.nav.search_pattern_steps = 0
+
+            # Move in a random direction to explore a different area
+            directions = ["north", "south", "east", "west"]
+            random_dir = directions[self._rng.randint(0, 3)]
+            return random_dir, f"{reason}_pattern_restart_{random_dir}"
 
         self._logger.debug(
             f"  🔍 SEARCH PATTERN: Moving {direction_name} (leg {state.nav.search_pattern_legs_completed+1}, "
@@ -528,7 +609,30 @@ class PhaseExecutor:
             pass  # Logic below handles low confidence case
         else:
             # Position confidence is good - reset search pattern if active
-            if state.nav.search_pattern_active:
+            # CRITICAL FIX: Don't reset if we're in GATHER phase exploring for undiscovered extractors!
+            # The search pattern should continue until we actually find extractors
+            has_undiscovered = False
+            if state.phase == HarvestPhase.GATHER:
+                recipe = state.discovery.heart_recipe or {"carbon": 1, "oxygen": 1, "germanium": 1, "silicon": 1}
+                for r in ["carbon", "oxygen", "germanium", "silicon"]:
+                    needed = recipe.get(r, 0)
+                    current = getattr(state, r, 0)
+                    if needed > current:
+                        # We need this resource - check if we have extractors
+                        if r == "carbon" and len(self.map_manager.carbon_extractors) == 0:
+                            has_undiscovered = True
+                            break
+                        elif r == "oxygen" and len(self.map_manager.oxygen_extractors) == 0:
+                            has_undiscovered = True
+                            break
+                        elif r == "germanium" and len(self.map_manager.germanium_extractors) == 0:
+                            has_undiscovered = True
+                            break
+                        elif r == "silicon" and len(self.map_manager.silicon_extractors) == 0:
+                            has_undiscovered = True
+                            break
+
+            if state.nav.search_pattern_active and not has_undiscovered:
                 self._logger.info(
                     f"  🔍 SEARCH PATTERN: Position confidence improved to "
                     f"{belief_conf:.2f}, resetting pattern"
@@ -536,98 +640,201 @@ class PhaseExecutor:
                 state.nav.search_pattern_active = False
 
         if belief_conf < 0.30:
-            # SPECIAL CASE: In ASSEMBLE phase with all resources and known assembler,
-            # try "blind navigation" toward assembler even with position lost
-            # The stored position might be slightly wrong, but moving in the general direction
-            # is better than random movement
+            # SPECIAL CASE: In ASSEMBLE phase with all resources, use OBSERVATION-BASED crafting
+            # Position tracking is unreliable, but OBSERVATION is GROUND TRUTH
             if (
                 state.phase == HarvestPhase.ASSEMBLE
                 and state.discovery.stations.assembler is not None
                 and self._has_all_resources(state)
             ):
-                # CRITICAL FIX: When belief_conf is VERY low (<0.10), BOTH state.row/col AND
-                # stored assembler position are corrupted. Don't use blind navigation at all!
-                # Previous bug: Agent at (249,248) with assembler at (246,246), but corrupted
-                # state.row/col matched assembler position by chance, so blind nav used NOOP
-                # thinking it was at assembler - but was actually at oxygen extractor!
-                if belief_conf < 0.10:
-                    self._logger.warning(
-                        f"  🚨 POSITION COMPLETELY LOST (conf={belief_conf:.2f}), "
-                        "using ONLY observation-based navigation to find assembler!"
+                # CRITICAL FIX: Use observation to find assembler - observation is ground truth!
+                # Don't trust stored coordinates or blind navigation when position is lost.
+                obs_assembler_pos = self._find_assembler_obs_relative(obs)
+
+                if obs_assembler_pos is not None:
+                    obs_r, obs_c = obs_assembler_pos
+                    obs_hr = self.station_finder._obs_hr
+                    obs_wr = self.station_finder._obs_wr
+                    dr = obs_r - obs_hr  # Row offset from center (agent position)
+                    dc = obs_c - obs_wr  # Col offset from center
+                    obs_dist = abs(dr) + abs(dc)
+
+                    self._logger.debug(
+                        f"  👁️  LOW CONF ASSEMBLER: Found at obs({obs_r}, {obs_c}), "
+                        f"relative ({dr}, {dc}), dist={obs_dist}, conf={belief_conf:.2f}"
                     )
-                    # ONLY use observation - stored coordinates are meaningless
-                    obs_nav_action = self._observation_driven_navigation(state, obs)
-                    if obs_nav_action:
-                        return obs_nav_action
-                    # Assembler not visible - use SYSTEMATIC search pattern instead of random wandering
-                    # On large maps, random wandering is catastrophically inefficient
-                    self._logger.warning("  🔍 Assembler not visible, using systematic search pattern")
-                    return self._systematic_search_pattern(state, obs, "searching_for_assembler")
 
-                assembler_r, assembler_c = state.discovery.stations.assembler
-                dr = assembler_r - state.row
-                dc = assembler_c - state.col
+                    if obs_dist == 0:
+                        # ON the assembler - move off to adjacent cell
+                        self._logger.info(
+                            f"  🔧 LOW CONF ON ASSEMBLER: At obs center, moving off to craft"
+                        )
+                        return "move_north", "obs_low_conf_moving_off_assembler"
 
-                # Try observation-driven nav first in case assembler is visible
-                obs_nav_action = self._observation_driven_navigation(state, obs)
-                if obs_nav_action:
-                    return obs_nav_action
+                    elif obs_dist == 1:
+                        # ADJACENT - move INTO assembler to trigger onUse()
+                        if dr == -1:
+                            direction = "move_north"
+                        elif dr == 1:
+                            direction = "move_south"
+                        elif dc == -1:
+                            direction = "move_west"
+                        else:
+                            direction = "move_east"
 
-                # Assembler not visible - use blind navigation toward stored position
-                manhattan_dist = abs(dr) + abs(dc)
+                        self._logger.info(
+                            f"  🔧 LOW CONF OBS CRAFTING: Adjacent to assembler at obs({obs_r}, {obs_c}), "
+                            f"moving {direction.replace('move_', '')} to trigger onUse()"
+                        )
+                        return direction, "obs_low_conf_crafting_at_assembler"
 
-                # CRITICAL: If adjacent to assembler (distance 1), MOVE INTO IT to trigger crafting!
-                # The assembler's onUse() is triggered when agent moves INTO the assembler cell.
-                if manhattan_dist == 1:
-                    assembler_r, assembler_c = state.discovery.stations.assembler
-                    if dr == -1:
-                        direction = "move_north"
-                    elif dr == 1:
-                        direction = "move_south"
-                    elif dc == -1:
-                        direction = "move_west"
                     else:
-                        direction = "move_east"
-                    self._logger.info(
-                        f"  🎯 BLIND NAV: ADJACENT to assembler at {state.discovery.stations.assembler}, "
-                        f"moving {direction} INTO it to craft!"
+                        # Not adjacent - navigate toward assembler using observation
+                        if abs(dr) >= abs(dc):
+                            direction = "move_north" if dr < 0 else "move_south"
+                        else:
+                            direction = "move_west" if dc < 0 else "move_east"
+                        self._logger.debug(
+                            f"  👁️  LOW CONF NAV: Moving {direction.replace('move_', '')} toward assembler (dist={obs_dist})"
+                        )
+                        return direction, f"obs_low_conf_nav_to_assembler_dist_{obs_dist}"
+
+                else:
+                    # Assembler NOT visible - use BLIND NAVIGATION toward stored position
+                    # Even with position drift, moving in the general direction helps
+                    # This is the original strategy that worked 33% of the time
+                    assembler_r, assembler_c = state.discovery.stations.assembler
+                    dr = assembler_r - state.row
+                    dc = assembler_c - state.col
+                    manhattan_dist = abs(dr) + abs(dc)
+
+                    # Only use blind nav if we're moderately confident (conf >= 0.10)
+                    # Below 0.10, positions are meaningless - try observation nav first
+                    if belief_conf < 0.10:
+                        self._logger.warning(
+                            f"  🚨 POSITION COMPLETELY LOST (conf={belief_conf:.2f}), "
+                            "trying observation-based navigation"
+                        )
+                        # Try observation navigation first - might find assembler or chest
+                        obs_nav_action = self._observation_driven_navigation(state, obs)
+                        if obs_nav_action:
+                            return obs_nav_action
+
+                        # Assembler not visible - try blind nav toward assembler_area_position
+                        # This is where we were when we last saw assembler (with high confidence)
+                        # Even if current position is wrong, this gives us a DIRECTION to move
+                        self._logger.warning(
+                            f"  📍 DEBUG: assembler_area_position={state.assembler_area_position}, "
+                            f"current_pos=({state.row}, {state.col})"
+                        )
+                        if state.assembler_area_position:
+                            # Use stored position as navigation target
+                            target_r, target_c = state.assembler_area_position
+                            dr = target_r - state.row
+                            dc = target_c - state.col
+                            dist = abs(dr) + abs(dc)
+
+                            if dist > 0:
+                                # Navigate toward stored position using alternating axes
+                                prefer_vertical = (state.step_count % 2 == 0)
+                                if prefer_vertical and dr != 0:
+                                    direction = "move_south" if dr > 0 else "move_north"
+                                elif not prefer_vertical and dc != 0:
+                                    direction = "move_east" if dc > 0 else "move_west"
+                                elif dr != 0:
+                                    direction = "move_south" if dr > 0 else "move_north"
+                                else:
+                                    direction = "move_east" if dc > 0 else "move_west"
+
+                                self._logger.warning(
+                                    f"  🏠 LOST NAV: Moving {direction} toward assembler_area_position "
+                                    f"{state.assembler_area_position} (believed dist={dist})"
+                                )
+                                return direction, f"lost_nav_to_assembler_area_dist_{dist}"
+
+                        # Last resort - use systematic search
+                        self._logger.warning("  🔍 Assembler not visible, using systematic search pattern")
+                        return self._systematic_search_pattern(state, obs, "searching_for_assembler_lost")
+
+                    # CRITICAL: If adjacent to assembler (distance 1), MOVE INTO IT to trigger crafting!
+                    if manhattan_dist == 1:
+                        if dr == -1:
+                            direction = "move_north"
+                        elif dr == 1:
+                            direction = "move_south"
+                        elif dc == -1:
+                            direction = "move_west"
+                        else:
+                            direction = "move_east"
+                        self._logger.info(
+                            f"  🎯 BLIND NAV: ADJACENT to assembler at ({assembler_r}, {assembler_c}), "
+                            f"moving {direction.replace('move_', '')} INTO it to craft!"
+                        )
+                        return direction, "blind_nav_craft_at_assembler"
+
+                    if manhattan_dist == 0:
+                        # AT assembler position but can't see it - position must be wrong
+                        # Try moving to find the actual assembler
+                        self._logger.info(
+                            f"  🎯 BLIND NAV: ON assembler position ({assembler_r}, {assembler_c}) "
+                            f"but can't see it - moving north to search"
+                        )
+                        return "move_north", "blind_nav_step_off_assembler"
+
+                    # Navigate toward stored assembler position using alternating axes
+                    prefer_vertical = (state.step_count % 2 == 0)
+                    if prefer_vertical and dr != 0:
+                        direction = "move_south" if dr > 0 else "move_north"
+                    elif not prefer_vertical and dc != 0:
+                        direction = "move_east" if dc > 0 else "move_west"
+                    elif dr != 0:
+                        direction = "move_south" if dr > 0 else "move_north"
+                    else:
+                        direction = "move_east" if dc > 0 else "move_west"
+
+                    self._logger.warning(
+                        f"  🎯 BLIND NAV: Navigating {direction.replace('move_', '')} toward assembler "
+                        f"at ({assembler_r}, {assembler_c}) (dr={dr}, dc={dc}, dist={manhattan_dist})"
                     )
-                    return direction, "blind_nav_craft_at_assembler"
-
-                if manhattan_dist == 0:
-                    # AT assembler - move off so we can move back in to trigger it
-                    self._logger.info(
-                        f"  🎯 BLIND NAV: ON assembler position {state.discovery.stations.assembler}, "
-                        f"moving north to step off then re-approach"
-                    )
-                    return "move_north", "blind_nav_step_off_assembler"
-
-                # IMPROVED: Alternate between moving on vertical and horizontal axes
-                # This ensures progress on both axes instead of just one
-                # Use step count to alternate for deterministic behavior
-                prefer_vertical = (state.step_count % 2 == 0)
-
-                # Try to move on preferred axis first
-                if prefer_vertical and dr != 0:
-                    direction = "south" if dr > 0 else "north"
-                elif not prefer_vertical and dc != 0:
-                    direction = "east" if dc > 0 else "west"
-                elif dr != 0:  # Fallback to vertical if horizontal done
-                    direction = "south" if dr > 0 else "north"
-                else:  # Fallback to horizontal if vertical done
-                    direction = "east" if dc > 0 else "west"
-
-                self._logger.warning(
-                    f"  🎯 BLIND NAV: Navigating {direction} toward assembler at {state.discovery.stations.assembler} "
-                    f"(offset: dr={dr}, dc={dc}, dist={manhattan_dist})"
-                )
-                return direction, f"blind_nav_to_assembler_dist_{manhattan_dist}"
+                    return direction, f"blind_nav_to_assembler_dist_{manhattan_dist}"
 
             # Not in special ASSEMBLE case - use normal observation-driven navigation
             obs_nav_action = self._observation_driven_navigation(state, obs)
             if obs_nav_action:
                 return obs_nav_action
-            # If observation-driven nav finds nothing useful, try random movement
+
+            # If observation-driven nav finds nothing useful, check if we need to EXPLORE
+            # CRITICAL FIX: When in GATHER phase with undiscovered resources, use systematic
+            # search pattern instead of random movement. Random movement bounces around the
+            # same area without making progress toward discovering extractors on large maps.
+            if state.phase == HarvestPhase.GATHER:
+                # Check if we have undiscovered resources (no extractors found yet)
+                extractor_counts = {
+                    "carbon": len(self.map_manager.carbon_extractors),
+                    "oxygen": len(self.map_manager.oxygen_extractors),
+                    "germanium": len(self.map_manager.germanium_extractors),
+                    "silicon": len(self.map_manager.silicon_extractors),
+                }
+                recipe = state.discovery.heart_recipe or {
+                    "carbon": 1,
+                    "oxygen": 1,
+                    "germanium": 1,
+                    "silicon": 1,
+                }
+                undiscovered_needed = [
+                    r
+                    for r in ["carbon", "oxygen", "germanium", "silicon"]
+                    if extractor_counts[r] == 0 and recipe.get(r, 0) > getattr(state, r, 0)
+                ]
+
+                if undiscovered_needed:
+                    self._logger.info(
+                        f"  🔍 EXPLORATION: Undiscovered resources {undiscovered_needed}, "
+                        f"using systematic search instead of random movement"
+                    )
+                    return self._systematic_search_pattern(state, obs, "exploring_for_extractors")
+
+            # No undiscovered resources or not in GATHER - use random movement
             # Better than falling through to world-coordinate nav with wrong position
             return self._immediate_observation_move(state, obs, "position_lost_no_visible_targets")
 
@@ -747,9 +954,114 @@ class PhaseExecutor:
             )
             return "noop", "gather_complete_but_phase_not_updated"
 
+        # ASSEMBLER TETHERING: If we've discovered extractors for all resources and haven't seen
+        # assembler in a while, navigate back toward assembler area to prevent wandering too far.
+        # This is critical for ensuring we can find the assembler when gathering is complete.
+        resources_complete = sum([not carbon_needed, not oxygen_needed, not germanium_needed, not silicon_needed])
+        total_gathered = state.carbon + state.oxygen + state.germanium + state.silicon
+        total_needed = recipe_carbon + recipe_oxygen + recipe_germanium + recipe_silicon
+        gathering_progress = total_gathered / max(1, total_needed)
+
+        # Check if we have extractors discovered for all needed resources
+        # This indicates exploration is "done" and we should stay near assembler
+        extractor_counts = {
+            "carbon": len(self.map_manager.carbon_extractors),
+            "oxygen": len(self.map_manager.oxygen_extractors),
+            "germanium": len(self.map_manager.germanium_extractors),
+            "silicon": len(self.map_manager.silicon_extractors),
+        }
+        have_all_extractors_discovered = all(
+            extractor_counts.get(r, 0) > 0
+            for r, needed in [
+                ("carbon", carbon_needed),
+                ("oxygen", oxygen_needed),
+                ("germanium", germanium_needed),
+                ("silicon", silicon_needed),
+            ]
+            if needed  # Only check resources we still need
+        )
+
+        # Check if we have a claim we're working on (resource_claims is keyed by position)
+        my_claim = None
+        for claim in state.resource_claims.values():
+            if claim.agent_id == state.agent_id:
+                my_claim = claim
+                break
+
+        # Check if we should return to assembler area
+        # Tether when:
+        # 1. We've seen assembler before AND haven't seen it in a while
+        # 2. Either: we have all extractors discovered (exploration done) OR substantial progress
+        # 3. Not currently working on extracting
+        steps_since_assembler = state.step_count - state.last_assembler_seen_step
+        should_return_to_assembler = (
+            state.last_assembler_seen_step > 0  # We've seen assembler at least once
+            and steps_since_assembler > 150  # Haven't seen it in a while (reduced from 250)
+            and (
+                have_all_extractors_discovered  # Exploration done - stay near assembler
+                or resources_complete >= 2  # Have 2+ resource types complete
+                or gathering_progress > 0.4  # Have 40%+ of resources
+            )
+            and my_claim is None  # Not currently extracting
+        )
+
+        if should_return_to_assembler:
+            belief_conf = state.belief.position.confidence if state.belief else 0.0
+            self._logger.warning(
+                f"  🏠 TETHERING: Haven't seen assembler in {steps_since_assembler} steps, "
+                f"progress={gathering_progress:.1%}, returning toward assembler area"
+            )
+
+            # First, check if assembler is visible in observation (most reliable)
+            obs_assembler = self._find_assembler_obs_relative(obs)
+            if obs_assembler:
+                # Assembler is visible - update tracking and navigate toward it
+                state.last_assembler_seen_step = state.step_count
+                obs_r, obs_c = obs_assembler
+                obs_hr = self.station_finder._obs_hr
+                obs_wr = self.station_finder._obs_wr
+                dr = obs_r - obs_hr
+                dc = obs_c - obs_wr
+                dist = abs(dr) + abs(dc)
+
+                if dist > 1:
+                    # Navigate toward assembler using observation
+                    if abs(dr) >= abs(dc):
+                        direction = "move_north" if dr < 0 else "move_south"
+                    else:
+                        direction = "move_west" if dc < 0 else "move_east"
+                    return direction, f"tether_nav_to_visible_assembler_dist_{dist}"
+
+            # Assembler not visible - try to navigate toward stored position
+            assembler_pos = state.discovery.stations.assembler
+            if assembler_pos and belief_conf >= 0.15:
+                # Use pathfinding if confidence is reasonable
+                action = self.pathfinding_manager.navigate_to_position(
+                    state, assembler_pos, reach_adjacent=True
+                )
+                if action:
+                    return action.name, f"tether_pathfind_to_assembler_{steps_since_assembler}_steps_away"
+
+            # If pathfinding failed or confidence too low, try observation-driven navigation
+            # which will move toward any visible landmarks (chest is usually near assembler)
+            obs_nav = self._observation_driven_navigation(state, obs)
+            if obs_nav:
+                return obs_nav
+
+            # Last resort: navigate toward assembler_area_position (where we were when we last saw it)
+            if state.assembler_area_position and belief_conf >= 0.10:
+                dr = state.assembler_area_position[0] - state.row
+                dc = state.assembler_area_position[1] - state.col
+                if abs(dr) > 0 or abs(dc) > 0:
+                    if abs(dr) >= abs(dc):
+                        direction = "move_north" if dr < 0 else "move_south"
+                    else:
+                        direction = "move_west" if dc < 0 else "move_east"
+                    return direction, f"tether_blind_nav_to_assembler_area_conf_{belief_conf:.2f}"
+
         # STUCK DETECTION: If agent has 3/4 resources but missing one for extended period, force exploration
         # IMPORTANT: Don't trigger if agent is actively working on a partial resource (e.g., Si:15/30)
-        resources_complete = sum([not carbon_needed, not oxygen_needed, not germanium_needed, not silicon_needed])
+        # Note: resources_complete is already calculated above for tethering logic
         if resources_complete >= 3:
             # Check if agent has a valid claim for the incomplete resource
             # If so, agent is actively working on completion (multi-extraction) - don't interrupt!
@@ -812,29 +1124,59 @@ class PhaseExecutor:
             deficit = recipe_silicon - state.silicon
             resource_deficits.append(("silicon", deficit, state.silicon))
 
-        # SMART PRIORITY:
-        # 1. HIGHEST: Resources partially gathered (have >0 but <needed) - finish these first!
-        # 2. Resources we have ZERO of (critical - prevents getting stuck)
-        # 3. Sort by deficit amount (how much we still need)
+        # SMART PRIORITY (with exploration awareness):
+        # 1. HIGHEST: Resources with 0 discovered extractors - MUST explore first!
+        # 2. Resources partially gathered (have >0 but <needed) - finish these
+        # 3. Resources we have ZERO of with known extractors - by deficit
+        #
+        # CRITICAL: If we don't have extractors for a needed resource, we MUST explore
+        # for it before spending time gathering other resources!
+        undiscovered_resources = []  # No extractors found yet - need to explore!
         partial_inventory = []  # Have some but not enough - finish these first!
-        zero_inventory = []
+        zero_inventory = []  # Have 0 with known extractors
+
+        # Get extractor counts for each resource type
+        extractor_counts = {
+            "carbon": len(self.map_manager.carbon_extractors),
+            "oxygen": len(self.map_manager.oxygen_extractors),
+            "germanium": len(self.map_manager.germanium_extractors),
+            "silicon": len(self.map_manager.silicon_extractors),
+        }
 
         for resource_type, deficit, current in resource_deficits:
-            if current > 0:
+            has_extractors = extractor_counts.get(resource_type, 0) > 0
+
+            if not has_extractors:
+                # NO extractors discovered - MUST explore first!
+                undiscovered_resources.append((resource_type, deficit, current))
+            elif current > 0:
                 # Already started gathering this resource - prioritize finishing it
                 partial_inventory.append((resource_type, deficit, current))
             else:
-                # Haven't started yet
+                # Haven't started yet but have extractors
                 zero_inventory.append((resource_type, deficit, current))
 
-        # Sort partial-inventory by what's closest to completion (smallest deficit first)
-        # This ensures we finish resources we've started before switching to new ones
+        # Sort each category:
+        # - Undiscovered: smallest deficit first (easier to complete after discovery)
+        undiscovered_resources.sort(key=lambda x: x[1])
+        # - Partial: smallest deficit first (finish what we started)
         partial_inventory.sort(key=lambda x: x[1])
-        # Sort zero-inventory by largest deficit first (gather bulk resources first)
+        # - Zero with known extractors: largest deficit first
         zero_inventory.sort(key=lambda x: x[1], reverse=True)
 
-        # Build final priority: finish partials first, then start new ones
-        resource_priority = [r[0] for r in partial_inventory] + [r[0] for r in zero_inventory]
+        # Build final priority: explore for undiscovered first, then partials, then zeros
+        # This ensures we don't spend all time gathering silicon when we don't know where oxygen is!
+        resource_priority = (
+            [r[0] for r in undiscovered_resources]
+            + [r[0] for r in partial_inventory]
+            + [r[0] for r in zero_inventory]
+        )
+
+        if undiscovered_resources:
+            self._logger.warning(
+                f"  ⚠️  UNDISCOVERED RESOURCES: {[r[0] for r in undiscovered_resources]} - "
+                f"exploration needed!"
+            )
 
         self._logger.debug(
             f"  🎯 RESOURCE PRIORITY: {resource_priority} "
@@ -1292,7 +1634,16 @@ class PhaseExecutor:
             )
 
         # 3. No active commitment - choose a NEW strategy and commit to it
-        # Try frontier-based exploration first
+        # CRITICAL FIX: When we have undiscovered resources, use SYSTEMATIC SEARCH instead of frontier exploration
+        # Frontier exploration keeps returning to the same boundary cells, never expanding outward effectively
+        # Systematic search (expanding spiral) guarantees coverage of larger area to find extractors
+        if undiscovered_resources:
+            self._logger.info(
+                f"  🔍 SYSTEMATIC SEARCH: Using expanding spiral to find extractors for {[r[0] for r in undiscovered_resources]}"
+            )
+            return self._systematic_search_pattern(state, obs, "exploring_for_undiscovered_extractors")
+
+        # Try frontier-based exploration for other cases (when we have known extractors but need alternatives)
         target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
         if target:
             # Commit to this frontier target for multiple steps
@@ -1395,63 +1746,103 @@ class PhaseExecutor:
         # It's our turn - navigate to assembler and craft
         current_pos = (state.row, state.col)
 
-        # CRITICAL FIX: ALWAYS check observation for assembler position first
-        # Position drift means discovered position may be wrong. Observation is ground truth.
-        assembler_pos = self.station_finder.find_assembler_in_observation(obs, self.tag_names, current_pos)
+        # CRITICAL FIX: ALWAYS use observation-driven navigation when assembler is visible!
+        # Observation is GROUND TRUTH - it shows actual relative positions regardless of drift.
+        # Position confidence can be 1.00 but WRONG (drift stabilized at wrong position).
+        # Only fall back to map-based navigation when assembler is NOT visible.
 
-        if assembler_pos:
-            self._logger.debug(f"  ASSEMBLER DEBUG: Using observation position: {assembler_pos}")
-            # Update discovered position if different (correct drift)
+        # First, scan observation for assembler (returns observation-relative position)
+        obs_assembler_pos = self._find_assembler_obs_relative(obs)
+
+        if obs_assembler_pos is not None:
+            obs_r, obs_c = obs_assembler_pos
+            # Calculate relative position from observation center (agent is at center)
+            # Observation half-radii are stored in station_finder
+            obs_hr = self.station_finder._obs_hr
+            obs_wr = self.station_finder._obs_wr
+            dr = obs_r - obs_hr  # Row offset from center
+            dc = obs_c - obs_wr  # Col offset from center
+            obs_dist = abs(dr) + abs(dc)
+
+            self._logger.debug(
+                f"  👁️  OBS ASSEMBLER: Found at obs({obs_r}, {obs_c}), relative ({dr}, {dc}), dist={obs_dist}"
+            )
+
+            # Update discovered position from observation (correct any drift)
+            world_r = state.row + dr
+            world_c = state.col + dc
+            world_pos = (world_r, world_c)
             stored_pos = state.discovery.stations.assembler
-            if stored_pos and stored_pos != assembler_pos:
-                distance = abs(stored_pos[0] - assembler_pos[0]) + abs(stored_pos[1] - assembler_pos[1])
-                if distance > 0:
+            if stored_pos != world_pos:
+                drift = abs(stored_pos[0] - world_r) + abs(stored_pos[1] - world_c) if stored_pos else 0
+                if drift > 0:
                     self._logger.info(
-                        f"  🔧 CORRECTED: Assembler position {stored_pos} → {assembler_pos} (drift: {distance} cells)"
+                        f"  🔧 CORRECTED: Assembler position {stored_pos} → {world_pos} (drift: {drift} cells)"
                     )
-                    DiscoveryStateManager.set_station(state.discovery, "assembler", assembler_pos)
-        else:
-            # Use stored position if not visible
-            assembler_pos = state.discovery.stations.assembler
-            if assembler_pos:
-                # Trust the stored position - it was recorded when belief was high
-                # Don't clear it just because we can't see it right now (walls may block view)
-                self._logger.debug(
-                    f"  ASSEMBLER: Using stored position: {assembler_pos} (not in observation)"
+                DiscoveryStateManager.set_station(state.discovery, "assembler", world_pos)
+
+            if obs_dist == 0:
+                # Agent is ON the assembler (center of observation)
+                # Move off to an adjacent cell so we can interact with it
+                self._logger.info(
+                    f"  🔧 ON ASSEMBLER: At obs center, moving off to adjacent cell to craft"
                 )
+                return "move_north", f"obs_moving_off_assembler"
+
+            elif obs_dist == 1:
+                # Agent is ADJACENT to assembler - move INTO it to trigger onUse()
+                # The Move action handler calls onUse() when you try to enter the cell
+                if dr == -1:
+                    direction = "move_north"
+                elif dr == 1:
+                    direction = "move_south"
+                elif dc == -1:
+                    direction = "move_west"
+                else:
+                    direction = "move_east"
+
+                self._logger.info(
+                    f"  🔧 OBS CRAFTING: Adjacent to assembler at obs({obs_r}, {obs_c}), "
+                    f"moving {direction.replace('move_', '')} to trigger onUse()"
+                )
+                return direction, f"obs_crafting_at_assembler"
+
+            else:
+                # Not adjacent - navigate toward assembler using observation
+                if abs(dr) >= abs(dc):
+                    direction = "move_north" if dr < 0 else "move_south"
+                else:
+                    direction = "move_west" if dc < 0 else "move_east"
+                self._logger.debug(
+                    f"  👁️  OBS NAV: Moving {direction.replace('move_', '')} toward assembler (dist={obs_dist})"
+                )
+                return direction, f"obs_navigate_to_assembler_dist_{obs_dist}"
+
+        # Assembler NOT visible in observation - fall back to map-based navigation
+        assembler_pos = state.discovery.stations.assembler
+        if assembler_pos:
+            self._logger.debug(
+                f"  ASSEMBLER: Using stored position {assembler_pos} (not in observation)"
+            )
 
         if assembler_pos:
-            # Check distance to assembler
+            # Check distance to assembler using believed positions
             manhattan_dist = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
-
-            # CRITICAL: Handle case where we're ON the assembler (distance == 0)
-            # IMPORTANT: The assembler's onUse() only works when the agent is in a SURROUNDING position
-            # (manhattan_dist == 1), NOT when standing ON the assembler itself. The assembler checks
-            # get_surrounding_agents() which looks at the 8 adjacent cells, not the center cell.
-            # If we're ON the assembler, we must move off to an adjacent cell first.
-            #
-            # POSITION TRUST CHECK: Only trust manhattan_dist==0 if belief confidence is reasonable.
             position_confidence = state.belief.position.confidence if state.belief else 0.0
-            if manhattan_dist == 0 and position_confidence >= 0.3:
-                # Move off the assembler to an adjacent position so we can interact with it
-                self._logger.info(
-                    f"  🔧 ON ASSEMBLER: At {assembler_pos}, moving off to adjacent cell to craft "
-                    f"(belief_conf={position_confidence:.2f})"
-                )
-                # Try to move in any valid direction to get adjacent
-                return "move_north", f"moving_off_assembler_to_craft_{assembler_pos}"
-            elif manhattan_dist == 0 and position_confidence < 0.3:
-                # Position unreliable - DON'T trust the "on assembler" calculation!
-                # Force navigation to re-establish position confidence
+
+            # When assembler is not visible but we have its position, navigate toward it
+            # Be more cautious since we can't verify position with observation
+            if manhattan_dist <= 2 and position_confidence < 0.5:
+                # Close to assembler but low confidence - explore to find it visually
                 self._logger.warning(
-                    f"  ⚠️ POSITION UNTRUSTED: manhattan_dist=0 but belief_conf={position_confidence:.2f} is too low. "
-                    f"Forcing navigation to assembler {assembler_pos} to verify position."
+                    f"  ⚠️ ASSEMBLER CLOSE BUT UNCERTAIN: dist={manhattan_dist}, conf={position_confidence:.2f}, searching"
                 )
-                # Fall through to navigation logic below
+                action, reason = self._immediate_observation_move(state, obs, "search_for_assembler_uncertain")
+                return action, reason
 
             # If we're adjacent (distance == 1), try direct move into assembler
             # POSITION TRUST CHECK: Only use direct move if we trust our position
-            if manhattan_dist == 1 and position_confidence >= 0.3:
+            if manhattan_dist == 1 and position_confidence >= 0.5:
                 # VIBE COORDINATION: Check if we need teammates with matching vibes
                 # This is required for missions like vibe_check where protocols need ≥2 matching vibes
                 # IMPORTANT: Only enforce coordination if we have teammates (don't block solo missions)
@@ -1499,25 +1890,32 @@ class PhaseExecutor:
                         )
                         state.vibe_coordination_wait_start = 0  # Reset for next time
 
-                # Adjacent to assembler - move into it to trigger crafting protocol
+                # The assembler's onUse() is triggered when the agent MOVES INTO the assembler cell.
+                # The Move action handler calls onUse() BEFORE the agent enters the cell,
+                # so the agent is still "adjacent" when the resources are pooled from surrounding agents.
                 dr = assembler_pos[0] - current_pos[0]
                 dc = assembler_pos[1] - current_pos[1]
 
                 if dr == -1:
-                    return "move_north", f"crafting_at_assembler_{assembler_pos}"
+                    direction = "move_north"
                 elif dr == 1:
-                    return "move_south", f"crafting_at_assembler_{assembler_pos}"
+                    direction = "move_south"
                 elif dc == -1:
-                    return "move_west", f"crafting_at_assembler_{assembler_pos}"
-                elif dc == 1:
-                    return "move_east", f"crafting_at_assembler_{assembler_pos}"
+                    direction = "move_west"
+                else:
+                    direction = "move_east"
 
-            # Not adjacent yet - navigate to assembler
-            # The game will intercept the move INTO assembler and craft
+                self._logger.info(
+                    f"  🔧 CRAFTING: Adjacent to assembler at {assembler_pos}, moving {direction.replace('move_', '')} to trigger onUse()"
+                )
+                return direction, f"crafting_at_assembler_{assembler_pos}"
+
+            # Not adjacent yet - navigate to become adjacent to assembler
+            # Then move INTO it to trigger onUse()
             action = self.pathfinding_manager.navigate_to_position(
                 state,
                 assembler_pos,
-                reach_adjacent=False,  # Move INTO assembler
+                reach_adjacent=True,  # Navigate ADJACENT first, then move into assembler
             )
             if action:
                 action_name = action.name
@@ -1987,7 +2385,8 @@ class PhaseExecutor:
             )
             return "move_north", f"smart_recovery_moving_off_assembler_{assembler_pos}"
 
-        # If we're adjacent to assembler, move into it
+        # If we're adjacent to assembler, move INTO it to trigger onUse()
+        # The Move action handler calls onUse() when you try to move into an object
         if manhattan_dist == 1:
             dr = assembler_pos[0] - current_pos[0]
             dc = assembler_pos[1] - current_pos[1]
@@ -2003,17 +2402,17 @@ class PhaseExecutor:
 
             self._logger.info(
                 f"  🧠 SMART ASSEMBLE RECOVERY: Adjacent to assembler at {assembler_pos}, "
-                f"moving {direction.replace('move_', '')}"
+                f"moving {direction.replace('move_', '')} to trigger onUse()"
             )
             return direction, f"smart_recovery_crafting_at_assembler_{assembler_pos}"
 
-        # Navigate to assembler
+        # Navigate to become adjacent to assembler
         self._logger.info(
             f"  🧠 SMART ASSEMBLE RECOVERY: Navigating to assembler at {assembler_pos} "
             f"(distance={manhattan_dist})"
         )
 
-        action = self.pathfinding_manager.navigate_to_position(state, assembler_pos, reach_adjacent=False)
+        action = self.pathfinding_manager.navigate_to_position(state, assembler_pos, reach_adjacent=True)
         if action:
             return action.name, f"smart_recovery_navigate_to_assembler_{assembler_pos}"
 
