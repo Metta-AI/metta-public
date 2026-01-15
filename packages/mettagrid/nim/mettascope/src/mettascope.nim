@@ -4,7 +4,6 @@ import
   mettascope/[replays, common, worldmap, panels, objectinfo, envconfig, vibes,
   footer, timeline, minimap, header, replayloader, configs]
 
-
 proc buildSilkyAtlas*(imagePath, jsonPath: string) =
   ## Build the silky UI atlas.
   var builder = newAtlasBuilder(1024, 4)
@@ -16,7 +15,6 @@ proc buildSilkyAtlas*(imagePath, jsonPath: string) =
   builder.addFont(dataDir / "fonts/Inter-Regular.ttf", "H1", 32.0)
   builder.addFont(dataDir / "fonts/Inter-Regular.ttf", "Default", 18.0)
   builder.write(imagePath, jsonPath)
-
 
 when isMainModule:
   buildSilkyAtlas(dataDir / "silky.atlas.png", dataDir / "silky.atlas.json")
@@ -62,7 +60,6 @@ proc savePanelLayout*() =
   var config = loadConfig()
   config.panelLayout = serializeArea(rootArea)
   saveConfig(config)
-
 
 proc replaySwitch(replay: string) =
   ## Load the replay.
