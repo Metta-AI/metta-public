@@ -247,11 +247,9 @@ class PhaseExecutor:
             undiscovered = []  # No extractors discovered yet
             partial = []  # Have some inventory
             zero_with_extractors = []  # Have 0 but know where extractors are
+            discovered_not_visible = []  # Discovered but not currently visible
 
             for resource in ["carbon", "oxygen", "germanium", "silicon"]:
-                if resource not in visible_extractors:
-                    continue  # Can't target if not visible
-
                 current = getattr(state, resource, 0)
                 needed = recipe.get(resource, 1)
                 deficit = needed - current
@@ -262,28 +260,48 @@ class PhaseExecutor:
 
                 if not has_extractors:
                     undiscovered.append((resource, deficit))
-                elif current > 0:
-                    partial.append((resource, deficit))
-                else:
-                    zero_with_extractors.append((resource, deficit))
+                elif resource in visible_extractors:
+                    # Visible extractor - prioritize by current inventory
+                    if current > 0:
+                        partial.append((resource, deficit))
+                    else:
+                        zero_with_extractors.append((resource, deficit))
+                elif has_extractors:
+                    # Discovered but not visible - lower priority than visible
+                    discovered_not_visible.append((resource, deficit))
 
             # Sort categories
             undiscovered.sort(key=lambda x: x[1])  # Smallest deficit first
             partial.sort(key=lambda x: x[1])  # Smallest deficit first
             zero_with_extractors.sort(key=lambda x: x[1], reverse=True)  # Largest deficit first
+            discovered_not_visible.sort(key=lambda x: x[1])  # Smallest deficit first
 
-            # Combine in priority order
-            priority_list = undiscovered + partial + zero_with_extractors
+            # Combine in priority order: visible first (prioritize visible targets),
+            # then discovered-but-not-visible (explore for them)
+            priority_list = partial + zero_with_extractors + discovered_not_visible + undiscovered
 
-            # Target highest priority visible resource
+            # Target highest priority resource (visible first, then discovered-but-not-visible)
+            target_resource_not_visible = None
             for resource, deficit in priority_list:
-                target = visible_extractors[resource]
-                target_name = f"{resource}_extractor"
-                self._logger.debug(
-                    f"  👁️  OBS NAV GATHER: Targeting {resource} extractor "
-                    f"(deficit={deficit}, discovered={extractor_counts.get(resource, 0)})"
+                if resource in visible_extractors:
+                    target = visible_extractors[resource]
+                    target_name = f"{resource}_extractor"
+                    self._logger.debug(
+                        f"  👁️  OBS NAV GATHER: Targeting VISIBLE {resource} extractor "
+                        f"(deficit={deficit}, discovered={extractor_counts.get(resource, 0)})"
+                    )
+                    break
+                elif extractor_counts.get(resource, 0) > 0 and target_resource_not_visible is None:
+                    # Discovered but not visible - will explore for it if no visible extractor found
+                    target_resource_not_visible = resource
+
+            # If no visible extractor but we have discovered extractors, mark for exploration
+            if not target and target_resource_not_visible:
+                self._logger.warning(
+                    f"  👁️  OBS NAV GATHER: No visible extractor for {target_resource_not_visible}, "
+                    f"but we have discovered extractors - will explore to find them"
                 )
-                break
+                # Continue to exploration logic below (target remains None)
 
         elif state.phase == HarvestPhase.ASSEMBLE:
             if visible_assembler:
@@ -945,6 +963,40 @@ class PhaseExecutor:
         germanium_needed = state.germanium < recipe_germanium
         silicon_needed = state.silicon < recipe_silicon
 
+        # CRITICAL FIX FOR LARGE MAPS: If we have 3/4 resources but missing ANY,
+        # FORCE search for the missing ones instead of continuing to gather abundance
+        # This prevents getting stuck with imbalanced inventory (e.g., G:12 Si:15 C:0 O:0)
+        resources_collected_count = sum([not carbon_needed, not oxygen_needed, not germanium_needed, not silicon_needed])
+        if resources_collected_count >= 3:
+            # Have at least 3/4 resources, find which one(s) are missing
+            missing_resources = []
+            if carbon_needed:
+                missing_resources.append("carbon")
+            if oxygen_needed:
+                missing_resources.append("oxygen")
+            if germanium_needed:
+                missing_resources.append("germanium")
+            if silicon_needed:
+                missing_resources.append("silicon")
+
+            if missing_resources:
+                # FORCE exploration for missing resources
+                self._logger.warning(
+                    f"  🎯 FORCE SEARCH: Have {resources_collected_count}/4 resources, "
+                    f"forcing search for missing: {missing_resources}"
+                )
+                # Clear current claims so we search for new resources
+                state.resource_claims.clear()
+                # Use systematic search for missing resources
+                target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
+                if target:
+                    action = self.pathfinding_manager.navigate_to_position(state, target)
+                    if action:
+                        return action.name, f"force_search_for_missing_{','.join(missing_resources)}"
+                # Fall through to observation-based movement if pathfinding fails
+                action, reason = self._immediate_observation_move(state, obs, f"force_search_missing_{','.join(missing_resources)}")
+                return action, reason
+
         # Check if ALL resources are collected
         if not carbon_needed and not oxygen_needed and not germanium_needed and not silicon_needed:
             # Should have already transitioned to ASSEMBLE phase
@@ -1341,7 +1393,23 @@ class PhaseExecutor:
                     state.nav.last_claim_position = extractor_pos
                     return action_name, f"navigate_to_claimed_extractor_{extractor_pos}"
                 else:
-                    # Path blocked - track failures for THIS specific claim
+                    # Path blocked - TRY OBSERVATION-BASED NAVIGATION FIRST!
+                    # On large maps with position drift, the stored extractor coordinates might be wrong
+                    # Use observation to search for the extractor visually
+                    self._logger.warning(
+                        f"  🔍 PATHFINDING FAILED to {extractor_pos}: trying observation-based navigation"
+                    )
+
+                    # Try to find this type of extractor in the current observation
+                    obs_action, obs_reason = self._immediate_observation_move(
+                        state, obs, f"obs_search_for_{my_claim.resource_type}_extractor"
+                    )
+                    if obs_action and obs_action != "noop":
+                        # Found a valid move using observation - use it instead of giving up
+                        self._logger.info(f"  ✅ OBS NAV: {obs_reason}")
+                        return obs_action, obs_reason
+
+                    # Path blocked - track failures for THIS specific claim if obs nav didn't help
                     # DEBUG: Log why pathfinding failed
                     import logging
 
@@ -1350,13 +1418,6 @@ class PhaseExecutor:
                         f"  ⚠️  PATH BLOCKED to {extractor_pos} from {current_pos}, "
                         f"distance={abs(extractor_pos[0] - current_pos[0]) + abs(extractor_pos[1] - current_pos[1])}"
                     )
-                    # Check cells around target
-                    for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-                        check_r, check_c = extractor_pos[0] + dr, extractor_pos[1] + dc
-                        if 0 <= check_r < state.map_height and 0 <= check_c < state.map_width:
-                            cell_type = self.map_manager.grid[check_r][check_c]
-                            cell_name = cell_type.name if hasattr(cell_type, "name") else str(cell_type)
-                            logger.info(f"    Adjacent ({check_r},{check_c}): {cell_name}")
 
                     if state.nav.last_claim_position != extractor_pos:
                         # New claim - reset counter
@@ -1638,11 +1699,19 @@ class PhaseExecutor:
         # CRITICAL FIX: When we have undiscovered resources, use SYSTEMATIC SEARCH instead of frontier exploration
         # Frontier exploration keeps returning to the same boundary cells, never expanding outward effectively
         # Systematic search (expanding spiral) guarantees coverage of larger area to find extractors
-        if undiscovered_resources:
+        # BUT: If energy is low, prioritize gathering discovered resources over exploring for undiscovered ones
+        energy_threshold = 70  # Don't explore below this energy level
+        if undiscovered_resources and state.energy > energy_threshold:
             self._logger.info(
                 f"  🔍 SYSTEMATIC SEARCH: Using expanding spiral to find extractors for {[r[0] for r in undiscovered_resources]}"
             )
             return self._systematic_search_pattern(state, obs, "exploring_for_undiscovered_extractors")
+        elif undiscovered_resources:
+            # Energy is low - skip exploring for undiscovered and focus on gathering discovered resources
+            self._logger.warning(
+                f"  ⚠️ LOW ENERGY ({state.energy}): Skipping search for undiscovered resources {[r[0] for r in undiscovered_resources]} "
+                f"to focus on gathering discovered resources"
+            )
 
         # Try frontier-based exploration for other cases (when we have known extractors but need alternatives)
         target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
@@ -1691,6 +1760,14 @@ class PhaseExecutor:
         Returns:
             Tuple of (action_name, reason)
         """
+        # EMERGENCY: If position confidence is completely lost and we have all resources,
+        # just try random moves to find the assembler by chance
+        position_confidence = state.belief.position.confidence if state.belief else 0.0
+        if self._has_all_resources(state) and position_confidence < 0.01:
+            # Position completely lost - try observation-driven search
+            action, reason = self._immediate_observation_move(state, obs, "assemble_position_lost_lottery")
+            return action, reason
+
         # Check if we're in the craft queue
         in_queue = any(entry.agent_id == state.agent_id for entry in state.craft_queue)
 
@@ -1830,6 +1907,19 @@ class PhaseExecutor:
             # Check distance to assembler using believed positions
             manhattan_dist = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
             position_confidence = state.belief.position.confidence if state.belief else 0.0
+
+            # CRITICAL FIX: When position confidence is TOO LOW on large maps,
+            # stored coordinates are unreliable. Use observation-driven navigation instead.
+            # This prevents the agent from wasting energy on failed pathfinding to wrong coordinates.
+            if position_confidence < 0.30:
+                # Position tracking is too weak to trust coordinates
+                # Use observation-driven navigation to search for assembler
+                self._logger.warning(
+                    f"  🔍 LOW CONFIDENCE CRAFTING: Confidence={position_confidence:.2f} too low to trust stored position {assembler_pos}, "
+                    f"using observation-driven search instead"
+                )
+                action, reason = self._immediate_observation_move(state, obs, "obs_search_assembler_low_conf")
+                return action, reason
 
             # When assembler is not visible but we have its position, navigate toward it
             # Be more cautious since we can't verify position with observation

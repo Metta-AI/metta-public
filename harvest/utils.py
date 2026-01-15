@@ -182,6 +182,7 @@ def read_inventory_from_obs(
     """Read inventory from observation tokens at center cell and update state."""
     inv = {}
     center_r, center_c = obs_hr, obs_wr
+
     for tok in obs.tokens:
         if tok.location == (center_r, center_c):
             feature_name = tok.feature.name
@@ -189,20 +190,15 @@ def read_inventory_from_obs(
                 resource_name = feature_name[4:]  # Remove "inv:" prefix
                 inv[resource_name] = tok.value
 
-    # DEBUG: Log inventory when resources > 0
-    try:
-        step = state.step_count
-        has_resources = (
-            inv.get("carbon", 0) > 0 or inv.get("oxygen", 0) > 0 or
-            inv.get("germanium", 0) > 0 or inv.get("silicon", 0) > 0
-        )
-        if step % 50 == 0 and has_resources:
-            import logging
-            logger = logging.getLogger("HarvestPolicy.Agent0")
-            c, o, g, s = inv.get("carbon", 0), inv.get("oxygen", 0), inv.get("germanium", 0), inv.get("silicon", 0)
-            logger.info(f"  INV: C:{c} O:{o} G:{g} Si:{s}")
-    except AttributeError:
-        pass
+    # CRITICAL FIX: If no inventory found at center, search all tokens for inventory
+    # This handles the case where agent is inside a building and inventory tokens
+    # might be sent from a different location or with different metadata
+    if not inv:
+        for tok in obs.tokens:
+            feature_name = tok.feature.name
+            if feature_name.startswith("inv:"):
+                resource_name = feature_name[4:]  # Remove "inv:" prefix
+                inv[resource_name] = tok.value
 
     state.energy = inv.get("energy", 0)
     state.carbon = inv.get("carbon", 0)
@@ -211,6 +207,16 @@ def read_inventory_from_obs(
     state.silicon = inv.get("silicon", 0)
     state.hearts = inv.get("heart", 0)
     state.decoder = inv.get("decoder", 0)
+
+    # DEBUG: Log every time inventory is updated from observation
+    try:
+        step = state.step_count
+        if state.carbon > 0 or state.oxygen > 0 or state.germanium > 0 or state.silicon > 0 or state.hearts > 0:
+            import logging
+            logger = logging.getLogger("HarvestPolicy.Agent0")
+            logger.warning(f"  📦 INVENTORY UPDATE (step {step}): C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon} H:{state.hearts}")
+    except (AttributeError, KeyError):
+        pass
     state.modulator = inv.get("modulator", 0)
     state.resonator = inv.get("resonator", 0)
     state.scrambler = inv.get("scrambler", 0)
