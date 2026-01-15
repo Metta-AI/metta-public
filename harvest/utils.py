@@ -211,11 +211,18 @@ def read_inventory_from_obs(
     # DEBUG: Log every time inventory is updated from observation
     try:
         step = state.step_count
+        phase = getattr(state, 'phase', 'UNKNOWN')
+        import logging
+        logger = logging.getLogger("HarvestPolicy.Agent0")
+
+        # Log ALL inventory updates, including resets to 0
+        logger.debug(f"  📦 INV_READ (step {step}, phase={phase}): found_inv={bool(inv)}, tokens_count={len([t for t in obs.tokens if 'inv:' in t.feature.name])}, C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon} H:{state.hearts}")
+
         if state.carbon > 0 or state.oxygen > 0 or state.germanium > 0 or state.silicon > 0 or state.hearts > 0:
-            import logging
-            logger = logging.getLogger("HarvestPolicy.Agent0")
-            logger.warning(f"  📦 INVENTORY UPDATE (step {step}): C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon} H:{state.hearts}")
-    except (AttributeError, KeyError):
+            logger.warning(f"  📦 INVENTORY UPDATE (step {step}, phase={phase}): C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon} H:{state.hearts}")
+        elif inv:  # Had inventory in tokens but now 0 - this is suspicious!
+            logger.error(f"  ❌ INVENTORY LOST! (step {step}, phase={phase}): Had tokens but state now 0!")
+    except (AttributeError, KeyError, TypeError) as e:
         pass
     state.modulator = inv.get("modulator", 0)
     state.resonator = inv.get("resonator", 0)

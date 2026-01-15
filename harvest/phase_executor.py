@@ -963,39 +963,46 @@ class PhaseExecutor:
         germanium_needed = state.germanium < recipe_germanium
         silicon_needed = state.silicon < recipe_silicon
 
-        # CRITICAL FIX FOR LARGE MAPS: If we have 3/4 resources but missing ANY,
-        # FORCE search for the missing ones instead of continuing to gather abundance
+        # CRITICAL FIX FOR LARGE MAPS: If we're missing ANY resource but have collected others,
+        # PRIORITIZE searching for the MISSING ones instead of over-gathering what we found.
         # This prevents getting stuck with imbalanced inventory (e.g., G:12 Si:15 C:0 O:0)
-        resources_collected_count = sum([not carbon_needed, not oxygen_needed, not germanium_needed, not silicon_needed])
-        if resources_collected_count >= 3:
-            # Have at least 3/4 resources, find which one(s) are missing
-            missing_resources = []
-            if carbon_needed:
-                missing_resources.append("carbon")
-            if oxygen_needed:
-                missing_resources.append("oxygen")
-            if germanium_needed:
-                missing_resources.append("germanium")
-            if silicon_needed:
-                missing_resources.append("silicon")
+        missing_resources = []
+        if carbon_needed:
+            missing_resources.append("carbon")
+        if oxygen_needed:
+            missing_resources.append("oxygen")
+        if germanium_needed:
+            missing_resources.append("germanium")
+        if silicon_needed:
+            missing_resources.append("silicon")
 
-            if missing_resources:
-                # FORCE exploration for missing resources
-                self._logger.warning(
-                    f"  🎯 FORCE SEARCH: Have {resources_collected_count}/4 resources, "
-                    f"forcing search for missing: {missing_resources}"
-                )
-                # Clear current claims so we search for new resources
-                state.resource_claims.clear()
-                # Use systematic search for missing resources
-                target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
-                if target:
-                    action = self.pathfinding_manager.navigate_to_position(state, target)
-                    if action:
-                        return action.name, f"force_search_for_missing_{','.join(missing_resources)}"
-                # Fall through to observation-based movement if pathfinding fails
-                action, reason = self._immediate_observation_move(state, obs, f"force_search_missing_{','.join(missing_resources)}")
-                return action, reason
+        # Count how many resources we've COLLECTED (have some of)
+        resources_with_inventory = sum([
+            state.carbon > 0,
+            state.oxygen > 0,
+            state.germanium > 0,
+            state.silicon > 0,
+        ])
+
+        # If we have SOME resources but are MISSING others, force search for missing
+        if missing_resources and resources_with_inventory > 0:
+            # FORCE exploration for missing resources - keep searching until we find them
+            # (will eventually transition out of GATHER when all resources collected)
+            self._logger.debug(
+                f"  🎯 FORCE SEARCH: Have {resources_with_inventory}/4 resources (C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon}), "
+                f"missing: {missing_resources}"
+            )
+            # Clear current claims so we search for new resources
+            state.resource_claims.clear()
+            # Use systematic search for missing resources
+            target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
+            if target:
+                action = self.pathfinding_manager.navigate_to_position(state, target)
+                if action:
+                    return action.name, f"force_search_for_missing_{','.join(missing_resources)}"
+            # Fall through to observation-based movement if pathfinding fails
+            action, reason = self._immediate_observation_move(state, obs, f"force_search_missing_{','.join(missing_resources)}")
+            return action, reason
 
         # Check if ALL resources are collected
         if not carbon_needed and not oxygen_needed and not germanium_needed and not silicon_needed:
