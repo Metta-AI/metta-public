@@ -130,6 +130,7 @@ filterwarnings = [
 markers = [
   "slow: marks tests as slow (deselect with '-m \"not slow\"')",
   "dx_qa: marks tests as DX QA (clean room CLI validation)",
+  "nightly: marks tests as nightly canaries (hit live infrastructure)",
 ]
 console_output_style = "progress"
 addopts = "-n auto --import-mode=importlib --ignore-glob=**/bazel-*"

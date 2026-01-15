@@ -1,0 +1,67 @@
+name: "Nightly Integration Tests (Canaries)"
+
+# Canary tests validate that production infrastructure works from a user's perspective.
+# They hit live servers and verify key user journeys:
+# - Server reachability
+# - Tournament discovery (seasons)
+# - Leaderboard viewing
+# - Policy upload (when implemented)
+
+on:
+  schedule:
+    # Run daily at 3:00 AM UTC (after stable release at 2:00 AM)
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      debug:
+        description: "Enable verbose output"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  canary-tests:
+    name: "Canary Tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup-environment
+        with:
+          install-mode: "runtime"
+
+      - name: Configure authentication
+        run: |
+          # Set up cogames authentication token
+          mkdir -p ~/.metta
+          echo "login_tokens:" > ~/.metta/cogames.yaml
+          echo "  https://softmax.com/api: ${{ secrets.COGAMES_AUTH_TOKEN }}" >> ~/.metta/cogames.yaml
+          chmod 600 ~/.metta/cogames.yaml
+        env:
+          COGAMES_AUTH_TOKEN: ${{ secrets.COGAMES_AUTH_TOKEN }}
+
+      - name: Run canary tests
+        run: |
+          PYTEST_ARGS="-m nightly --durations=0 -v"
+          if [[ "${{ inputs.debug }}" == "true" ]]; then
+            PYTEST_ARGS="$PYTEST_ARGS -vv --tb=long"
+          fi
+          uv run pytest tests/dx_qa/test_canaries.py $PYTEST_ARGS
+        env:
+          COGAMES_AUTH_TOKEN: ${{ secrets.COGAMES_AUTH_TOKEN }}
+
+      - name: Notify on failure
+        if: failure()
+        uses: ./.github/actions/discord-webhook
+        with:
+          webhook-url: ${{ secrets.DISCORD_INFRA_ALERTS_TESTING_HOOK }}
+          content: |
+            :warning: **Nightly Canary Tests Failed**
+
+            Production infrastructure may have issues.
+
+            [View run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
