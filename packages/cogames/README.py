@@ -405,8 +405,9 @@
 # %%
 #| hide-input
 import typer
+from IPython.display import Markdown, display
+
 from cogames.main import app
-from IPython.display import display, Markdown
 
 # Hidden aliases that are intentionally not documented
 HIDDEN_ALIASES = {"mission", "games", "eval", "evaluate", "make-game"}
@@ -415,11 +416,27 @@ HIDDEN_ALIASES = {"mission", "games", "eval", "evaluate", "make-game"}
 command_groups = {
     "Tutorial Commands": ["tutorial play", "tutorial make-policy", "tutorial train"],
     "Gameplay Commands": [
-        "play", "train", "run", "replay", "missions", "variants", "evals",
-        "describe", "make-mission", "make-policy", "policies", "validate-policy",
+        "play",
+        "train",
+        "run",
+        "replay",
+        "missions",
+        "variants",
+        "evals",
+        "describe",
+        "make-mission",
+        "make-policy",
+        "policies",
+        "validate-policy",
     ],
     "Tournament Commands": [
-        "login", "upload", "submit", "submissions", "seasons", "leaderboard", "diagnose",
+        "login",
+        "upload",
+        "submit",
+        "submissions",
+        "seasons",
+        "leaderboard",
+        "diagnose",
     ],
     "Utility Commands": ["version", "docs"],
 }
@@ -435,6 +452,7 @@ for name, cmd in click_app.commands.items():
         actual.add(name)
 undocumented = actual - documented - HIDDEN_ALIASES
 assert not undocumented, f"Undocumented commands: {undocumented}. Add to command_groups above."
+
 
 def generate_command_reference() -> str:
     def get_command(cmd_name: str):
@@ -466,6 +484,7 @@ def generate_command_reference() -> str:
                 lines.extend(format_command(cmd_name, cmd))
 
     return "\n".join(lines)
+
 
 display(Markdown(generate_command_reference()))
 

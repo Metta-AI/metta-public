@@ -200,7 +200,6 @@ def test_py_to_nb_roundtrip():
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
         from export_docs import sync_nb_to_py
-
         from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook
 
         # Create original notebook

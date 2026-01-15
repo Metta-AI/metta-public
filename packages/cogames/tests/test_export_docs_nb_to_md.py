@@ -46,10 +46,12 @@ def test_export_basic():
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        nb = _create_notebook(cells=[
-            new_markdown_cell("# Hello World"),
-            new_code_cell("print('hello')"),
-        ])
+        nb = _create_notebook(
+            cells=[
+                new_markdown_cell("# Hello World"),
+                new_code_cell("print('hello')"),
+            ]
+        )
 
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
 
@@ -80,9 +82,7 @@ def test_export_hide_input_directive():
 
         cell = new_code_cell("#| hide-input\nhidden_code()")
         # Add output to the cell
-        cell.outputs = [
-            new_output(output_type="stream", name="stdout", text="output text here")
-        ]
+        cell.outputs = [new_output(output_type="stream", name="stdout", text="output text here")]
 
         nb = _create_notebook(cells=[cell])
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
@@ -100,9 +100,7 @@ def test_export_hide_output_directive():
 
         cell = new_code_cell("#| hide-output\nshown_code()")
         # Add output that should be hidden
-        cell.outputs = [
-            new_output(output_type="stream", name="stdout", text="hidden output")
-        ]
+        cell.outputs = [new_output(output_type="stream", name="stdout", text="hidden output")]
 
         nb = _create_notebook(cells=[cell])
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
@@ -136,9 +134,7 @@ def test_export_collapse_output_directive():
         tmp_path = Path(tmp_dir)
 
         cell = new_code_cell("#| collapse-output\nsome_code()")
-        cell.outputs = [
-            new_output(output_type="stream", name="stdout", text="collapsed output here")
-        ]
+        cell.outputs = [new_output(output_type="stream", name="stdout", text="collapsed output here")]
 
         nb = _create_notebook(cells=[cell])
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
@@ -156,10 +152,12 @@ def test_export_empty_cells_removed():
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        nb = _create_notebook(cells=[
-            new_code_cell(""),  # Empty cell
-            new_code_cell("actual_code()"),
-        ])
+        nb = _create_notebook(
+            cells=[
+                new_code_cell(""),  # Empty cell
+                new_code_cell("actual_code()"),
+            ]
+        )
 
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
 
@@ -315,7 +313,9 @@ def test_export_hide_input_markdown_display():
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        cell = new_code_cell("#| hide-input\nfrom IPython.display import display, Markdown\ndisplay(Markdown('# Generated Heading'))")
+        cell = new_code_cell(
+            "#| hide-input\nfrom IPython.display import display, Markdown\ndisplay(Markdown('# Generated Heading'))"
+        )
         # Simulate the output from display(Markdown(...))
         cell.outputs = [
             new_output(
@@ -340,6 +340,7 @@ def test_export_hide_input_markdown_display():
 
         # Should NOT have empty code blocks (with or without language identifier)
         import re
+
         # Match code blocks that are empty or contain only whitespace
         empty_code_block = re.search(r"```(?:python)?\s*```", md)
         assert not empty_code_block, f"Found empty code block in markdown:\n{md}"
@@ -377,9 +378,7 @@ def test_export_without_rerun_preserves_existing_output():
 
         # Create a notebook with pre-existing output
         cell = new_code_cell("print('this would print something else if re-run')")
-        cell.outputs = [
-            new_output(output_type="stream", name="stdout", text="pre-existing output")
-        ]
+        cell.outputs = [new_output(output_type="stream", name="stdout", text="pre-existing output")]
 
         nb = _create_notebook(cells=[cell])
         notebook_path = tmp_path / "test.ipynb"

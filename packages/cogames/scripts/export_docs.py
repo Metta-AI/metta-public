@@ -35,6 +35,21 @@ from nbstripout import strip_output
 app = typer.Typer(help="Sync cogames docs between .ipynb, .py, and .md formats")
 
 
+def _format_file(path: Path) -> None:
+    """Run formatter on a generated file (prettier for md).
+
+    Note: We don't run ruff on .py files because it converts #| directives
+    to # | (adds space), which breaks directive parsing.
+    """
+    if path.suffix == ".md":
+        typer.echo(f"  Formatting {path.name} with prettier...")
+        subprocess.run(
+            ["pnpm", "exec", "prettier", "--write", str(path)],
+            check=True,
+            capture_output=True,
+        )
+
+
 def _get_cogames_root() -> Path:
     """Get cogames root path.
 
@@ -309,6 +324,9 @@ def convert_nb_to_md(*, nb_path: Path, should_rerun: bool) -> None:
 
     _write_notebook_output(to_dir=nb_path.parent, name=nb_path.stem, md=md, resources=resources)
 
+    md_path = nb_path.with_suffix(".md")
+    _format_file(md_path)
+
     clean_notebook_metadata(nb_path=nb_path)
 
 
@@ -336,6 +354,7 @@ def sync_nb_to_py(*, nb_path: Path, py_path: Path) -> None:
 
     nb = jupytext.read(nb_path)
     jupytext.write(nb, py_path, fmt="py:percent")
+    _format_file(py_path)
 
 
 def sync_py_to_nb(*, py_path: Path, nb_path: Path, should_rerun: bool) -> None:
@@ -477,6 +496,7 @@ def _check_stem_in_sync(*, stem_path: Path, should_rerun: bool) -> list[str]:
             md_content, _ = _get_notebook_output(nb_path=tmp_nb_path)
             tmp_md_path = Path(tmpdir) / md_path.name
             tmp_md_path.write_text(md_content)
+            _format_file(tmp_md_path)  # Format with prettier before comparing
             if not _files_equal(tmp_md_path, md_path):
                 errors.append(f"{md_path.name} doesn't match {nb_path.name}")
 

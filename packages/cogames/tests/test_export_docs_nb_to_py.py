@@ -33,10 +33,12 @@ def test_nb_to_py_basic():
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        nb = _create_notebook(cells=[
-            new_markdown_cell("# Hello World"),
-            new_code_cell("print('hello')"),
-        ])
+        nb = _create_notebook(
+            cells=[
+                new_markdown_cell("# Hello World"),
+                new_code_cell("print('hello')"),
+            ]
+        )
 
         nb_path = tmp_path / "test.ipynb"
         nbformat.write(nb, nb_path)
@@ -78,13 +80,15 @@ def test_nb_to_py_directives_preserved():
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        nb = _create_notebook(cells=[
-            new_code_cell("#| hide\nsecret_code()"),
-            new_code_cell("#| hide-input\ncompute()"),
-            new_code_cell("#| hide-output\nnoisy_code()"),
-            new_code_cell("#| collapse-input\nlong_code()"),
-            new_code_cell("#| collapse-output\nverbose_code()"),
-        ])
+        nb = _create_notebook(
+            cells=[
+                new_code_cell("#| hide\nsecret_code()"),
+                new_code_cell("#| hide-input\ncompute()"),
+                new_code_cell("#| hide-output\nnoisy_code()"),
+                new_code_cell("#| collapse-input\nlong_code()"),
+                new_code_cell("#| collapse-output\nverbose_code()"),
+            ]
+        )
 
         nb_path = tmp_path / "test.ipynb"
         nbformat.write(nb, nb_path)
@@ -106,9 +110,7 @@ def test_nb_to_py_outputs_stripped():
         tmp_path = Path(tmp_dir)
 
         cell = new_code_cell("print('hello')")
-        cell.outputs = [
-            new_output(output_type="stream", name="stdout", text="hello\n")
-        ]
+        cell.outputs = [new_output(output_type="stream", name="stdout", text="hello\n")]
 
         nb = _create_notebook(cells=[cell])
         nb_path = tmp_path / "test.ipynb"
@@ -130,11 +132,13 @@ def test_nb_to_py_markdown_cells():
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        nb = _create_notebook(cells=[
-            new_markdown_cell("# Title\n\nSome text here."),
-            new_code_cell("code()"),
-            new_markdown_cell("## Section\n\nMore text."),
-        ])
+        nb = _create_notebook(
+            cells=[
+                new_markdown_cell("# Title\n\nSome text here."),
+                new_code_cell("code()"),
+                new_markdown_cell("## Section\n\nMore text."),
+            ]
+        )
 
         nb_path = tmp_path / "test.ipynb"
         nbformat.write(nb, nb_path)
@@ -155,11 +159,13 @@ def test_nb_to_py_multiple_code_cells():
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        nb = _create_notebook(cells=[
-            new_code_cell("cell1()"),
-            new_code_cell("cell2()"),
-            new_code_cell("cell3()"),
-        ])
+        nb = _create_notebook(
+            cells=[
+                new_code_cell("cell1()"),
+                new_code_cell("cell2()"),
+                new_code_cell("cell3()"),
+            ]
+        )
 
         nb_path = tmp_path / "test.ipynb"
         nbformat.write(nb, nb_path)
@@ -170,10 +176,7 @@ def test_nb_to_py_multiple_code_cells():
 
         # Each code cell should have its own %% marker
         # Count lines that are exactly "# %%" (code cell markers, not markdown)
-        code_cell_markers = [
-            line for line in content.split("\n")
-            if line.strip() == "# %%"
-        ]
+        code_cell_markers = [line for line in content.split("\n") if line.strip() == "# %%"]
         assert len(code_cell_markers) == 3
 
         assert "cell1()" in content

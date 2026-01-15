@@ -67,3 +67,12 @@ cache-keys = [
   { file = "src/cogames/policy/nim_agents/thinky_agents.nim" },
   { file = "src/cogames/policy/nim_agents/racecar_agents.nim" },
 ]
+
+[tool.ruff]
+extend = "../../.ruff.toml"
+# Exclude generated notebook .py files from ruff entirely.
+# These files have:
+# - Long lines (from notebook cell content)
+# - #| directives that ruff formatter would corrupt to "# |"
+#   (and are part of ruff formatter, that we can't selectively exclude)
+extend-exclude = ["README.py", "tutorials/*.py"]
