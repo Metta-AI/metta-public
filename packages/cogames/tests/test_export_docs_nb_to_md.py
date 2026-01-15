@@ -10,7 +10,7 @@ from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook, new_outp
 # Add scripts directory to path so we can import export_docs
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from export_docs import convert_nb_to_md
+from export_docs import clean_notebook_metadata, convert_nb_to_md
 
 def _create_notebook(*, cells: list[nbformat.NotebookNode]) -> nbformat.NotebookNode:
     """Create a notebook with the given cells."""
@@ -421,3 +421,23 @@ def test_export_without_rerun_no_output_when_not_run():
         assert "print(x)" in md
         # But "579" (the result of 123+456) should NOT appear since we didn't run it
         assert "579" not in md
+
+
+def test_clean_notebook_metadata_sets_gpu_accelerator():
+    """Test that clean_notebook_metadata sets accelerator to GPU for Colab."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        # Create a notebook without accelerator metadata
+        nb = _create_notebook(cells=[new_code_cell("print('hello')")])
+        assert "accelerator" not in nb.metadata
+
+        notebook_path = tmp_path / "test.ipynb"
+        nbformat.write(nb, notebook_path)
+
+        # Clean the notebook metadata
+        clean_notebook_metadata(nb_path=notebook_path)
+
+        # Read back and verify accelerator is set to GPU
+        nb_after = nbformat.read(notebook_path, as_version=4)
+        assert nb_after.metadata.get("accelerator") == "GPU"

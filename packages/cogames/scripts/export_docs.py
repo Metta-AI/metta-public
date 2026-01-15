@@ -15,6 +15,7 @@ Directives (first line of code cell):
   #| hide-output     - show code, skip output
   #| collapse-input  - wrap code in <details>
   #| collapse-output - wrap output in <details>
+  #| colab-badge     - insert "Open in Colab" badge linking to this notebook
 
 Tests for this file are in tests/test_export_docs_*.py
 """
@@ -78,7 +79,10 @@ def run_notebook(*, nb_path: Path) -> None:
 
 
 def clean_notebook_metadata(*, nb_path: Path) -> None:
-    """Strip metadata (execution counts, cell IDs, execution timestamps) but keep outputs."""
+    """Strip metadata (execution counts, cell IDs, execution timestamps) but keep outputs.
+
+    Also ensures accelerator is set to GPU for Colab.
+    """
     typer.echo(f"  Cleaning metadata from {nb_path.name}...")
     nb = nbformat.read(nb_path, as_version=4)
     strip_output(
@@ -88,6 +92,9 @@ def clean_notebook_metadata(*, nb_path: Path) -> None:
         keep_id=False,
         extra_keys=["cell.metadata.execution"],
     )
+    # Ensure GPU accelerator for Colab
+    # See: https://github.com/mwouts/jupytext/pull/235#issuecomment-495010137
+    nb.metadata["accelerator"] = "GPU"
     nbformat.write(nb, nb_path)
     typer.echo(f"  Cleaned metadata from {nb_path.name}")
 
@@ -142,6 +149,15 @@ class _DirectivePreprocessor(Preprocessor):
             # Will be handled in post-processing
             cell.source = rest_source
             cell.metadata["collapse_output"] = True
+
+        elif directive == "colab-badge":
+            # Convert code cell to markdown cell with Colab badge
+            notebook_name = resources.get("notebook_name", "notebook")
+            badge_url = f"https://colab.research.google.com/github/Metta-AI/metta/blob/main/packages/cogames/{notebook_name}.ipynb"
+            badge_md = f"[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)]({badge_url})"
+            cell.cell_type = "markdown"
+            cell.source = badge_md
+            cell.outputs = []
 
         return cell, resources
 
@@ -286,6 +302,7 @@ def _get_notebook_output(*, nb_path: Path) -> tuple[str, NotebookResources]:
         nb=nb,
         resources={
             "output_files_dir": output_files_dir,
+            "notebook_name": nb_path.stem,
         },
     )
 
