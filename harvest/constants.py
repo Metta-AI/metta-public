@@ -144,7 +144,8 @@ class PhaseTimeouts:
     """Timeout values for phase-specific operations."""
 
     # Max steps to spend in ASSEMBLE phase before giving up
-    ASSEMBLE_TIMEOUT: Final[int] = 100
+    # Increased from 100 to 1000 for large 500x500 maps where compass navigation from corners to center takes longer
+    ASSEMBLE_TIMEOUT: Final[int] = 1000
 
     # Max steps to spend in RECHARGE phase before giving up
     RECHARGE_TIMEOUT: Final[int] = 100

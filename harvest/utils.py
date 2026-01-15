@@ -200,13 +200,22 @@ def read_inventory_from_obs(
                 resource_name = feature_name[4:]  # Remove "inv:" prefix
                 inv[resource_name] = tok.value
 
-    state.energy = inv.get("energy", 0)
-    state.carbon = inv.get("carbon", 0)
-    state.oxygen = inv.get("oxygen", 0)
-    state.germanium = inv.get("germanium", 0)
-    state.silicon = inv.get("silicon", 0)
-    state.hearts = inv.get("heart", 0)
-    state.decoder = inv.get("decoder", 0)
+    # CRITICAL FIX: Only update inventory if tokens were found!
+    # If no inventory tokens in observation, preserve existing state instead of resetting to 0.
+    # This prevents inventory loss when agent is in certain states (recharging, inside buildings, etc.)
+    if inv:
+        state.energy = inv.get("energy", state.energy)
+        state.carbon = inv.get("carbon", state.carbon)
+        state.oxygen = inv.get("oxygen", state.oxygen)
+        state.germanium = inv.get("germanium", state.germanium)
+        state.silicon = inv.get("silicon", state.silicon)
+        state.hearts = inv.get("heart", state.hearts)
+        state.decoder = inv.get("decoder", state.decoder)
+
+        # Also update tech components if found
+        state.modulator = inv.get("modulator", state.modulator)
+        state.resonator = inv.get("resonator", state.resonator)
+        state.scrambler = inv.get("scrambler", state.scrambler)
 
     # DEBUG: Log every time inventory is updated from observation
     try:
@@ -215,18 +224,13 @@ def read_inventory_from_obs(
         import logging
         logger = logging.getLogger("HarvestPolicy.Agent0")
 
-        # Log ALL inventory updates, including resets to 0
+        # Log inventory updates
         logger.debug(f"  📦 INV_READ (step {step}, phase={phase}): found_inv={bool(inv)}, tokens_count={len([t for t in obs.tokens if 'inv:' in t.feature.name])}, C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon} H:{state.hearts}")
 
         if state.carbon > 0 or state.oxygen > 0 or state.germanium > 0 or state.silicon > 0 or state.hearts > 0:
             logger.warning(f"  📦 INVENTORY UPDATE (step {step}, phase={phase}): C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon} H:{state.hearts}")
-        elif inv:  # Had inventory in tokens but now 0 - this is suspicious!
-            logger.error(f"  ❌ INVENTORY LOST! (step {step}, phase={phase}): Had tokens but state now 0!")
-    except (AttributeError, KeyError, TypeError) as e:
+    except (AttributeError, KeyError, TypeError):
         pass
-    state.modulator = inv.get("modulator", 0)
-    state.resonator = inv.get("resonator", 0)
-    state.scrambler = inv.get("scrambler", 0)
 
 
 def parse_observation(
