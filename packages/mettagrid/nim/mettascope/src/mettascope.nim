@@ -55,12 +55,6 @@ proc parseUrlParams() =
   let url = parseUrl(window.url)
   commandLineReplay = url.query["replay"]
 
-proc savePanelLayout*() =
-  ## Save the current panel layout to config.
-  var config = loadConfig()
-  config.panelLayout = serializeArea(rootArea)
-  saveConfig(config)
-
 proc replaySwitch(replay: string) =
   ## Load the replay.
   case common.playMode
@@ -213,12 +207,6 @@ proc onFrame() =
     window.cursor = sk.cursor
 
 proc initMettascope*() =
-  ## TODO: Remove these callbacks.
-  ## Set the save panel layout callback.
-  savePanelLayoutCallback = savePanelLayout
-  ## Set the save UI state callback.
-  saveUIStateCallback = saveUIState
-
   window.onFrame = onFrame
 
   window.onResize = proc() =

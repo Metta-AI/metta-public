@@ -138,3 +138,9 @@ proc saveUIState*() =
   config.settings.showObservations = settings.showObservations
   config.settings.lockFocus = settings.lockFocus
   saveConfig(config)
+
+proc savePanelLayout*() =
+  ## Save the current panel layout to config.
+  var config = loadConfig()
+  config.panelLayout = serializeArea(rootArea)
+  saveConfig(config)

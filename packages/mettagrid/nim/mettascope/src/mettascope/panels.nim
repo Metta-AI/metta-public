@@ -3,31 +3,9 @@
 import
   std/[sequtils, strformat],
   bumpy, chroma, windy, boxy, silky,
-  common
-
-# Save panel layout callback - will be set by mettascope
-var savePanelLayoutCallback*: proc()
+  ./[common, configs]
 
 type
-  AreaLayout* = enum
-    Horizontal
-    Vertical
-
-  Area* = ref object
-    layout*: AreaLayout
-    areas*: seq[Area]
-    panels*: seq[Panel]
-    split*: float32
-    selectedPanelNum*: int
-    rect*: Rect # Calculated during draw
-
-  PanelDraw = proc(panel: Panel, frameId: string, contentPos: Vec2, contentSize: Vec2)
-
-  Panel* = ref object
-    name*: string
-    parentArea*: Area
-    draw*: PanelDraw
-
   ZoomInfo* = ref object
     ## Used to track the zoom state of a world map and others.
     rect*: IRect
@@ -179,7 +157,6 @@ proc snapToPixels(rect: Rect): Rect =
   rect(rect.x.int.float32, rect.y.int.float32, rect.w.int.float32, rect.h.int.float32)
 
 var
-  rootArea*: Area
   dragArea: Area # For resizing splits
   dragPanel: Panel # For moving panels
   dropHighlight: Rect
@@ -228,17 +205,6 @@ proc removeBlankAreas*(area: Area) =
 
     for subarea in area.areas:
       removeBlankAreas(subarea)
-
-proc getPanelByName*(area: Area, name: string): Panel =
-  ## Get a panel by name from the given area and its subareas. Returns nil if not found.
-  for panel in area.panels:
-    if panel.name == name:
-      return panel
-  for subarea in area.areas:
-    let panel = getPanelByName(subarea, name)
-    if panel != nil:
-      return panel
-  return nil
 
 proc addPanel*(area: Area, name: string, draw: PanelDraw) =
   ## Add a panel to the area.
@@ -498,8 +464,7 @@ proc drawPanels*() =
   if dragArea != nil:
     if not window.buttonDown[MouseLeft]:
       dragArea = nil
-      if savePanelLayoutCallback != nil:
-        savePanelLayoutCallback()
+      savePanelLayout()
     else:
       if dragArea.layout == Horizontal:
         sk.cursor = Cursor(kind: ResizeUpDownCursor)
@@ -540,8 +505,7 @@ proc drawPanels*() =
             targetArea.areas[1].movePanels(targetArea.panels)
 
         rootArea.removeBlankAreas()
-        if savePanelLayoutCallback != nil:
-          savePanelLayoutCallback()
+        savePanelLayout()
       dragPanel = nil
     else:
       # Dragging
