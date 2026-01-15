@@ -137,6 +137,9 @@ class PhaseExecutor:
             Validated (action, reason) tuple - may return different action if obstacle detected
         """
         if not obs or not obs.tokens:
+            # DEBUG: Log when validation skipped due to missing observation
+            if state.step_count % 100 == 0:  # Log every 100 steps to avoid spam
+                self._logger.debug(f"  ⚠️  VALIDATION SKIPPED: No observation tokens (step {state.step_count})")
             return action, reason
 
         # Extract direction from action
@@ -162,24 +165,33 @@ class PhaseExecutor:
         target_obs_r = agent_obs_r + dr
         target_obs_c = agent_obs_c + dc
 
-        # CRITICAL: Only check for WALLS, not extractors/stations!
-        # Agents need to TRY moving into extractors/stations to use them (move fails but triggers onUse)
-        # We should ONLY prevent walking into actual walls that serve no purpose
-        is_wall = False
+        # CRITICAL: Check for WALLS and OTHER AGENTS!
+        # - Walls: Block completely (no purpose)
+        # - Other agents: Block completely (collision)
+        # - Stations/extractors: ALLOW (agents use them by moving into them - triggers onUse)
+        is_blocked = False
+        blocking_type = None
+        target_tags = []
+
         for tok in obs.tokens:
             if tok.feature.name == "tag" and tok.location == (target_obs_r, target_obs_c):
                 tag_name = self.tag_names.get(tok.value, "").lower()
+                target_tags.append(tag_name)
                 if "wall" in tag_name:
-                    is_wall = True
-                    break
+                    is_blocked = True
+                    blocking_type = "wall"
+                elif "agent" in tag_name:
+                    is_blocked = True
+                    blocking_type = "agent"
 
-        if not is_wall:
-            # Target is not a wall - allow the move
+        if not is_blocked:
+            # Allow move - empty, station, or extractor (stations/extractors trigger onUse)
             return action, reason
 
         # Target is a wall! Find an alternative direction that's not blocked
+        target_desc = ", ".join(target_tags) if target_tags else "wall"
         self._logger.warning(
-            f"  🚫 WALL BLOCKED: Attempted {direction} into wall at obs({target_obs_r}, {target_obs_c}), "
+            f"  🚫 BLOCKED: Attempted {direction} into {target_desc} at obs({target_obs_r}, {target_obs_c}), "
             f"finding alternative direction"
         )
 
@@ -197,28 +209,28 @@ class PhaseExecutor:
             alt_target_r = agent_obs_r + alt_dr
             alt_target_c = agent_obs_c + alt_dc
 
-            # Check if this alternative is also a wall
-            alt_is_wall = False
+            # Check if this alternative is also blocked (wall or agent)
+            alt_is_blocked = False
             for tok in obs.tokens:
                 if tok.feature.name == "tag" and tok.location == (alt_target_r, alt_target_c):
-                    tag_name = self.tag_names.get(tok.value, "").lower()
-                    if "wall" in tag_name:
-                        alt_is_wall = True
+                    alt_tag_name = self.tag_names.get(tok.value, "").lower()
+                    if "wall" in alt_tag_name or "agent" in alt_tag_name:
+                        alt_is_blocked = True
                         break
 
-            if not alt_is_wall:
+            if not alt_is_blocked:
                 # Found a clear alternative!
                 self._logger.info(
-                    f"  ✅ OBSTACLE AVOID: Switched from {direction} to {alt_dir} to avoid obstacle"
+                    f"  ✅ OBSTACLE AVOID: Switched from {direction} to {alt_dir} to avoid {blocking_type}"
                 )
-                return f"move_{alt_dir}", f"obstacle_avoid_{alt_dir}_was_{direction}_{reason}"
+                return f"move_{alt_dir}", f"avoid_{blocking_type}_{alt_dir}_was_{direction}_{reason}"
 
-        # All directions blocked or we're surrounded by obstacles
-        # Return noop instead of trying to move into an obstacle
+        # All directions blocked by walls
+        # Return noop instead of trying to move into a wall
         self._logger.warning(
-            f"  ⚠️  SURROUNDED: All directions blocked by obstacles, using noop"
+            f"  ⚠️  SURROUNDED BY WALLS: All directions blocked by walls, using noop"
         )
-        return "noop", f"surrounded_by_obstacles_was_{reason}"
+        return "noop", f"surrounded_by_walls_was_{reason}"
 
     def _find_assembler_obs_relative(self, obs: "AgentObservation") -> Optional[tuple[int, int]]:
         """Find assembler in observation, returning OBSERVATION-RELATIVE position.
@@ -281,7 +293,9 @@ class PhaseExecutor:
         if not obs.tokens:
             return False
 
-        impassable_keywords = ["wall", "charger", "assembler", "chest", "extractor"]
+        # CRITICAL: Include "agent" to prevent moving into other agents!
+        # This was causing 40%+ move failures when validation redirected into teammates.
+        impassable_keywords = ["wall", "charger", "assembler", "chest", "extractor", "agent"]
 
         for tok in obs.tokens:
             if tok.feature.name == "tag" and tok.location == (obs_r, obs_c):
@@ -643,10 +657,19 @@ class PhaseExecutor:
         direction_name = direction_names[state.nav.search_pattern_direction_idx]
         dr, dc = direction_deltas[state.nav.search_pattern_direction_idx]
 
-        # Check if direction is blocked using observation
+        # Check if direction is blocked by obstacles during navigation
+        # CRITICAL: During navigation, avoid walls AND extractors/stations
+        # (Only allow moving into them when explicitly trying to use them)
         check_r = obs_center + dr
         check_c = obs_center + dc
-        is_blocked = self._is_obs_cell_impassable(obs, check_r, check_c)
+        is_blocked = False
+        for tok in obs.tokens:
+            if tok.feature.name == "tag" and tok.location == (check_r, check_c):
+                tag_name = self.tag_names.get(tok.value, "").lower()
+                # Block walls, extractors, stations during navigation
+                if any(x in tag_name for x in ["wall", "extractor", "assembler", "chest", "charger"]):
+                    is_blocked = True
+                    break
 
         # If blocked, try alternative directions
         if is_blocked:
@@ -662,9 +685,16 @@ class PhaseExecutor:
                 alt_check_r = obs_center + alt_dr
                 alt_check_c = obs_center + alt_dc
 
-                alt_blocked = self._is_obs_cell_impassable(obs, alt_check_r, alt_check_c)
+                # Check if alternative is also blocked
+                alt_is_blocked = False
+                for tok in obs.tokens:
+                    if tok.feature.name == "tag" and tok.location == (alt_check_r, alt_check_c):
+                        alt_tag_name = self.tag_names.get(tok.value, "").lower()
+                        if any(x in alt_tag_name for x in ["wall", "extractor", "assembler", "chest", "charger"]):
+                            alt_is_blocked = True
+                            break
 
-                if not alt_blocked:
+                if not alt_is_blocked:
                     direction_name = alt_name
                     self._logger.info(f"  🔍 SEARCH PATTERN: Using alternative direction {alt_name}")
                     # Don't update pattern state - just skip this step
@@ -874,12 +904,22 @@ class PhaseExecutor:
                     else:
                         preferred_directions = ["east", "north", "south", "west"]
 
-                # Try directions in order, skipping blocked ones
+                # Try directions in order, avoiding obstacles during navigation
                 for direction in preferred_directions:
                     dr, dc = direction_offsets[direction]
                     target_r = obs_hr + dr
                     target_c = obs_wr + dc
-                    if not self._is_obs_cell_impassable(obs, target_r, target_c):
+
+                    # Check if direction has obstacles (walls, extractors, stations)
+                    is_blocked = False
+                    for tok in obs.tokens:
+                        if tok.feature.name == "tag" and tok.location == (target_r, target_c):
+                            tag_name = self.tag_names.get(tok.value, "").lower()
+                            if any(x in tag_name for x in ["wall", "extractor", "assembler", "chest", "charger"]):
+                                is_blocked = True
+                                break
+
+                    if not is_blocked:
                         return self._make_move(state, obs, direction, f"compass_nav_to_center_{direction}")
 
                 # All directions blocked - noop
@@ -1179,7 +1219,14 @@ class PhaseExecutor:
         # The 11x11 observation window is ground truth - validate all moves against it.
         # This prevents 40%+ move failures from pathfinding routes through visible walls.
         if action.startswith("move_") or action in ["north", "south", "east", "west"]:
+            original_action = action
             action, reason = self._validate_move_against_observation(state, obs, action, reason)
+
+            # Debug logging: track what validation did
+            if action == "noop" and original_action != "noop":
+                self._logger.info(f"  🛑 VALIDATION BLOCKED: {original_action} → noop (surrounded)")
+            elif action != original_action:
+                self._logger.info(f"  🔄 VALIDATION REDIRECT: {original_action} → {action}")
 
         return action, reason
 
