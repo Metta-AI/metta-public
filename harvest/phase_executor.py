@@ -162,16 +162,24 @@ class PhaseExecutor:
         target_obs_r = agent_obs_r + dr
         target_obs_c = agent_obs_c + dc
 
-        # Check if target cell is impassable (wall, charger, assembler, chest, extractor, etc.)
-        is_blocked = self._is_obs_cell_impassable(obs, target_obs_r, target_obs_c)
+        # CRITICAL: Only check for WALLS, not extractors/stations!
+        # Agents need to TRY moving into extractors/stations to use them (move fails but triggers onUse)
+        # We should ONLY prevent walking into actual walls that serve no purpose
+        is_wall = False
+        for tok in obs.tokens:
+            if tok.feature.name == "tag" and tok.location == (target_obs_r, target_obs_c):
+                tag_name = self.tag_names.get(tok.value, "").lower()
+                if "wall" in tag_name:
+                    is_wall = True
+                    break
 
-        if not is_blocked:
-            # Target is clear or not visible - allow the move
+        if not is_wall:
+            # Target is not a wall - allow the move
             return action, reason
 
-        # Target is blocked! Find an alternative direction that's not blocked
+        # Target is a wall! Find an alternative direction that's not blocked
         self._logger.warning(
-            f"  🚫 BLOCKED: Attempted {direction} into impassable cell at obs({target_obs_r}, {target_obs_c}), "
+            f"  🚫 WALL BLOCKED: Attempted {direction} into wall at obs({target_obs_r}, {target_obs_c}), "
             f"finding alternative direction"
         )
 
@@ -189,10 +197,16 @@ class PhaseExecutor:
             alt_target_r = agent_obs_r + alt_dr
             alt_target_c = agent_obs_c + alt_dc
 
-            # Check if this alternative is also blocked
-            alt_blocked = self._is_obs_cell_impassable(obs, alt_target_r, alt_target_c)
+            # Check if this alternative is also a wall
+            alt_is_wall = False
+            for tok in obs.tokens:
+                if tok.feature.name == "tag" and tok.location == (alt_target_r, alt_target_c):
+                    tag_name = self.tag_names.get(tok.value, "").lower()
+                    if "wall" in tag_name:
+                        alt_is_wall = True
+                        break
 
-            if not alt_blocked:
+            if not alt_is_wall:
                 # Found a clear alternative!
                 self._logger.info(
                     f"  ✅ OBSTACLE AVOID: Switched from {direction} to {alt_dir} to avoid obstacle"
@@ -239,7 +253,9 @@ class PhaseExecutor:
 
         return None
 
-    def _is_obs_cell_impassable(self, obs: "AgentObservation", obs_r: int, obs_c: int) -> bool:
+    def _is_obs_cell_impassable(
+        self, obs: "AgentObservation", obs_r: int, obs_c: int, state: Optional[HarvestState] = None
+    ) -> bool:
         """Check if a cell in the observation is impassable.
 
         A cell is impassable if it contains:
@@ -253,21 +269,19 @@ class PhaseExecutor:
             obs: Current observation
             obs_r: Observation row
             obs_c: Observation column
+            state: Optional state for O(1) lookup via parsed_tokens
 
         Returns:
             True if cell is impassable, False if traversable
         """
+        # O(1) position lookup if parsed_tokens available
+        if state is not None and state.parsed_tokens is not None:
+            return state.parsed_tokens.is_position_blocked(obs_r, obs_c)
+
         if not obs.tokens:
             return False
 
-        # Impassable object types
-        impassable_keywords = [
-            "wall",
-            "charger",
-            "assembler",
-            "chest",
-            "extractor",  # Catches carbon_extractor, oxygen_extractor, etc.
-        ]
+        impassable_keywords = ["wall", "charger", "assembler", "chest", "extractor"]
 
         for tok in obs.tokens:
             if tok.feature.name == "tag" and tok.location == (obs_r, obs_c):

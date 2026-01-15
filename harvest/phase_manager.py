@@ -360,27 +360,16 @@ class PhaseManager:
         if has_resources:
             # Check if assembler is temporarily blacklisted due to timeout
             if state.assembler_blocked_until_step > state.step_count:
-                # CRITICAL FIX: Only clear blacklist if position confidence is reasonable
-                # If position is completely lost (< 0.05), agent needs to recover position first
-                # before attempting crafting again. Otherwise creates infinite ASSEMBLE→timeout→GATHER loop.
+                # CRITICAL FIX: Always clear blacklist when agent has all resources!
+                # Compass navigation in ASSEMBLE phase can handle low position confidence.
+                # Blocking ASSEMBLE entry prevents crafting on large maps where confidence → 0.
+                steps_remaining = state.assembler_blocked_until_step - state.step_count
                 position_confidence = state.belief.position.confidence if state.belief else 0.0
-                if position_confidence >= 0.05:
-                    # Position confidence is reasonable - give agent another chance
-                    steps_remaining = state.assembler_blocked_until_step - state.step_count
-                    self._logger.warning(
-                        f"  🔓 UNBLOCKING ASSEMBLER: Had all resources and position_conf={position_confidence:.2f}, "
-                        f"clearing {steps_remaining}-step blacklist to allow crafting!"
-                    )
-                    state.assembler_blocked_until_step = 0
-                else:
-                    # Position too uncertain - keep blacklist and let agent recover position first
-                    steps_remaining = state.assembler_blocked_until_step - state.step_count
-                    self._logger.warning(
-                        f"  🔒 KEEPING ASSEMBLER BLACKLISTED: Has all resources but position_conf={position_confidence:.2f} "
-                        f"too low. Staying in GATHER for {steps_remaining} steps to recover position."
-                    )
-                    # Stay in GATHER to recover position - don't enter ASSEMBLE yet
-                    return HarvestPhase.GATHER
+                self._logger.warning(
+                    f"  🔓 UNBLOCKING ASSEMBLER: Has all resources (position_conf={position_confidence:.2f}), "
+                    f"clearing {steps_remaining}-step blacklist to allow crafting with compass navigation!"
+                )
+                state.assembler_blocked_until_step = 0
 
             if state.discovery.stations.assembler is not None:
                 # Check if assembler position is uncertain
