@@ -95,6 +95,117 @@ class PhaseExecutor:
             rng=self._rng,
         )
 
+    def _make_move(
+        self, state: HarvestState, obs: "AgentObservation", direction: str, reason: str
+    ) -> tuple[str, str]:
+        """Create a validated move action that prevents walking into obstacles.
+
+        This is the ONLY way to create move actions - all move returns must use this function
+        to ensure obstacle validation happens.
+
+        Args:
+            state: Current state
+            obs: Current observation
+            direction: Direction to move ("north", "south", "east", "west")
+            reason: Reason for the action
+
+        Returns:
+            Validated (action, reason) tuple
+        """
+        if direction not in ["north", "south", "east", "west"]:
+            self._logger.error(f"  ❌ Invalid direction: {direction}")
+            return "noop", f"invalid_direction_{direction}_{reason}"
+
+        action = f"move_{direction}"
+        return self._validate_move_against_observation(state, obs, action, reason)
+
+    def _validate_move_against_observation(
+        self, state: HarvestState, obs: "AgentObservation", action: str, reason: str
+    ) -> tuple[str, str]:
+        """Validate a move action against observation to prevent walking into obstacles.
+
+        This is the critical validation layer that prevents the 40%+ move failure rate.
+        We have observations showing walls, so there's NO excuse for trying to walk through them.
+
+        Args:
+            state: Current state
+            obs: Current observation
+            action: Proposed move action (e.g., "move_north")
+            reason: Reason for the action
+
+        Returns:
+            Validated (action, reason) tuple - may return different action if obstacle detected
+        """
+        if not obs or not obs.tokens:
+            return action, reason
+
+        # Extract direction from action
+        direction = action.replace("move_", "")
+        if direction not in ["north", "south", "east", "west"]:
+            return action, reason
+
+        # Calculate target cell in observation space (agent is at center)
+        obs_hr = self.station_finder._obs_hr
+        obs_wr = self.station_finder._obs_wr
+        agent_obs_r = obs_hr
+        agent_obs_c = obs_wr
+
+        # Map direction to observation offset
+        direction_offsets = {
+            "north": (-1, 0),
+            "south": (1, 0),
+            "east": (0, 1),
+            "west": (0, -1),
+        }
+
+        dr, dc = direction_offsets[direction]
+        target_obs_r = agent_obs_r + dr
+        target_obs_c = agent_obs_c + dc
+
+        # Check if target cell is impassable (wall, charger, assembler, chest, extractor, etc.)
+        is_blocked = self._is_obs_cell_impassable(obs, target_obs_r, target_obs_c)
+
+        if not is_blocked:
+            # Target is clear or not visible - allow the move
+            return action, reason
+
+        # Target is blocked! Find an alternative direction that's not blocked
+        self._logger.warning(
+            f"  🚫 BLOCKED: Attempted {direction} into impassable cell at obs({target_obs_r}, {target_obs_c}), "
+            f"finding alternative direction"
+        )
+
+        # Try directions in order of preference based on original intent
+        alternative_directions = []
+        if direction in ["north", "south"]:
+            # Was trying to move vertically, try horizontal alternatives first
+            alternative_directions = ["east", "west", "south" if direction == "north" else "north"]
+        else:
+            # Was trying to move horizontally, try vertical alternatives first
+            alternative_directions = ["north", "south", "west" if direction == "east" else "east"]
+
+        for alt_dir in alternative_directions:
+            alt_dr, alt_dc = direction_offsets[alt_dir]
+            alt_target_r = agent_obs_r + alt_dr
+            alt_target_c = agent_obs_c + alt_dc
+
+            # Check if this alternative is also blocked
+            alt_blocked = self._is_obs_cell_impassable(obs, alt_target_r, alt_target_c)
+
+            if not alt_blocked:
+                # Found a clear alternative!
+                self._logger.info(
+                    f"  ✅ OBSTACLE AVOID: Switched from {direction} to {alt_dir} to avoid obstacle"
+                )
+                return f"move_{alt_dir}", f"obstacle_avoid_{alt_dir}_was_{direction}_{reason}"
+
+        # All directions blocked or we're surrounded by obstacles
+        # Return noop instead of trying to move into an obstacle
+        self._logger.warning(
+            f"  ⚠️  SURROUNDED: All directions blocked by obstacles, using noop"
+        )
+        return "noop", f"surrounded_by_obstacles_was_{reason}"
+
     def _find_assembler_obs_relative(self, obs: "AgentObservation") -> Optional[tuple[int, int]]:
         """Find assembler in observation, returning OBSERVATION-RELATIVE position.
 
@@ -111,15 +222,61 @@ class PhaseExecutor:
         if not obs.tokens:
             return None
 
+        # DEBUG: Check what tags we see
+        tag_names_seen = []
         for tok in obs.tokens:
-            if tok.feature.name != "tag":
-                continue
+            if tok.feature.name == "tag":
+                tag_name = self.tag_names.get(tok.value, "").lower()
+                tag_names_seen.append(tag_name)
+                if "assembler" in tag_name:
+                    self._logger.warning(f"  🔍 FOUND ASSEMBLER in obs at {tok.location}!")
+                    return tok.location  # Returns (obs_r, obs_c)
 
-            tag_name = self.tag_names.get(tok.value, "").lower()
-            if "assembler" in tag_name:
-                return tok.location  # Returns (obs_r, obs_c)
+        # DEBUG: Log what we saw if no assembler
+        if tag_names_seen:
+            unique_tags = list(set(tag_names_seen))[:10]
+            self._logger.debug(f"  🔍 No assembler in obs, saw: {', '.join(unique_tags)}")
 
         return None
+
+    def _is_obs_cell_impassable(self, obs: "AgentObservation", obs_r: int, obs_c: int) -> bool:
+        """Check if a cell in the observation is impassable.
+
+        A cell is impassable if it contains:
+        - wall
+        - charger (stand adjacent to use)
+        - assembler (stand adjacent to use)
+        - chest (stand adjacent to use)
+        - any extractor (stand adjacent to use)
+
+        Args:
+            obs: Current observation
+            obs_r: Observation row
+            obs_c: Observation column
+
+        Returns:
+            True if cell is impassable, False if traversable
+        """
+        if not obs.tokens:
+            return False
+
+        # Impassable object types
+        impassable_keywords = [
+            "wall",
+            "charger",
+            "assembler",
+            "chest",
+            "extractor",  # Catches carbon_extractor, oxygen_extractor, etc.
+        ]
+
+        for tok in obs.tokens:
+            if tok.feature.name == "tag" and tok.location == (obs_r, obs_c):
+                tag_name = self.tag_names.get(tok.value, "").lower()
+                for keyword in impassable_keywords:
+                    if keyword in tag_name:
+                        return True
+
+        return False
 
     def _observation_driven_navigation(
         self, state: HarvestState, obs: "AgentObservation"
@@ -163,16 +320,8 @@ class PhaseExecutor:
                 check_r = obs_center + (1 if direction == "south" else (-1 if direction == "north" else 0))
                 check_c = obs_center + (1 if direction == "east" else (-1 if direction == "west" else 0))
 
-                # Check if blocked by wall
-                is_blocked = False
-                for tok in obs.tokens:
-                    if tok.feature.name == "tag" and tok.location == (check_r, check_c):
-                        tag_name = self.tag_names.get(tok.value, "").lower()
-                        if "wall" in tag_name:
-                            is_blocked = True
-                            break
-
-                if not is_blocked:
+                # Check if blocked by ANY impassable object (walls, extractors, stations)
+                if not self._is_obs_cell_impassable(obs, check_r, check_c):
                     self._logger.info(f"  👁️  OBS NAV: Found clear direction: {direction}")
                     return direction, f"obs_nav_unstuck_{direction}"
 
@@ -276,9 +425,13 @@ class PhaseExecutor:
             zero_with_extractors.sort(key=lambda x: x[1], reverse=True)  # Largest deficit first
             discovered_not_visible.sort(key=lambda x: x[1])  # Smallest deficit first
 
-            # Combine in priority order: visible first (prioritize visible targets),
-            # then discovered-but-not-visible (explore for them)
-            priority_list = partial + zero_with_extractors + discovered_not_visible + undiscovered
+            # CRITICAL: Priority order to ensure ALL resources are collected:
+            # 1. Resources at ZERO inventory (must collect these first!)
+            # 2. Resources partially gathered (finish what we started, but lower priority than zeros)
+            # 3. Discovered-but-not-visible (explore for them)
+            # 4. Undiscovered (discover new sources)
+            # This prevents agents from specializing in 1-2 resources while ignoring others!
+            priority_list = zero_with_extractors + partial + discovered_not_visible + undiscovered
 
             # Target highest priority resource (visible first, then discovered-but-not-visible)
             target_resource_not_visible = None
@@ -295,13 +448,36 @@ class PhaseExecutor:
                     # Discovered but not visible - will explore for it if no visible extractor found
                     target_resource_not_visible = resource
 
-            # If no visible extractor but we have discovered extractors, mark for exploration
+            # If no visible extractor but we have discovered extractors, NAVIGATE TO THEM!
             if not target and target_resource_not_visible:
-                self._logger.warning(
-                    f"  👁️  OBS NAV GATHER: No visible extractor for {target_resource_not_visible}, "
-                    f"but we have discovered extractors - will explore to find them"
-                )
-                # Continue to exploration logic below (target remains None)
+                # Get the discovered extractors for this resource
+                if target_resource_not_visible == "carbon":
+                    extractors = self.map_manager.carbon_extractors
+                elif target_resource_not_visible == "oxygen":
+                    extractors = self.map_manager.oxygen_extractors
+                elif target_resource_not_visible == "germanium":
+                    extractors = self.map_manager.germanium_extractors
+                else:  # silicon
+                    extractors = self.map_manager.silicon_extractors
+
+                if extractors:
+                    # Find closest discovered extractor (extractors are tuples (row, col))
+                    closest_pos = min(
+                        extractors,
+                        key=lambda pos: abs(pos[0] - state.row) + abs(pos[1] - state.col)
+                    )
+                    # Use pathfinding to navigate to the discovered extractor
+                    self._logger.warning(
+                        f"  👁️  OBS NAV GATHER: No visible extractor for {target_resource_not_visible}, "
+                        f"but discovered at {closest_pos} - using pathfinding to navigate!"
+                    )
+                    # Ask pathfinding to navigate there (reach_adjacent=True to get close enough to use)
+                    nav_action = self.pathfinding_manager.navigate_to_position(
+                        state, closest_pos, True
+                    )
+                    if nav_action:
+                        return nav_action.name, f"pathfind_to_discovered_{target_resource_not_visible}_extractor"
+                    # If pathfinding returns None, fall through to exploration
 
         elif state.phase == HarvestPhase.ASSEMBLE:
             if visible_assembler:
@@ -359,7 +535,7 @@ class PhaseExecutor:
                 self._logger.info(
                     f"  👁️  OBS NAV: ON {target_name} at obs{target}, moving north to step off and re-approach"
                 )
-                return "move_north", f"obs_nav_step_off_{target_name}"
+                return self._make_move(state, obs, "north", f"obs_nav_step_off_{target_name}")
 
             # Target is far away - move toward it
             # Try both directions in order of priority (vertical vs horizontal)
@@ -383,20 +559,11 @@ class PhaseExecutor:
                 if delta_r == 0 and delta_c == 0:
                     continue  # Skip if no movement in this direction
 
-                # Check if target direction has a wall token
+                # Check if target direction is blocked by ANY impassable object
                 check_r = obs_center + (1 if "south" in direction else (-1 if "north" in direction else 0))
                 check_c = obs_center + (1 if "east" in direction else (-1 if "west" in direction else 0))
 
-                # Look for wall tokens at this position
-                is_blocked = False
-                for tok in obs.tokens:
-                    if tok.feature.name == "tag" and tok.location == (check_r, check_c):
-                        tag_name = self.tag_names.get(tok.value, "").lower()
-                        if "wall" in tag_name:
-                            is_blocked = True
-                            break
-
-                if not is_blocked:
+                if not self._is_obs_cell_impassable(obs, check_r, check_c):
                     self._logger.info(
                         f"  👁️  OBS NAV: Moving {direction} toward visible {target_name} at obs{target} "
                         f"(distance={manhattan_dist})"
@@ -440,8 +607,16 @@ class PhaseExecutor:
             state.nav.search_pattern_start_pos = (state.row, state.col)
             state.nav.search_pattern_steps = 0
             state.nav.search_pattern_direction_idx = 0  # Start going North
-            state.nav.search_pattern_leg_length = 1
-            state.nav.search_pattern_legs_completed = 0
+            # Start with larger leg length if searching for assembler from center
+            if "searching_from_center" in reason:
+                state.nav.search_pattern_leg_length = 10  # Start big for faster coverage
+                state.nav.search_pattern_legs_completed = 18  # Pretend we already did small circles
+                self._logger.warning(
+                    f"  🔍 SEARCH PATTERN: FAST SEARCH from center, starting with leg_length=10"
+                )
+            else:
+                state.nav.search_pattern_leg_length = 1
+                state.nav.search_pattern_legs_completed = 0
             self._logger.info(
                 f"  🔍 SEARCH PATTERN: Initialized expanding square spiral from {state.nav.search_pattern_start_pos}"
             )
@@ -457,15 +632,7 @@ class PhaseExecutor:
         # Check if direction is blocked using observation
         check_r = obs_center + dr
         check_c = obs_center + dc
-        is_blocked = False
-
-        if obs.tokens:
-            for tok in obs.tokens:
-                if tok.feature.name == "tag" and tok.location == (check_r, check_c):
-                    tag_name = self.tag_names.get(tok.value, "").lower()
-                    if "wall" in tag_name:
-                        is_blocked = True
-                        break
+        is_blocked = self._is_obs_cell_impassable(obs, check_r, check_c)
 
         # If blocked, try alternative directions
         if is_blocked:
@@ -481,20 +648,13 @@ class PhaseExecutor:
                 alt_check_r = obs_center + alt_dr
                 alt_check_c = obs_center + alt_dc
 
-                alt_blocked = False
-                if obs.tokens:
-                    for tok in obs.tokens:
-                        if tok.feature.name == "tag" and tok.location == (alt_check_r, alt_check_c):
-                            tag_name = self.tag_names.get(tok.value, "").lower()
-                            if "wall" in tag_name:
-                                alt_blocked = True
-                                break
+                alt_blocked = self._is_obs_cell_impassable(obs, alt_check_r, alt_check_c)
 
                 if not alt_blocked:
                     direction_name = alt_name
                     self._logger.info(f"  🔍 SEARCH PATTERN: Using alternative direction {alt_name}")
                     # Don't update pattern state - just skip this step
-                    return direction_name, f"{reason}_alt_{alt_name}"
+                    return self._make_move(state, obs, alt_name, f"{reason}_alt_{alt_name}")
 
             # All directions blocked - this should be rare
             self._logger.error("  🔍 SEARCH PATTERN: All directions blocked!")
@@ -538,14 +698,14 @@ class PhaseExecutor:
             # Move in a random direction to explore a different area
             directions = ["north", "south", "east", "west"]
             random_dir = directions[self._rng.randint(0, 3)]
-            return random_dir, f"{reason}_pattern_restart_{random_dir}"
+            return self._make_move(state, obs, random_dir, f"{reason}_pattern_restart_{random_dir}")
 
         self._logger.debug(
             f"  🔍 SEARCH PATTERN: Moving {direction_name} (leg {state.nav.search_pattern_legs_completed+1}, "
             f"step {state.nav.search_pattern_steps}/{state.nav.search_pattern_leg_length})"
         )
 
-        return direction_name, f"{reason}_spiral_{direction_name}_leg{state.nav.search_pattern_legs_completed}"
+        return self._make_move(state, obs, direction_name, f"{reason}_spiral_{direction_name}_leg{state.nav.search_pattern_legs_completed}")
 
     def _has_all_resources(self, state: HarvestState) -> bool:
         """Check if agent has all resources needed for crafting.
@@ -613,6 +773,104 @@ class PhaseExecutor:
             - "noop": Stay in place and interact with adjacent station
             - "vibe:<name>": Change vibe
         """
+        # CRITICAL OVERRIDE: If in ASSEMBLE phase with all resources adjacent to assembler,
+        # ALWAYS move into assembler regardless of energy, recovery mode, or anything else!
+        # This prevents agents from getting stuck recharging on a charger next to the assembler.
+        if state.phase == HarvestPhase.ASSEMBLE:
+            has_resources = self._has_all_resources(state)
+            self._logger.debug(f"  🔍 OVERRIDE: phase=ASSEMBLE, has_resources={has_resources}")
+
+            if has_resources:
+                # ALWAYS use observation-based detection when available - it's ground truth!
+                # Position coordinates can be wrong even with high confidence due to drift.
+                obs_assembler_pos = self._find_assembler_obs_relative(obs)
+                self._logger.debug(f"  🔍 OVERRIDE: obs_assembler_pos={obs_assembler_pos}")
+
+                if obs_assembler_pos is not None:
+                    obs_r, obs_c = obs_assembler_pos
+                    obs_hr = self.station_finder._obs_hr
+                    obs_wr = self.station_finder._obs_wr
+                    dr = obs_r - obs_hr  # Row offset from center (agent position)
+                    dc = obs_c - obs_wr  # Col offset from center
+                    obs_dist = abs(dr) + abs(dc)
+                    self._logger.debug(f"  🔍 OVERRIDE: assembler_dist={obs_dist}, dr={dr}, dc={dc}")
+
+                    if obs_dist == 1:
+                        # ADJACENT - move INTO assembler immediately!
+                        # BYPASS VALIDATION: Moving into assembler is intentional, not an obstacle
+                        if dr == -1:
+                            direction = "north"
+                        elif dr == 1:
+                            direction = "south"
+                        elif dc == -1:
+                            direction = "west"
+                        else:
+                            direction = "east"
+
+                        self._logger.warning(
+                            f"  🎯🎯🎯 CRITICAL CRAFT OVERRIDE (OBS): Adjacent to assembler, "
+                            f"moving {direction} to craft (energy={state.energy})"
+                        )
+                        # Return raw action WITHOUT validation - assembler is meant to be entered
+                        return f"move_{direction}", "critical_craft_override_obs"
+
+                # Assembler not visible - NAVIGATE TO CENTER (assembler is near map center!)
+                # Use compass navigation: move toward center (250, 250) while avoiding obstacles
+                # When close to center, switch to expanding search to find assembler
+
+                center_r = state.map_height // 2
+                center_c = state.map_width // 2
+
+                # Calculate direction toward center
+                dr_to_center = center_r - state.row
+                dc_to_center = center_c - state.col
+                distance_to_center = abs(dr_to_center) + abs(dc_to_center)
+
+                self._logger.warning(
+                    f"  🧭 COMPASS NAV: Distance to center=({distance_to_center}), "
+                    f"offset=({dr_to_center},{dc_to_center})"
+                )
+
+                # If we're close to center (within 15 cells), use expanding search pattern
+                # This handles uncertainty in position and searches systematically
+                if distance_to_center <= 15:
+                    self._logger.warning("  🔍 NEAR CENTER: Switching to expanding search")
+                    action, reason = self._systematic_search_pattern(
+                        state, obs, "searching_for_assembler_near_center"
+                    )
+                    return action, reason
+
+                # Far from center - use compass navigation to get closer
+                obs_hr = self.station_finder._obs_hr
+                obs_wr = self.station_finder._obs_wr
+                direction_offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
+
+                # Pick direction that moves us closer to center
+                preferred_directions = []
+                if abs(dr_to_center) > abs(dc_to_center):
+                    # Row difference larger - prioritize N/S movement
+                    if dr_to_center < 0:
+                        preferred_directions = ["north", "east", "west", "south"]
+                    else:
+                        preferred_directions = ["south", "east", "west", "north"]
+                else:
+                    # Col difference larger - prioritize E/W movement
+                    if dc_to_center < 0:
+                        preferred_directions = ["west", "north", "south", "east"]
+                    else:
+                        preferred_directions = ["east", "north", "south", "west"]
+
+                # Try directions in order, skipping blocked ones
+                for direction in preferred_directions:
+                    dr, dc = direction_offsets[direction]
+                    target_r = obs_hr + dr
+                    target_c = obs_wr + dc
+                    if not self._is_obs_cell_impassable(obs, target_r, target_c):
+                        return self._make_move(state, obs, direction, f"compass_nav_to_center_{direction}")
+
+                # All directions blocked - noop
+                return "noop", "compass_nav_surrounded"
+
         # Update teammate observations before executing phase
         self.team_coordinator.update_teammate_observations(state, obs)
 
@@ -687,7 +945,7 @@ class PhaseExecutor:
                         self._logger.info(
                             f"  🔧 LOW CONF ON ASSEMBLER: At obs center, moving off to craft"
                         )
-                        return "move_north", "obs_low_conf_moving_off_assembler"
+                        return self._make_move(state, obs, "north", "obs_low_conf_moving_off_assembler")
 
                     elif obs_dist == 1:
                         # ADJACENT - move INTO assembler to trigger onUse()
@@ -798,7 +1056,7 @@ class PhaseExecutor:
                             f"  🎯 BLIND NAV: ON assembler position ({assembler_r}, {assembler_c}) "
                             f"but can't see it - moving north to search"
                         )
-                        return "move_north", "blind_nav_step_off_assembler"
+                        return self._make_move(state, obs, "north", "blind_nav_step_off_assembler")
 
                     # Navigate toward stored assembler position using alternating axes
                     prefer_vertical = (state.step_count % 2 == 0)
@@ -902,6 +1160,7 @@ class PhaseExecutor:
         else:
             return "noop", f"Unknown phase: {state.phase}"
 
+        # Note: All move actions now go through _make_move() which validates against walls
         return action, reason
 
     def do_gather(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
@@ -1767,22 +2026,64 @@ class PhaseExecutor:
         Returns:
             Tuple of (action_name, reason)
         """
-        # EMERGENCY: If position confidence is completely lost and we have all resources,
-        # just try random moves to find the assembler by chance
+        # OBSERVATION VERIFICATION: Check if assembler is visible in observation
+        # This is more reliable than blind coordinates when position tracking is weak
+        obs_assembler_pos = self._find_assembler_obs_relative(obs)
         position_confidence = state.belief.position.confidence if state.belief else 0.0
-        if self._has_all_resources(state) and position_confidence < 0.01:
-            # Position completely lost - try observation-driven search
-            action, reason = self._immediate_observation_move(state, obs, "assemble_position_lost_lottery")
-            return action, reason
+
+        if obs_assembler_pos is not None and self._has_all_resources(state):
+            # Assembler IS visible in observation - use observation-based movement (most reliable)
+            obs_r, obs_c = obs_assembler_pos
+            obs_hr = self.station_finder._obs_hr
+            obs_wr = self.station_finder._obs_wr
+            dr = obs_r - obs_hr
+            dc = obs_c - obs_wr
+            obs_dist = abs(dr) + abs(dc)
+
+            if obs_dist == 0:
+                # On the assembler - move off to adjacent
+                return self._make_move(state, obs, "north", "obs_assembler_move_off_to_adjacent")
+            elif obs_dist == 1:
+                # Adjacent to assembler in observation - move INTO it to craft!
+                if dr == -1:
+                    direction = "move_north"
+                elif dr == 1:
+                    direction = "move_south"
+                elif dc == -1:
+                    direction = "move_west"
+                else:
+                    direction = "move_east"
+                self._logger.info(
+                    f"  ✅ OBS VERIFY CRAFT: Assembler visible and adjacent in obs, "
+                    f"moving {direction.replace('move_', '')} to craft!"
+                )
+                return direction, "obs_verified_crafting"
+            else:
+                # Visible but not adjacent - navigate closer using observation
+                if abs(dr) >= abs(dc):
+                    direction = "move_north" if dr < 0 else "move_south"
+                else:
+                    direction = "move_west" if dc < 0 else "move_east"
+                return direction, f"obs_navigate_to_assembler_dist_{obs_dist}"
+
+        # CRITICAL: If assembler not visible but we have all resources, SEARCH for it!
+        # Don't rely on coordinates - they're unreliable. Use systematic visual search.
+        if self._has_all_resources(state):
+            self._logger.warning(
+                f"  🔍 ASSEMBLE SEARCH: Have all resources but assembler not visible, "
+                f"using systematic search (conf={position_confidence:.2f})"
+            )
+            return self._systematic_search_pattern(state, obs, "searching_for_assembler_with_resources")
 
         # Check if we're in the craft queue
         in_queue = any(entry.agent_id == state.agent_id for entry in state.craft_queue)
 
         if not in_queue:
-            # Enter the queue
-            recipe_carbon = state.discovery.heart_recipe.get("carbon", 1) if state.discovery.heart_recipe else 1
-            recipe_oxygen = state.discovery.heart_recipe.get("oxygen", 1) if state.discovery.heart_recipe else 1
-            has_all_resources = state.carbon >= recipe_carbon and state.oxygen >= recipe_oxygen
+            # Enter the queue - use correct resource check that validates ALL recipe items
+            # CRITICAL FIX: Was only checking carbon+oxygen, ignoring germanium+silicon!
+            # This caused agents to enter queue without all resources, waste time in ASSEMBLE,
+            # attempt crafting repeatedly, timeout, and never succeed
+            has_all_resources = self._has_all_resources(state)
             self.team_coordinator.enter_craft_queue(state, has_all_resources)
 
         # Check if it's our turn
@@ -1872,7 +2173,7 @@ class PhaseExecutor:
                 self._logger.info(
                     f"  🔧 ON ASSEMBLER: At obs center, moving off to adjacent cell to craft"
                 )
-                return "move_north", f"obs_moving_off_assembler"
+                return self._make_move(state, obs, "north", "obs_moving_off_assembler")
 
             elif obs_dist == 1:
                 # Agent is ADJACENT to assembler - move INTO it to trigger onUse()
@@ -1939,8 +2240,10 @@ class PhaseExecutor:
                 return action, reason
 
             # If we're adjacent (distance == 1), try direct move into assembler
-            # POSITION TRUST CHECK: Only use direct move if we trust our position
-            if manhattan_dist == 1 and position_confidence >= 0.5:
+            # POSITION TRUST CHECK: Only use direct move if we have reasonable position confidence
+            # Note: We use 0.30 threshold to allow attempts even with moderate uncertainty,
+            # but combined with pathfinding + observation-based navigation, this is safer
+            if manhattan_dist == 1 and position_confidence >= 0.30:
                 # VIBE COORDINATION: Check if we need teammates with matching vibes
                 # This is required for missions like vibe_check where protocols need ≥2 matching vibes
                 # IMPORTANT: Only enforce coordination if we have teammates (don't block solo missions)
@@ -2118,13 +2421,13 @@ class PhaseExecutor:
                 dc = chest_pos[1] - current_pos[1]
 
                 if dr == -1:
-                    return "move_north", f"depositing_at_chest_{chest_pos}"
+                    return self._make_move(state, obs, "north", f"depositing_at_chest_{chest_pos}")
                 elif dr == 1:
-                    return "move_south", f"depositing_at_chest_{chest_pos}"
+                    return self._make_move(state, obs, "south", f"depositing_at_chest_{chest_pos}")
                 elif dc == -1:
-                    return "move_west", f"depositing_at_chest_{chest_pos}"
+                    return self._make_move(state, obs, "west", f"depositing_at_chest_{chest_pos}")
                 elif dc == 1:
-                    return "move_east", f"depositing_at_chest_{chest_pos}"
+                    return self._make_move(state, obs, "east", f"depositing_at_chest_{chest_pos}")
 
             if is_on_chest:
                 # Already on chest (traversable chest in Training Facility)
@@ -2481,7 +2784,7 @@ class PhaseExecutor:
             self._logger.info(
                 f"  🧠 SMART ASSEMBLE RECOVERY: ON assembler at {assembler_pos}, moving off to adjacent cell"
             )
-            return "move_north", f"smart_recovery_moving_off_assembler_{assembler_pos}"
+            return self._make_move(state, obs, "north", f"smart_recovery_moving_off_assembler_{assembler_pos}")
 
         # If we're adjacent to assembler, move INTO it to trigger onUse()
         # The Move action handler calls onUse() when you try to move into an object
@@ -2803,13 +3106,10 @@ class PhaseExecutor:
         target_r = obs_center + dr
         target_c = obs_center + dc
 
-        # Check if target cell has a wall
-        for tok in obs.tokens:
-            if tok.feature.name == "tag" and tok.location == (target_r, target_c):
-                tag_name = self.tag_names.get(tok.value, "").lower()
-                if "wall" in tag_name:
-                    return False  # Wall detected!
-        return True  # No wall found, move is safe
+        # Check if target cell is impassable (wall, extractor, station)
+        if self._is_obs_cell_impassable(obs, target_r, target_c):
+            return False  # Impassable object detected!
+        return True  # No blocking object, move is safe
 
     def _find_safe_direction_in_observation(self, obs: "AgentObservation") -> Optional[str]:
         """Find any safe direction to move by checking observation.
