@@ -1,32 +1,21 @@
 """Tests for export_docs.py nb_to_md (notebook to markdown) functionality."""
 
+import re
 import sys
 import tempfile
 from pathlib import Path
 
 import nbformat
-from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook, new_output
+from nbformat.v4 import new_code_cell, new_markdown_cell, new_output
+from typer.testing import CliRunner
 
 # Add scripts directory to path so we can import export_docs
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from export_docs import clean_notebook_metadata, convert_nb_to_md
+from export_docs import app, clean_notebook_metadata, convert_nb_to_md
+from test_export_docs_helpers import create_notebook
 
-def _create_notebook(*, cells: list[nbformat.NotebookNode]) -> nbformat.NotebookNode:
-    """Create a notebook with the given cells."""
-    nb = new_notebook()
-    nb.cells = cells
-    # Set kernel and language metadata so nbconvert outputs ```python instead of just ```
-    nb.metadata.kernelspec = {
-        "name": "python3",
-        "display_name": "Python 3",
-        "language": "python",
-    }
-    nb.metadata.language_info = {
-        "name": "python",
-        "file_extension": ".py",
-    }
-    return nb
+runner = CliRunner()
 
 
 def _export_and_read(*, nb: nbformat.NotebookNode, tmp_path: Path) -> tuple[str, Path]:
@@ -41,12 +30,15 @@ def _export_and_read(*, nb: nbformat.NotebookNode, tmp_path: Path) -> tuple[str,
     return md, files_dir
 
 
+# region Function tests
+
+
 def test_export_basic():
     """Test basic notebook export with code and markdown cells."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        nb = _create_notebook(
+        nb = create_notebook(
             cells=[
                 new_markdown_cell("# Hello World"),
                 new_code_cell("print('hello')"),
@@ -68,7 +60,7 @@ def test_export_hide_directive():
         hidden_cell = new_code_cell("#| hide\nsecret_code()")
         visible_cell = new_code_cell("visible_code()")
 
-        nb = _create_notebook(cells=[hidden_cell, visible_cell])
+        nb = create_notebook(cells=[hidden_cell, visible_cell])
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
 
         assert "secret_code" not in md
@@ -84,7 +76,7 @@ def test_export_hide_input_directive():
         # Add output to the cell
         cell.outputs = [new_output(output_type="stream", name="stdout", text="output text here")]
 
-        nb = _create_notebook(cells=[cell])
+        nb = create_notebook(cells=[cell])
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
 
         # Code should be hidden
@@ -102,7 +94,7 @@ def test_export_hide_output_directive():
         # Add output that should be hidden
         cell.outputs = [new_output(output_type="stream", name="stdout", text="hidden output")]
 
-        nb = _create_notebook(cells=[cell])
+        nb = create_notebook(cells=[cell])
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
 
         # Code should be shown (minus the directive line)
@@ -118,7 +110,7 @@ def test_export_collapse_input_directive():
 
         cell = new_code_cell("#| collapse-input\ncollapsed_code()")
 
-        nb = _create_notebook(cells=[cell])
+        nb = create_notebook(cells=[cell])
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
 
         # Code should be wrapped in details
@@ -136,7 +128,7 @@ def test_export_collapse_output_directive():
         cell = new_code_cell("#| collapse-output\nsome_code()")
         cell.outputs = [new_output(output_type="stream", name="stdout", text="collapsed output here")]
 
-        nb = _create_notebook(cells=[cell])
+        nb = create_notebook(cells=[cell])
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
 
         # Code should be visible normally
@@ -152,7 +144,7 @@ def test_export_empty_cells_removed():
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        nb = _create_notebook(
+        nb = create_notebook(
             cells=[
                 new_code_cell(""),  # Empty cell
                 new_code_cell("actual_code()"),
@@ -184,7 +176,7 @@ def test_export_image_output():
             )
         ]
 
-        nb = _create_notebook(cells=[cell])
+        nb = create_notebook(cells=[cell])
         md, files_dir = _export_and_read(nb=nb, tmp_path=tmp_path)
 
         # Markdown should reference image in the {stem}_files subdirectory
@@ -210,7 +202,7 @@ def test_export_multiple_images():
         cell2 = new_code_cell("plt.plot([4,5,6])")
         cell2.outputs = [new_output(output_type="display_data", data={"image/png": png_b64}, metadata={})]
 
-        nb = _create_notebook(cells=[cell1, cell2])
+        nb = create_notebook(cells=[cell1, cell2])
         md, files_dir = _export_and_read(nb=nb, tmp_path=tmp_path)
 
         # Both images should be referenced in markdown
@@ -236,7 +228,7 @@ def test_export_mixed_directives():
         # Add output to hide-input cell
         cells[3].outputs = [new_output(output_type="stream", name="stdout", text="result: 42")]
 
-        nb = _create_notebook(cells=cells)
+        nb = create_notebook(cells=cells)
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
 
         assert "# Introduction" in md
@@ -263,7 +255,7 @@ def test_export_execute_result():
             )
         ]
 
-        nb = _create_notebook(cells=[cell])
+        nb = create_notebook(cells=[cell])
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
 
         assert "1 + 1" in md
@@ -286,7 +278,7 @@ def test_export_cleans_metadata():
             )
         ]
 
-        nb = _create_notebook(cells=[cell])
+        nb = create_notebook(cells=[cell])
         notebook_path = tmp_path / "test.ipynb"
         nbformat.write(nb, notebook_path)
 
@@ -328,7 +320,7 @@ def test_export_hide_input_markdown_display():
             )
         ]
 
-        nb = _create_notebook(cells=[cell])
+        nb = create_notebook(cells=[cell])
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
 
         # Code should be hidden
@@ -339,8 +331,6 @@ def test_export_hide_input_markdown_display():
         assert "# Generated Heading" in md
 
         # Should NOT have empty code blocks (with or without language identifier)
-        import re
-
         # Match code blocks that are empty or contain only whitespace
         empty_code_block = re.search(r"```(?:python)?\s*```", md)
         assert not empty_code_block, f"Found empty code block in markdown:\n{md}"
@@ -356,7 +346,7 @@ def test_export_with_rerun_executes_notebook():
         # Explicitly no outputs - the notebook hasn't been run yet
         cell.outputs = []
 
-        nb = _create_notebook(cells=[cell])
+        nb = create_notebook(cells=[cell])
         notebook_path = tmp_path / "test.ipynb"
         nbformat.write(nb, notebook_path)
 
@@ -380,7 +370,7 @@ def test_export_without_rerun_preserves_existing_output():
         cell = new_code_cell("print('this would print something else if re-run')")
         cell.outputs = [new_output(output_type="stream", name="stdout", text="pre-existing output")]
 
-        nb = _create_notebook(cells=[cell])
+        nb = create_notebook(cells=[cell])
         notebook_path = tmp_path / "test.ipynb"
         nbformat.write(nb, notebook_path)
 
@@ -405,7 +395,7 @@ def test_export_without_rerun_no_output_when_not_run():
         cell = new_code_cell("x = 123 + 456\nprint(x)")
         cell.outputs = []
 
-        nb = _create_notebook(cells=[cell])
+        nb = create_notebook(cells=[cell])
         notebook_path = tmp_path / "test.ipynb"
         nbformat.write(nb, notebook_path)
 
@@ -423,13 +413,47 @@ def test_export_without_rerun_no_output_when_not_run():
         assert "579" not in md
 
 
+# endregion
+# region clean_notebook_metadata tests
+
+
+def test_clean_notebook_metadata_strips_execution_timestamps():
+    """Test that clean_notebook_metadata strips execution timestamps from cells."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        # Create a notebook with execution metadata (as would be added by jupyter execute)
+        nb = create_notebook(cells=[new_code_cell("print('hello')")])
+        nb.cells[0].metadata["execution"] = {
+            "iopub.execute_input": "2024-01-15T10:00:00.000000Z",
+            "iopub.status.busy": "2024-01-15T10:00:00.000000Z",
+            "iopub.status.idle": "2024-01-15T10:00:00.100000Z",
+            "shell.execute_reply": "2024-01-15T10:00:00.100000Z",
+        }
+        nb_path = tmp_path / "test.ipynb"
+        nbformat.write(nb, nb_path)
+
+        # Verify execution metadata is present before cleaning
+        nb_before = nbformat.read(nb_path, as_version=4)
+        assert "execution" in nb_before.cells[0].metadata
+
+        # Run clean_notebook_metadata
+        clean_notebook_metadata(nb_path=nb_path)
+
+        # Verify execution metadata is stripped
+        nb_after = nbformat.read(nb_path, as_version=4)
+        assert "execution" not in nb_after.cells[0].metadata, (
+            "clean_notebook_metadata should strip cell.metadata.execution timestamps"
+        )
+
+
 def test_clean_notebook_metadata_sets_gpu_accelerator():
     """Test that clean_notebook_metadata sets accelerator to GPU for Colab."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
         # Create a notebook without accelerator metadata
-        nb = _create_notebook(cells=[new_code_cell("print('hello')")])
+        nb = create_notebook(cells=[new_code_cell("print('hello')")])
         assert "accelerator" not in nb.metadata
 
         notebook_path = tmp_path / "test.ipynb"
@@ -441,3 +465,48 @@ def test_clean_notebook_metadata_sets_gpu_accelerator():
         # Read back and verify accelerator is set to GPU
         nb_after = nbformat.read(notebook_path, as_version=4)
         assert nb_after.metadata.get("accelerator") == "GPU"
+
+
+# endregion
+# region CLI tests
+
+
+def test_cli_nb_to_md_basic():
+    """Test nb-to-md command creates .md file."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        nb = create_notebook(
+            cells=[
+                new_markdown_cell("# Hello"),
+                new_code_cell("print('hello')"),
+            ]
+        )
+        nb_path = tmp_path / "test.ipynb"
+        nbformat.write(nb, nb_path)
+
+        result = runner.invoke(app, ["nb-to-md", str(nb_path), "--skip-rerun"])
+
+        assert result.exit_code == 0
+        assert "Exporting" in result.output
+
+        md_path = tmp_path / "test.md"
+        assert md_path.exists()
+        assert "# Hello" in md_path.read_text()
+
+
+def test_cli_nb_to_md_rejects_non_ipynb():
+    """Test nb-to-md command rejects non-.ipynb files."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        py_path = tmp_path / "test.py"
+        py_path.write_text("print('hello')")
+
+        result = runner.invoke(app, ["nb-to-md", str(py_path)])
+
+        assert result.exit_code == 1
+        assert "expected .ipynb" in result.output
+
+
+# endregion

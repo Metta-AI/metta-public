@@ -1,15 +1,25 @@
 """Tests for export_docs.py py_to_nb (Python percent format to notebook) functionality."""
 
+import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import nbformat
+from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook
+from typer.testing import CliRunner
 
 # Add scripts directory to path so we can import export_docs
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from export_docs import sync_py_to_nb
+from export_docs import app, sync_nb_to_py, sync_py_to_nb
+from test_export_docs_helpers import create_notebook, create_py_content
+
+runner = CliRunner()
+
+
+# region Function tests
 
 
 def test_py_to_nb_basic():
@@ -199,8 +209,6 @@ def test_py_to_nb_roundtrip():
     """Test that nb -> py -> nb preserves content."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
-        from export_docs import sync_nb_to_py
-        from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook
 
         # Create original notebook
         nb_orig = new_notebook()
@@ -238,3 +246,75 @@ def test_py_to_nb_roundtrip():
         assert "Test Title" in nb_result.cells[0].source
         assert "#| hide-input" in nb_result.cells[1].source
         assert "visible_code" in nb_result.cells[2].source
+
+
+# endregion
+# region CLI tests
+
+
+def test_cli_py_to_nb_basic():
+    """Test py-to-nb command creates .ipynb file."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        py_path = tmp_path / "test.py"
+        py_path.write_text(create_py_content())
+
+        result = runner.invoke(app, ["py-to-nb", str(py_path), "--skip-rerun"])
+
+        assert result.exit_code == 0
+        assert "Created" in result.output
+
+        nb_path = tmp_path / "test.ipynb"
+        assert nb_path.exists()
+
+
+def test_cli_py_to_nb_rejects_non_py():
+    """Test py-to-nb command rejects non-.py files."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        nb_path = tmp_path / "test.ipynb"
+        nb = create_notebook(cells=[])
+        nbformat.write(nb, nb_path)
+
+        result = runner.invoke(app, ["py-to-nb", str(nb_path)])
+
+        assert result.exit_code == 1
+        assert "expected .py" in result.output
+
+
+def test_cli_py_to_nb_rejects_missing_file():
+    """Test py-to-nb command rejects missing files."""
+    result = runner.invoke(app, ["py-to-nb", "/nonexistent/test.py"])
+
+    assert result.exit_code == 1
+    assert "not found" in result.output
+
+
+def test_cli_py_to_nb_prompts_on_newer_target():
+    """Test py-to-nb prompts when .ipynb file is newer than .py."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        # Create .py file
+        py_path = tmp_path / "test.py"
+        py_path.write_text(create_py_content())
+
+        # Create newer .ipynb file
+        nb = create_notebook(cells=[new_code_cell("newer_notebook_code()")])
+        nb_path = tmp_path / "test.ipynb"
+        nbformat.write(nb, nb_path)
+
+        # Make .ipynb file newer
+        time.sleep(0.1)
+        os.utime(nb_path, (time.time() + 100, time.time() + 100))
+
+        # Run py-to-nb, decline overwrite
+        result = runner.invoke(app, ["py-to-nb", str(py_path), "--skip-rerun"], input="n\n")
+
+        assert result.exit_code == 1
+        assert "newer" in result.output.lower() or "overwrite" in result.output.lower()
+
+
+# endregion
