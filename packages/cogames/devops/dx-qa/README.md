@@ -2,7 +2,7 @@
 
 ## What is DX QA?
 
-DX QA validates the **real user experience** — not just code paths. While unit tests and integration tests verify that
+DX QA validates the **real user experience** - not just code paths. While unit tests and integration tests verify that
 code works correctly in isolation, DX QA tests what happens when a user installs cogames from a wheel and tries to use
 it.
 
@@ -19,12 +19,12 @@ The user journey we validate:
 
 ## Two Loops, One Truth
 
-The BATS test suite (`dx-qa-test.bats`) is the **single source of truth**. Both environments run the same tests, but
-have different setup paths.
+The pytest test suite (`tests/dx_qa/test_dx_qa.py`) is the **single source of truth**. Both environments run the same
+tests, but have different setup paths.
 
 ### Inner Loop: Local Development
 
-**Purpose:** Fast iteration for Softmax developers. Build → clean install → test → teardown. No network, no registry
+**Purpose:** Fast iteration for Softmax developers. Build -> clean install -> test -> teardown. No network, no registry
 pollution.
 
 **When to use:** Before pushing changes, after modifying CLI commands, when adding new user-facing features.
@@ -53,14 +53,9 @@ docker run -v $(pwd)/dist:/dist cogames-dx-qa
 ### Prerequisites
 
 ```bash
-# One-time setup for Mac developers
-brew tap bats-core/bats-core
-brew install bats-core bats-support bats-assert  # BATS + helpers (installed separately!)
-pip install build twine                           # Package building tools
+# One-time setup
+pip install build twine pytest
 ```
-
-**Important:** `bats-core` alone does NOT include the assertion helpers. You must explicitly install `bats-support` and
-`bats-assert` from the bats-core tap.
 
 ### Running Locally
 
@@ -75,7 +70,7 @@ The script will:
 2. Validate package metadata with twine
 3. Create a clean virtual environment
 4. Install cogames from the local wheel (no network)
-5. Run the BATS test suite
+5. Run the pytest test suite
 6. Clean up the temporary environment
 
 ## Understanding Test Output
@@ -89,24 +84,20 @@ The script will:
 [3/5] Creating clean environment...
 [4/5] Installing from local wheel...
 [5/5] Running DX QA tests...
- ✓ cogames command is available
- ✓ cogames --help shows usage
- ✓ cogames version shows installed packages
- ...
+tests/dx_qa/test_dx_qa.py::TestInstallVerification::test_cogames_command_is_available PASSED
+tests/dx_qa/test_dx_qa.py::TestInstallVerification::test_cogames_help_shows_usage PASSED
+tests/dx_qa/test_dx_qa.py::TestInstallVerification::test_cogames_version_shows_installed_packages PASSED
+...
 === Local DX QA passed ===
 ```
 
 ### Failed Test
 
 ```
- ✗ cogames missions lists available missions
-   (in test file dx-qa-test.bats, line 87)
-     `assert_output --partial "training_facility"' failed
-
-   -- output does not contain substring --
-   substring : training_facility
-   output    : Error: No missions found
-   --
+FAILED tests/dx_qa/test_dx_qa.py::TestExplore::test_cogames_missions_lists_available_missions
+    AssertionError: Output does not contain 'training_facility'.
+    stdout: Error: No missions found
+    stderr:
 ```
 
 **What to do:** The error shows exactly what was expected vs. what happened. Check if:
@@ -117,29 +108,17 @@ The script will:
 
 ### Timing Data
 
-Each test logs timing information:
+Use `pytest --durations=0` to see timing for all tests:
 
 ```
-# [TIMING] cogames command is available: 0.15s
-# [TIMING] cogames --help shows usage: 0.23s
+========================= slowest durations =========================
+0.23s call     tests/dx_qa/test_dx_qa.py::TestInstallVerification::test_cogames_help_shows_usage
+0.15s call     tests/dx_qa/test_dx_qa.py::TestInstallVerification::test_cogames_command_is_available
 ```
 
-This data is collected for future SLO establishment. If a test consistently takes >5s, it may indicate a performance
-issue.
+If a test consistently takes >5s, it may indicate a performance issue.
 
 ## Common Issues
-
-### Missing BATS Helpers
-
-```
-load: cannot determine path to "bats-support/load"
-```
-
-**Fix:** Install BATS with helpers:
-
-```bash
-brew install bats-core
-```
 
 ### Missing System Libraries (CI)
 
@@ -179,51 +158,42 @@ the package fails.
 
 ## Adding New Tests
 
-When adding new CLI commands or features, add corresponding tests to `dx-qa-test.bats`.
+When adding new CLI commands or features, add corresponding tests to `tests/dx_qa/test_dx_qa.py`.
 
 ### Test Structure
 
-```bash
-@test "descriptive test name" {
-    # Run the command
-    run cogames your-command --flags
-
-    # Assert success (exit code 0)
-    assert_success
-
-    # Assert output contains expected content
-    assert_output --partial "expected text"
-}
+```python
+def test_cogames_new_command(self) -> None:
+    """Test that cogames new-command works."""
+    result = run_cogames("new-command", "--flag", "value")
+    result.assert_success()
+    result.assert_output_contains("expected text")
 ```
 
 ### Test Categories
 
-Tests are organized into stages matching the user journey:
+Tests are organized into classes matching the user journey:
 
-1. **Stage 1: Install Verification** - Command exists, help works
-2. **Stage 2: Explore** - Discovery commands (missions, variants, etc.)
-3. **Stage 3: Validate** - Configuration and environment checks
-4. **Stage 4: Play** - Core gameplay functionality
-5. **Stage 5: Create** - Policy and mission creation
-6. **Stage 6: Run** - Evaluation functionality
-7. **Error Handling** - Graceful error messages
+1. **TestInstallVerification** - Command exists, help works
+2. **TestExplore** - Discovery commands (missions, variants, etc.)
+3. **TestValidate** - Configuration and environment checks
+4. **TestPlay** - Core gameplay functionality
+5. **TestCreate** - Policy and mission creation
+6. **TestRun** - Evaluation functionality
+7. **TestErrorHandling** - Graceful error messages
 
-### BATS Assert Reference
+### Pytest Assert Reference
 
-```bash
-# Exit code assertions
-assert_success          # Exit code 0
-assert_failure          # Non-zero exit code
+```python
+# Using CommandResult helper methods
+result.assert_success()          # Exit code 0
+result.assert_failure()          # Non-zero exit code
+result.assert_output_contains("substring")  # Output contains
 
-# Output assertions
-assert_output "exact"   # Exact match
-assert_output --partial "substring"  # Contains
-assert_output --regexp "pattern"     # Regex match
-
-# Line assertions
-assert_line "exact line"
-assert_line --partial "substring"
-assert_line --index 0 "first line"
+# Standard pytest assertions
+assert result.returncode == 0
+assert "expected" in result.output
+assert result.duration < 5.0  # Performance check
 ```
 
 ## Directory Structure
@@ -231,10 +201,17 @@ assert_line --index 0 "first line"
 ```
 packages/cogames/devops/dx-qa/
 ├── README.md              # This file
-├── dx-qa-test.bats        # BATS test suite (shared between local and CI)
+├── conftest.py            # Pytest fixtures (copied to Docker)
+├── test_dx_qa.py          # Test suite (copied to Docker)
+├── __init__.py            # Package marker
 ├── run-dx-qa-local.sh     # Local dev wrapper script
 ├── Dockerfile.dx-qa       # CI container specification
 └── entrypoint.sh          # CI container entrypoint
+
+tests/dx_qa/               # Primary test location
+├── __init__.py
+├── conftest.py            # Pytest fixtures
+└── test_dx_qa.py          # Test suite
 ```
 
 ## CI Integration
@@ -245,12 +222,12 @@ built and run as a release gate.
 ### Integration Point
 
 ```yaml
-# In .github/workflows/release.yml (example)
+# In .github/workflows/release-cogames.yml
 - name: Run DX QA tests
   run: |
     docker build -f packages/cogames/devops/dx-qa/Dockerfile.dx-qa \
       -t cogames-dx-qa packages/cogames/devops/dx-qa/
-    docker run -v ${{ github.workspace }}/packages/cogames/dist:/dist cogames-dx-qa
+    docker run -v ${{ github.workspace }}/dist:/dist cogames-dx-qa
 ```
 
 ## Philosophy

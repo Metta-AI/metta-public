@@ -5,8 +5,7 @@
 # No network, no registry pollution.
 #
 # Prerequisites:
-#   brew install bats-core    # Includes bats-assert and bats-support
-#   pip install build twine
+#   pip install build twine pytest
 #
 # Usage:
 #   ./devops/dx-qa/run-dx-qa-local.sh
@@ -15,19 +14,9 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+REPO_ROOT="$(cd "$PROJECT_ROOT/../.." && pwd)"
 CLEAN_ENV="$PROJECT_ROOT/.dx-qa-env"
 DIST_DIR="$PROJECT_ROOT/dist"
-
-# Timing function for SLO data collection
-time_step() {
-  local step_name="$1"
-  local start_time="$2"
-  local end_time
-  end_time=$(date +%s.%N)
-  local duration
-  duration=$(echo "$end_time - $start_time" | bc 2> /dev/null || echo "N/A")
-  echo "[TIMING] $step_name: ${duration}s"
-}
 
 echo "=== cogames Local DX QA ==="
 echo "Project root: $PROJECT_ROOT"
@@ -52,10 +41,6 @@ trap cleanup EXIT
 check_prerequisites() {
   local missing=()
 
-  if ! command -v bats &> /dev/null; then
-    missing+=("bats (install with: brew install bats-core)")
-  fi
-
   if ! python -c "import build" &> /dev/null 2>&1; then
     missing+=("build (install with: pip install build)")
   fi
@@ -71,7 +56,6 @@ check_prerequisites() {
     done
     echo ""
     echo "Install all prerequisites with:"
-    echo "  brew install bats-core"
     echo "  pip install build twine"
     exit 1
   fi
@@ -80,32 +64,25 @@ check_prerequisites() {
 check_prerequisites
 
 # 1. Build the package
-step_start=$(date +%s.%N)
 echo "[1/5] Building package..."
 cd "$PROJECT_ROOT"
 rm -rf "$DIST_DIR"
 python -m build --outdir "$DIST_DIR" 2>&1
-time_step "Build package" "$step_start"
 
 # 2. Validate package metadata
-step_start=$(date +%s.%N)
 echo ""
 echo "[2/5] Checking package with twine..."
 twine check "$DIST_DIR"/*
-time_step "Twine check" "$step_start"
 
 # 3. Create clean venv
-step_start=$(date +%s.%N)
 echo ""
 echo "[3/5] Creating clean environment..."
 rm -rf "$CLEAN_ENV"
 python -m venv "$CLEAN_ENV"
 # shellcheck disable=SC1091
 source "$CLEAN_ENV/bin/activate"
-time_step "Create venv" "$step_start"
 
 # 4. Install from local wheel (no index = no network)
-step_start=$(date +%s.%N)
 echo ""
 echo "[4/5] Installing from local wheel..."
 # Find the wheel file
@@ -116,14 +93,22 @@ if [ -z "$WHEEL_FILE" ]; then
 fi
 echo "Installing: $WHEEL_FILE"
 pip install "$WHEEL_FILE"
-time_step "Install wheel" "$step_start"
 
-# 5. Run BATS tests
-step_start=$(date +%s.%N)
+# Also install pytest in the clean environment
+pip install pytest
+
+# 5. Run pytest tests
 echo ""
 echo "[5/5] Running DX QA tests..."
-bats "$SCRIPT_DIR/dx-qa-test.bats"
-time_step "BATS tests" "$step_start"
+# Copy test files to a temp location since the venv doesn't have the full repo
+TEST_TMP=$(mktemp -d)
+cp -r "$REPO_ROOT/tests/dx_qa" "$TEST_TMP/"
+mkdir -p "$TEST_TMP/tests"
+touch "$TEST_TMP/tests/__init__.py"
+mv "$TEST_TMP/dx_qa" "$TEST_TMP/tests/"
+
+cd "$TEST_TMP"
+pytest tests/dx_qa/ -v --durations=0
 
 echo ""
 echo "=== Local DX QA passed ==="
