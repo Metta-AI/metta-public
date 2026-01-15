@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-"""Export Jupyter notebooks to GFM markdown with directive support.
+"""
+Sync cogames docs between .ipynb, .py, and .md formats.
 
-Uses nbconvert for robust output handling, with a custom preprocessor for directives.
+Commands available:
+  - nb_to_py: Convert notebook to .py percent format (strips outputs, keeps code)
+  - py_to_nb: Convert .py to notebook (runs notebook by default to populate outputs)
+  - nb_to_md: Export a single notebook to markdown (reruns notebook by default to update outputs)
+  - all: Resyncs README and tutorials/ .py/.ipynb files with each other and exports to markdown
 
 Directives (first line of code cell):
   #| hide            - skip entire cell (code + output)
@@ -10,7 +15,7 @@ Directives (first line of code cell):
   #| collapse-input  - wrap code in <details>
   #| collapse-output - wrap output in <details>
 
-Tests for this file are in tests/test_export_docs.py in the cogames package.
+Tests for this file are in tests/test_export_docs_*.py
 """
 
 import subprocess
@@ -19,16 +24,40 @@ from typing import Annotated, TypedDict
 
 import typer
 import nbformat
+import jupytext
 from nbconvert import MarkdownExporter
 from nbconvert.preprocessors import Preprocessor, TagRemovePreprocessor
 from nbstripout import strip_output
 
-app = typer.Typer(help="Export Jupyter notebooks to GitHub-flavored markdown.")
+app = typer.Typer(help="Sync cogames docs between .ipynb, .py, and .md formats")
 
 
-# region Define directive preprocessor.
+# region Misc notebook helpers.
 
-class DirectivePreprocessor(Preprocessor):
+def run_notebook(*, nb_path: Path) -> None:
+    """Execute notebook in place."""
+    typer.echo(f"  Executing {nb_path.name}...")
+    result = subprocess.run(
+        ["jupyter", "execute", str(nb_path), "--inplace"],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        typer.echo(f"  Error: notebook execution failed: {result.stderr}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"  Executed {nb_path.name}")
+
+
+def clean_notebook_metadata(*, nb_path: Path) -> None:
+    """Strip metadata (execution counts, cell IDs) but keep outputs."""
+    nb = nbformat.read(nb_path, as_version=4)
+    strip_output(nb, keep_output=True, keep_count=False, keep_id=False)
+    nbformat.write(nb, nb_path)
+
+
+# endregion
+# region Convert nb -> md with nbconvert.
+class _DirectivePreprocessor(Preprocessor):
     """Process #| directives in code cells."""
 
     def preprocess_cell(self, cell, resources, index):
@@ -98,7 +127,7 @@ class DirectivePreprocessor(Preprocessor):
         return nb, resources
 
 
-def post_process_collapse(*, md: str, nb: nbformat.NotebookNode) -> str:
+def _post_process_collapse(*, md: str, nb: nbformat.NotebookNode) -> str:
     """Wrap collapsed cells in <details> tags."""
 
     # Build list of (collapse_input, collapse_output) for each code cell that has visible code.
@@ -194,31 +223,6 @@ def post_process_collapse(*, md: str, nb: nbformat.NotebookNode) -> str:
 
     return "\n".join(result)
 
-# endregion
-# region Define export function.
-
-def _run_notebook(*, nb_path: Path) -> None:
-    """Execute notebook in place."""
-    typer.echo(f"  Executing {nb_path.name}...")
-    result = subprocess.run(
-        ["jupyter", "execute", str(nb_path), "--inplace"],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        typer.echo(f"  Warning: notebook execution failed: {result.stderr}", err=True)
-        raise typer.Exit(1)
-    typer.echo(f"  Done! Executed {nb_path.name}")
-
-
-def _clean_notebook_metadata(*, nb_path: Path) -> None:
-    """Strip metadata (execution counts, cell IDs) but keep outputs."""
-    nb = nbformat.read(nb_path, as_version=4)
-    strip_output(nb, keep_output=True, keep_count=False, keep_id=False)
-    nbformat.write(nb, nb_path)
-    typer.echo(f"  Cleaned metadata from {nb_path.name}")
-
-
 class NotebookResources(TypedDict):
     """Resources returned by nbconvert."""
     outputs: dict[str, bytes]
@@ -232,7 +236,7 @@ def _get_notebook_output(*, nb_path: Path) -> tuple[str, NotebookResources]:
     output_files_dir = f"{nb_path.stem}_files"
 
     exporter = MarkdownExporter()
-    exporter.register_preprocessor(DirectivePreprocessor, enabled=True)
+    exporter.register_preprocessor(_DirectivePreprocessor, enabled=True)
 
     # Register TagRemovePreprocessor to properly hide input for #| hide-input cells.
     # This removes the code block entirely rather than leaving an empty code block.
@@ -246,8 +250,8 @@ def _get_notebook_output(*, nb_path: Path) -> tuple[str, NotebookResources]:
     })
 
     # Run preprocessor again on nb to set collapse metadata (nbconvert modifies a copy internally).
-    DirectivePreprocessor().preprocess(nb=nb, resources={})
-    md = post_process_collapse(md=md, nb=nb)
+    _DirectivePreprocessor().preprocess(nb=nb, resources={})
+    md = _post_process_collapse(md=md, nb=nb)
 
     return md, resources
 
@@ -267,13 +271,12 @@ def _write_notebook_output(*, to_dir: Path, name: str, md: str, resources: Noteb
     # Write markdown.
     output_path = to_dir / f"{name}.md"
     output_path.write_text(md)
-    typer.echo(f"  Wrote to {output_path}")
 
-def export_notebook(*, nb_path: Path, should_rerun: bool) -> None:
-    """Export a single notebook to markdown in the same directory."""
+def convert_nb_to_md(*, nb_path: Path, should_rerun: bool) -> None:
+    """Export a notebook to markdown in the same directory."""
 
     if should_rerun:
-        _run_notebook(nb_path=nb_path)
+        run_notebook(nb_path=nb_path)
 
     md, resources = _get_notebook_output(nb_path=nb_path)
 
@@ -284,18 +287,111 @@ def export_notebook(*, nb_path: Path, should_rerun: bool) -> None:
         resources=resources
     )
 
-    _clean_notebook_metadata(nb_path=nb_path)
+    clean_notebook_metadata(nb_path=nb_path)
 
 
 # endregion
-# region Define Typer app.
+# region Convert nb <> py with jupytext.
+
+def _confirm_overwrite_if_newer(*, source: Path, target: Path) -> bool:
+    """If target is newer than source, prompt for confirmation. Return True to proceed."""
+    if not source.exists():
+        typer.echo(f"Error: source file {source} does not exist", err=True)
+        raise typer.Exit(1)
+
+    if target.exists() and target.stat().st_mtime > source.stat().st_mtime:
+        return typer.confirm(f"{target.name} is newer than {source.name}. Overwrite?")
+
+    return True
+
+
+def sync_nb_to_py(*, nb_path: Path, py_path: Path) -> None:
+    """Convert .ipynb to .py percent format using jupytext."""
+    if not _confirm_overwrite_if_newer(source=nb_path, target=py_path):
+        typer.echo(f"  Aborting entire operation", err=True)
+        raise typer.Exit(1)
+
+    nb = jupytext.read(nb_path)
+    jupytext.write(nb, py_path, fmt="py:percent")
+
+
+def sync_py_to_nb(*, py_path: Path, nb_path: Path, should_rerun: bool) -> None:
+    """Convert .py to .ipynb using jupytext, optionally execute."""
+    if not _confirm_overwrite_if_newer(source=py_path, target=nb_path):
+        typer.echo(f"  Aborting entire operation", err=True)
+        raise typer.Exit(1)
+
+    nb = jupytext.read(py_path)
+    jupytext.write(nb, nb_path)
+
+    if should_rerun:
+        run_notebook(nb_path=nb_path)
+
+    clean_notebook_metadata(nb_path=nb_path)
+
+
+# endregion
+# region Three way nb, py, md sync.
+
+def _sync_nb_with_py(*, py_path: Path, nb_path: Path, should_rerun: bool) -> bool:
+    """Sync .py/.ipynb with each other based on mtime. Returns whether notebook was re-run."""
+
+    if py_path.exists() and nb_path.exists():
+        if py_path.stat().st_mtime > nb_path.stat().st_mtime:
+            typer.echo(f"  {py_path.name} is newer, syncing to .ipynb...")
+            sync_py_to_nb(py_path=py_path, nb_path=nb_path, should_rerun=should_rerun)
+            typer.echo(f"  Synced {py_path.name} → {nb_path.name}")
+            return should_rerun
+
+        elif nb_path.stat().st_mtime > py_path.stat().st_mtime:
+            typer.echo(f"  {nb_path.name} is newer, syncing to .py...")
+            sync_nb_to_py(nb_path=nb_path, py_path=py_path)
+            typer.echo(f"  Synced {nb_path.name} → {py_path.name}")
+            return False
+
+        else:
+            typer.echo(f"  {py_path.name} and {nb_path.name} are the same age, no sync needed")
+            return False
+
+    elif py_path.exists():
+        typer.echo(f"  Only {py_path.name} exists, creating .ipynb...")
+        sync_py_to_nb(py_path=py_path, nb_path=nb_path, should_rerun=should_rerun)
+        typer.echo(f"  Created {nb_path.name}")
+        return should_rerun
+
+    elif nb_path.exists():
+        typer.echo(f"  Only {nb_path.name} exists, creating .py...")
+        sync_nb_to_py(nb_path=nb_path, py_path=py_path)
+        typer.echo(f"  Created {py_path.name}")
+        return False
+
+    else:
+        typer.echo(f"  Error: neither {py_path.name} nor {nb_path.name} exist", err=True)
+        raise typer.Exit(1)
+
+
+def sync_nb_with_py_and_convert_to_md(*, stem_path: Path, should_rerun: bool) -> None:
+    """Sync .py/.ipynb with each other based on mtime, then export to .md."""
+    py_path = stem_path.with_suffix(".py")
+    nb_path = stem_path.with_suffix(".ipynb")
+
+    did_rerun = _sync_nb_with_py(py_path=py_path, nb_path=nb_path, should_rerun=should_rerun)
+
+    typer.echo(f"  Exporting {nb_path.name} to markdown...")
+    should_rerun_again = should_rerun and not did_rerun
+    convert_nb_to_md(nb_path=nb_path, should_rerun=should_rerun_again)
+    typer.echo(f"  Exported {nb_path.name} → {nb_path.stem}.md")
+
+
+# endregion
+# region Define Typer commands.
 
 @app.command()
-def file(
+def nb_to_md(
     nb_path: Annotated[Path, typer.Argument(help="Path to .ipynb file")],
     skip_rerun: Annotated[bool, typer.Option("--skip-rerun", help="Skip re-running notebook")] = False,
 ):
-    """Export a single notebook to markdown."""
+    """Convert .ipynb to .md (reruns notebook by default to update outputs)."""
 
     if not nb_path.exists():
         typer.echo(f"Error: {nb_path} not found", err=True)
@@ -305,43 +401,84 @@ def file(
         raise typer.Exit(1)
 
     typer.echo(f"Exporting {nb_path.name}...")
-    export_notebook(nb_path=nb_path, should_rerun=not skip_rerun)
-    typer.echo(f"Done! Exported {nb_path.name}")
+    convert_nb_to_md(nb_path=nb_path, should_rerun=not skip_rerun)
+
+
+@app.command()
+def nb_to_py(
+    nb_path: Annotated[Path, typer.Argument(help="Path to .ipynb file")],
+):
+    """Convert notebook to .py percent format (strips outputs, keeps code)."""
+
+    if not nb_path.exists():
+        typer.echo(f"Error: {nb_path} not found", err=True)
+        raise typer.Exit(1)
+    if nb_path.suffix != ".ipynb":
+        typer.echo(f"Error: expected .ipynb file, got {nb_path.suffix}", err=True)
+        raise typer.Exit(1)
+
+    py_path = nb_path.with_suffix(".py")
+    typer.echo(f"Converting {nb_path.name} to .py...")
+    sync_nb_to_py(nb_path=nb_path, py_path=py_path)
+    typer.echo(f"Created {py_path.name}")
+
+
+@app.command()
+def py_to_nb(
+    py_path: Annotated[Path, typer.Argument(help="Path to .py file")],
+    skip_rerun: Annotated[bool, typer.Option("--skip-rerun", help="Skip re-running notebook")] = False,
+):
+    """Convert .py percent format to .ipynb (runs notebook by default to populate outputs)."""
+
+    if not py_path.exists():
+        typer.echo(f"Error: {py_path} not found", err=True)
+        raise typer.Exit(1)
+    if py_path.suffix != ".py":
+        typer.echo(f"Error: expected .py file, got {py_path.suffix}", err=True)
+        raise typer.Exit(1)
+
+    nb_path = py_path.with_suffix(".ipynb")
+    typer.echo(f"Converting {py_path.name} to .ipynb...")
+    sync_py_to_nb(py_path=py_path, nb_path=nb_path, should_rerun=not skip_rerun)
+    typer.echo(f"Created {nb_path.name}")
 
 
 @app.command()
 def all(
     skip_rerun: Annotated[bool, typer.Option("--skip-rerun", help="Skip re-running notebooks")] = False,
 ):
-    """Export README.ipynb and all notebooks in tutorials/ folder."""
+    """Resyncs README and tutorials/ .py/.ipynb files with each other and exports to markdown."""
     should_rerun = not skip_rerun
 
     cogames_root_path = Path(__file__).resolve().parent.parent
-    nb_paths: list[Path] = []
+    stem_paths: list[Path] = []
 
-    readme_nb_path = cogames_root_path / "README.ipynb"
-    if readme_nb_path.exists():
-        nb_paths.append(readme_nb_path)
-    else:
-        typer.echo(f"Warning: {readme_nb_path} not found, skipping", err=True)
-
-    docs_dir_path = cogames_root_path / "tutorials"
-    if docs_dir_path.exists():
-        nb_paths.extend(sorted(docs_dir_path.glob("*.ipynb")))
-    else:
-        typer.echo(f"Warning: {docs_dir_path} not found, skipping", err=True)
-
-    if len(nb_paths) == 0:
-        typer.echo("No notebooks found to export", err=True)
+    # README at root
+    readme_stem = cogames_root_path / "README"
+    stem_paths.append(readme_stem)
+    if not readme_stem.with_suffix(".ipynb").exists() and not readme_stem.with_suffix(".py").exists():
+        typer.echo("Error: Neither README.ipynb nor README.py found", err=True)
         raise typer.Exit(1)
 
-    typer.echo(f"Found {len(nb_paths)} notebook(s) to export")
+    # Tutorials directory
+    tutorials_dir = cogames_root_path / "tutorials"
+    if not tutorials_dir.exists():
+        typer.echo("Error: tutorials/ directory not found", err=True)
+        raise typer.Exit(1)
+    stem_paths.extend(sorted({
+        path.with_suffix("")
+        for pattern in ["*.ipynb", "*.py"]
+        for path in tutorials_dir.glob(pattern)
+    }))
 
-    for nb_path in nb_paths:
-        typer.echo(f"Exporting {nb_path.relative_to(cogames_root_path)}...")
-        export_notebook(nb_path=nb_path, should_rerun=should_rerun)
+    typer.echo(f"Found {len(stem_paths)} notebook(s) to process")
 
-    typer.echo(f"Done! Exported {len(nb_paths)} notebook(s)")
+    for stem_path in stem_paths:
+        stem_path_relative = stem_path.relative_to(cogames_root_path)
+        typer.echo(f"Processing {stem_path_relative}...")
+        sync_nb_with_py_and_convert_to_md(stem_path=stem_path, should_rerun=should_rerun)
+
+    typer.echo(f"Done! Processed {len(stem_paths)} notebook(s)")
 
 
 if __name__ == "__main__":

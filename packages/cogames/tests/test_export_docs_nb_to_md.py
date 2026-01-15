@@ -1,4 +1,4 @@
-"""Tests for export_docs.py notebook-to-markdown export functionality."""
+"""Tests for export_docs.py nb_to_md (notebook to markdown) functionality."""
 
 import sys
 import tempfile
@@ -10,7 +10,7 @@ from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook, new_outp
 # Add scripts directory to path so we can import export_docs
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from export_docs import export_notebook
+from export_docs import convert_nb_to_md
 
 def _create_notebook(*, cells: list[nbformat.NotebookNode]) -> nbformat.NotebookNode:
     """Create a notebook with the given cells."""
@@ -33,7 +33,7 @@ def _export_and_read(*, nb: nbformat.NotebookNode, tmp_path: Path) -> tuple[str,
     """Save notebook, export it, and return the markdown content and files directory."""
     notebook_path = tmp_path / "test.ipynb"
     nbformat.write(nb, notebook_path)
-    export_notebook(nb_path=notebook_path, should_rerun=False)
+    convert_nb_to_md(nb_path=notebook_path, should_rerun=False)
 
     md_path = tmp_path / "test.md"
     md = md_path.read_text()
@@ -292,7 +292,7 @@ def test_export_cleans_metadata():
         notebook_path = tmp_path / "test.ipynb"
         nbformat.write(nb, notebook_path)
 
-        export_notebook(nb_path=notebook_path, should_rerun=False)
+        convert_nb_to_md(nb_path=notebook_path, should_rerun=False)
 
         # Read back the notebook
         nb_after = nbformat.read(notebook_path, as_version=4)
@@ -360,7 +360,7 @@ def test_export_with_rerun_executes_notebook():
         nbformat.write(nb, notebook_path)
 
         # Export with should_rerun=True - this should execute the notebook
-        export_notebook(nb_path=notebook_path, should_rerun=True)
+        convert_nb_to_md(nb_path=notebook_path, should_rerun=True)
 
         # Read the exported markdown
         md_path = tmp_path / "test.md"
@@ -386,7 +386,7 @@ def test_export_without_rerun_preserves_existing_output():
         nbformat.write(nb, notebook_path)
 
         # Export with should_rerun=False - should NOT execute
-        export_notebook(nb_path=notebook_path, should_rerun=False)
+        convert_nb_to_md(nb_path=notebook_path, should_rerun=False)
 
         # Read the exported markdown
         md_path = tmp_path / "test.md"
@@ -411,7 +411,7 @@ def test_export_without_rerun_no_output_when_not_run():
         nbformat.write(nb, notebook_path)
 
         # Export with should_rerun=False - should NOT execute
-        export_notebook(nb_path=notebook_path, should_rerun=False)
+        convert_nb_to_md(nb_path=notebook_path, should_rerun=False)
 
         # Read the exported markdown
         md_path = tmp_path / "test.md"
