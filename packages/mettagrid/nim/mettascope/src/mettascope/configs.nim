@@ -1,4 +1,4 @@
-import windy, jsony, panels, tables, common
+import windy, jsony, panels, common
 
 type
   SettingsConfig* = object
@@ -49,20 +49,19 @@ proc serializeArea*(area: Area): AreaLayoutConfig =
   for subArea in area.areas:
     result.areas.add(serializeArea(subArea))
 
-type PanelDrawProc = proc(panel: Panel, frameId: string, contentPos: Vec2, contentSize: Vec2)
-
-proc deserializeArea*(config: AreaLayoutConfig, panelDrawMap: Table[string, PanelDrawProc]): Area =
+proc deserializeArea*(config: AreaLayoutConfig, referenceArea: Area): Area =
   ## Rebuild an Area tree from a config format.
   result = Area()
   result.selectedPanelNum = config.selectedPanelNum
 
   for name in config.panelNames:
-    if panelDrawMap.hasKey(name):
-      let panel = Panel(name: name, parentArea: result, draw: panelDrawMap[name])
+    let referencePanel = getPanelByName(referenceArea, name)
+    if referencePanel != nil:
+      let panel = Panel(name: name, parentArea: result, draw: referencePanel.draw)
       result.panels.add(panel)
 
   for subConfig in config.areas:
-    let subArea = deserializeArea(subConfig, panelDrawMap)
+    let subArea = deserializeArea(subConfig, referenceArea)
     result.areas.add(subArea)
 
   if result.panels.len > 0 and result.areas.len > 0:

@@ -141,16 +141,6 @@ proc drawMinimap(panel: Panel, frameId: string, contentPos: Vec2, contentSize: V
 
   glDisable(GL_SCISSOR_TEST)
 
-type PanelDrawProc = proc(panel: Panel, frameId: string, contentPos: Vec2, contentSize: Vec2)
-
-const PanelDrawMap = {
-  "Object": drawObjectInfo,
-  "Environment": drawEnvironmentInfo,
-  "Map": drawWorldMap,
-  "Minimap": drawMinimap,
-  "Vibes": drawVibes
-}.toTable
-
 proc createDefaultPanelLayout() =
   ## Create the default panel layout.
   rootArea = Area()
@@ -178,20 +168,17 @@ proc initPanels() =
   # Apply UI state from config
   applyUIState(config)
 
+  # Create default layout first to use as reference for panel draw functions
+  createDefaultPanelLayout()
+
   var layoutLoaded = false
   if config.panelLayout.areas.len > 0 or config.panelLayout.panelNames.len > 0:
     try:
-      var panelDrawMapTable: Table[string, PanelDrawProc] = initTable[string, PanelDrawProc]()
-      for name, drawProc in PanelDrawMap:
-        panelDrawMapTable[name] = drawProc
-      rootArea = deserializeArea(config.panelLayout, panelDrawMapTable)
+      rootArea = deserializeArea(config.panelLayout, rootArea)
       if validateAreaStructure(rootArea, true):
         layoutLoaded = true
     except:
       echo "Error loading panel layout from config, using default: ", getCurrentExceptionMsg()
-
-  if not layoutLoaded:
-    createDefaultPanelLayout()
 
 
 proc onFrame() =

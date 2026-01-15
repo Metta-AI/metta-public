@@ -229,6 +229,17 @@ proc removeBlankAreas*(area: Area) =
     for subarea in area.areas:
       removeBlankAreas(subarea)
 
+proc getPanelByName*(area: Area, name: string): Panel =
+  ## Get a panel by name from the given area and its subareas. Returns nil if not found.
+  for panel in area.panels:
+    if panel.name == name:
+      return panel
+  for subarea in area.areas:
+    let panel = getPanelByName(subarea, name)
+    if panel != nil:
+      return panel
+  return nil
+
 proc addPanel*(area: Area, name: string, draw: PanelDraw) =
   ## Add a panel to the area.
   let panel = Panel(name: name, parentArea: area, draw: draw)
