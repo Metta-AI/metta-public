@@ -222,10 +222,12 @@ def test_cli_nb_to_md_basic():
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        nb = _create_notebook(cells=[
-            new_markdown_cell("# Hello"),
-            new_code_cell("print('hello')"),
-        ])
+        nb = _create_notebook(
+            cells=[
+                new_markdown_cell("# Hello"),
+                new_code_cell("print('hello')"),
+            ]
+        )
         nb_path = tmp_path / "test.ipynb"
         nbformat.write(nb, nb_path)
 
@@ -317,6 +319,7 @@ def test_cli_all_syncs_newer_ipynb_to_py(monkeypatch):
 
         # Patch the root path detection
         import export_docs
+
         original_file = export_docs.__file__
         monkeypatch.setattr(export_docs, "__file__", str(tmp_path / "scripts" / "export_docs.py"))
 
@@ -372,6 +375,7 @@ py_file_code()
 
         # Patch the root path detection
         import export_docs
+
         original_file = export_docs.__file__
         monkeypatch.setattr(export_docs, "__file__", str(tmp_path / "scripts" / "export_docs.py"))
 
@@ -401,6 +405,7 @@ def test_cli_all_creates_missing_py(monkeypatch):
 
         # Patch the root path detection
         import export_docs
+
         original_file = export_docs.__file__
         monkeypatch.setattr(export_docs, "__file__", str(tmp_path / "scripts" / "export_docs.py"))
 
@@ -446,6 +451,7 @@ only_py_file()
 
         # Patch the root path detection
         import export_docs
+
         original_file = export_docs.__file__
         monkeypatch.setattr(export_docs, "__file__", str(tmp_path / "scripts" / "export_docs.py"))
 
