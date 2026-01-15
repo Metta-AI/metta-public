@@ -273,19 +273,29 @@ class PhaseManager:
             # If stuck for 30 steps with all resources, transition to ASSEMBLE
             # AGGRESSIVE: Lower thresholds much faster to prevent agents getting permanently stuck
             # in RECHARGE with low energy when they have all resources
-            min_energy_threshold = 3  # Much lower baseline - only need 3 energy to attempt crafting
-            if steps_in_recharge > 100:
+            # ULTRA-AGGRESSIVE: Start with threshold=1 immediately if stuck with all resources!
+            # Position tracking failure on large maps means agents can't navigate to charger
+            # They get stuck with energy=1-2 forever. Better to let them try crafting with low energy.
+            min_energy_threshold = 1 if has_resources else 3
+            if steps_in_recharge > 30 and has_resources:
+                # Stuck for 30+ steps with all resources - accept ZERO energy, just escape!
+                min_energy_threshold = 0
+                self._logger.error(
+                    f"  🚨 RECHARGE LIMBO: Stuck for {steps_in_recharge} steps with resources, "
+                    f"FORCING escape with energy={state.energy} (allowing ZERO energy crafting!)"
+                )
+            elif steps_in_recharge > 100:
                 # Stuck for 100+ steps - accept ANY energy, just escape!
                 min_energy_threshold = 1
                 self._logger.error(
-                    f"  🚨 RECHARGE LIMBO: Stuck for {steps_in_recharge} steps with resources, "
+                    f"  🚨 RECHARGE LIMBO: Stuck for {steps_in_recharge} steps, "
                     f"FORCING escape with energy={state.energy}"
                 )
             elif steps_in_recharge > 50:
                 # Stuck for 50+ steps - be very aggressive
                 min_energy_threshold = 1
                 self._logger.warning(
-                    f"  ⚠️  RECHARGE LIMBO: Stuck for {steps_in_recharge} steps with resources, "
+                    f"  ⚠️  RECHARGE LIMBO: Stuck for {steps_in_recharge} steps, "
                     f"lowering threshold to {min_energy_threshold}"
                 )
 
@@ -352,14 +362,27 @@ class PhaseManager:
         if has_resources:
             # Check if assembler is temporarily blacklisted due to timeout
             if state.assembler_blocked_until_step > state.step_count:
-                # CRITICAL FIX: If agent has ALL resources, give it another chance!
-                # Clear the blacklist - agent earned the right to try again
-                steps_remaining = state.assembler_blocked_until_step - state.step_count
-                self._logger.warning(
-                    f"  🔓 UNBLOCKING ASSEMBLER: Had all resources, clearing {steps_remaining}-step "
-                    f"blacklist to allow crafting!"
-                )
-                state.assembler_blocked_until_step = 0
+                # CRITICAL FIX: Only clear blacklist if position confidence is reasonable
+                # If position is completely lost (< 0.05), agent needs to recover position first
+                # before attempting crafting again. Otherwise creates infinite ASSEMBLE→timeout→GATHER loop.
+                position_confidence = state.belief.position.confidence if state.belief else 0.0
+                if position_confidence >= 0.05:
+                    # Position confidence is reasonable - give agent another chance
+                    steps_remaining = state.assembler_blocked_until_step - state.step_count
+                    self._logger.warning(
+                        f"  🔓 UNBLOCKING ASSEMBLER: Had all resources and position_conf={position_confidence:.2f}, "
+                        f"clearing {steps_remaining}-step blacklist to allow crafting!"
+                    )
+                    state.assembler_blocked_until_step = 0
+                else:
+                    # Position too uncertain - keep blacklist and let agent recover position first
+                    steps_remaining = state.assembler_blocked_until_step - state.step_count
+                    self._logger.warning(
+                        f"  🔒 KEEPING ASSEMBLER BLACKLISTED: Has all resources but position_conf={position_confidence:.2f} "
+                        f"too low. Staying in GATHER for {steps_remaining} steps to recover position."
+                    )
+                    # Stay in GATHER to recover position - don't enter ASSEMBLE yet
+                    return HarvestPhase.GATHER
 
             if state.discovery.stations.assembler is not None:
                 # Check if assembler position is uncertain
@@ -370,13 +393,21 @@ class PhaseManager:
                         f"  🔍 PHASE: Assembler position UNCERTAIN at {state.discovery.stations.assembler}, "
                         f"entering ASSEMBLE to navigate + visually re-discover"
                     )
+                    return HarvestPhase.ASSEMBLE
                 else:
-                    # Position is certain - normal crafting
+                    # Position is certain - ready to craft!
+                    position_confidence = state.belief.position.confidence if state.belief else 0.0
+
+                    # CRITICAL FIX: REMOVED position_conf < 0.05 check that blocked ASSEMBLE entry!
+                    # The observation-based crafting code in do_assemble() can handle lost position (conf=0.00)
+                    # It checks if assembler is visible in observation and uses obs-relative navigation
+                    # Blocking ASSEMBLE entry causes agents to stay in GATHER forever on large maps
+                    # where position tracking fails but observation-based navigation still works!
                     self._logger.info(
                         f"  ✅ PHASE: Ready to craft! Has resources and assembler "
-                        f"at {state.discovery.stations.assembler}"
+                        f"at {state.discovery.stations.assembler}, position_conf={position_confidence:.2f}"
                     )
-                return HarvestPhase.ASSEMBLE
+                    return HarvestPhase.ASSEMBLE
             else:
                 # Don't have assembler yet, keep gathering to find it
                 self._logger.warning(
