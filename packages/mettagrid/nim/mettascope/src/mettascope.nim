@@ -63,12 +63,6 @@ proc savePanelLayout*() =
   config.panelLayout = serializeArea(rootArea)
   saveConfig(config)
 
-proc applyConfig*(config: MettascopeConfig) =
-  ## Apply configuration values to the current application state.
-  ## Currently a placeholder for future config application needs.
-  ##
-  ## TODO silky panels logic goes here
-  discard
 
 proc replaySwitch(replay: string) =
   ## Load the replay.
@@ -235,9 +229,10 @@ proc onFrame() =
     window.cursor = sk.cursor
 
 proc initMettascope*() =
-  # Set the save panel layout callback
+  ## TODO: Remove these callbacks.
+  ## Set the save panel layout callback.
   savePanelLayoutCallback = savePanelLayout
-  # Set the save UI state callback
+  ## Set the save UI state callback.
   saveUIStateCallback = saveUIState
 
   window.onFrame = onFrame
