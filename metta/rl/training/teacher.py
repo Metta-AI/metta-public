@@ -180,13 +180,17 @@ def apply_teacher_phase(
         supervisor.enabled = True
         supervisor.teacher_led_proportion = teacher_cfg.teacher_led_proportion
 
-        # Legacy BC behavior: stay in pure-supervisor mode for the whole run.
-        # Do not gate off the supervisor or re-enable PPO later.
-        losses.ppo_actor.enabled = False
-        losses.ppo_critic.enabled = False
-        losses.quantile_ppo_critic.enabled = False
-        scheduler_run_gates.clear()
-        scheduler_rules.clear()
+        _gate_loss("supervisor")
+        _anneal("supervisor", attr_path="action_loss_coef", start_value=supervisor.action_loss_coef)
+        _anneal(
+            "supervisor",
+            attr_path="teacher_led_proportion",
+            start_value=supervisor.teacher_led_proportion,
+        )
+        if supervisor.add_action_loss_to_rewards:
+            _anneal("supervisor", attr_path="action_reward_coef", start_value=supervisor.action_reward_coef)
+        if teacher_cfg.ppo_begin_step is not None:
+            _gate_ppo_from_step(int(teacher_cfg.ppo_begin_step))
 
     elif teacher_cfg.mode == "sliced_kickstarter":
         _require_policy_uri(teacher_cfg)

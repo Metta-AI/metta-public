@@ -77,6 +77,18 @@ def train(
     policy_architecture: Optional[PolicyArchitecture] = None,
     teacher: Optional[TeacherConfig] = None,
 ) -> TrainTool:
+    return train_single_mission(
+        curriculum=curriculum,
+        policy_architecture=policy_architecture,
+        teacher=teacher,
+    )
+
+
+def train_single_mission(
+    curriculum: Optional[CurriculumConfig] = None,
+    policy_architecture: Optional[PolicyArchitecture] = None,
+    teacher: Optional[TeacherConfig] = None,
+) -> TrainTool:
     from metta.agent.policies.vit import ViTDefaultConfig
 
     resolved_curriculum = curriculum or make_curriculum()
