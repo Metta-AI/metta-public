@@ -232,7 +232,7 @@ def test_cli_nb_to_md_basic():
         result = runner.invoke(app, ["nb-to-md", str(nb_path), "--skip-rerun"])
 
         assert result.exit_code == 0
-        assert "Wrote to" in result.output
+        assert "Exporting" in result.output
 
         md_path = tmp_path / "test.md"
         assert md_path.exists()

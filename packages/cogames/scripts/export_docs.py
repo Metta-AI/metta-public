@@ -49,10 +49,18 @@ def run_notebook(*, nb_path: Path) -> None:
 
 
 def clean_notebook_metadata(*, nb_path: Path) -> None:
-    """Strip metadata (execution counts, cell IDs) but keep outputs."""
+    """Strip metadata (execution counts, cell IDs, execution timestamps) but keep outputs."""
+    typer.echo(f"  Cleaning metadata from {nb_path.name}...")
     nb = nbformat.read(nb_path, as_version=4)
-    strip_output(nb, keep_output=True, keep_count=False, keep_id=False)
+    strip_output(
+        nb,
+        keep_output=True,
+        keep_count=False,
+        keep_id=False,
+        extra_keys=["cell.metadata.execution"],
+    )
     nbformat.write(nb, nb_path)
+    typer.echo(f"  Cleaned metadata from {nb_path.name}")
 
 
 # endregion
