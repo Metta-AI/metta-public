@@ -199,13 +199,13 @@ class Mission(Config):
             agent=AgentConfig(
                 inventory=InventoryConfig(
                     limits={
-                        "heart": ResourceLimitsConfig(limit=self.heart_capacity, resources=["heart"]),
-                        "energy": ResourceLimitsConfig(limit=self.energy_capacity, resources=["energy"]),
+                        "heart": ResourceLimitsConfig(min=self.heart_capacity, resources=["heart"]),
+                        "energy": ResourceLimitsConfig(min=self.energy_capacity, resources=["energy"]),
                         "cargo": ResourceLimitsConfig(
-                            limit=self.cargo_capacity, resources=["carbon", "oxygen", "germanium", "silicon"]
+                            min=self.cargo_capacity, resources=["carbon", "oxygen", "germanium", "silicon"]
                         ),
                         "gear": ResourceLimitsConfig(
-                            limit=self.gear_capacity, resources=["scrambler", "modulator", "decoder", "resonator"]
+                            min=self.gear_capacity, resources=["scrambler", "modulator", "decoder", "resonator"]
                         ),
                     },
                     initial={"energy": self.energy_capacity},
@@ -393,8 +393,8 @@ class CogsGuardMission(Config):
                 "cogs": CollectiveConfig(
                     inventory=InventoryConfig(
                         limits={
-                            "resources": ResourceLimitsConfig(limit=10000, resources=elements),
-                            "hearts": ResourceLimitsConfig(limit=65535, resources=["heart"]),
+                            "resources": ResourceLimitsConfig(min=10000, resources=elements),
+                            "hearts": ResourceLimitsConfig(min=65535, resources=["heart"]),
                         },
                         initial={
                             "carbon": self.collective_initial_carbon,
