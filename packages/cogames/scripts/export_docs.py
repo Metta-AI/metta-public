@@ -52,12 +52,7 @@ def _format_file(path: Path) -> None:
 
 
 def _get_cogames_root() -> Path:
-    """Get cogames root path.
-
-    Computed at runtime (not as a module constant) so tests can monkeypatch
-    `__file__` to point to a temp directory, letting them test the `all` and
-    `check` commands without modifying real files.
-    """
+    """Get cogames root path (parent of scripts/)."""
     return Path(__file__).resolve().parent.parent
 
 
@@ -393,9 +388,8 @@ def sync_py_to_nb(*, py_path: Path, nb_path: Path, should_rerun: bool) -> None:
 # region Three way nb, py, md sync.
 
 
-def _get_stem_paths() -> list[Path]:
+def _get_stem_paths(cogames_root_path: Path) -> list[Path]:
     """Get all notebook stem paths (README + tutorials/*)."""
-    cogames_root_path = _get_cogames_root()
     stem_paths: list[Path] = []
 
     # README at root
@@ -584,9 +578,11 @@ def py_to_nb(
 @app.command()
 def check(
     skip_rerun: Annotated[bool, typer.Option("--skip-rerun", help="Skip re-running notebooks")] = False,
+    root: Annotated[Path | None, typer.Option("--root", hidden=True, help="Override root path (for testing)")] = None,
 ):
     """Verify that .py, .ipynb, and .md files are all in sync (without modifying files)."""
-    stem_paths = _get_stem_paths()
+    cogames_root_path = root or _get_cogames_root()
+    stem_paths = _get_stem_paths(cogames_root_path)
     should_rerun = not skip_rerun
 
     typer.echo(f"Checking {len(stem_paths)} notebook(s)...")
@@ -609,11 +605,12 @@ def check(
 @app.command()
 def all(
     skip_rerun: Annotated[bool, typer.Option("--skip-rerun", help="Skip re-running notebooks")] = False,
+    root: Annotated[Path | None, typer.Option("--root", hidden=True, help="Override root path (for testing)")] = None,
 ):
     """Resyncs README and tutorials/ .py/.ipynb files with each other and exports to markdown."""
-    stem_paths = _get_stem_paths()
+    cogames_root_path = root or _get_cogames_root()
+    stem_paths = _get_stem_paths(cogames_root_path)
     should_rerun = not skip_rerun
-    cogames_root_path = _get_cogames_root()
 
     typer.echo(f"Found {len(stem_paths)} notebook(s) to process")
 

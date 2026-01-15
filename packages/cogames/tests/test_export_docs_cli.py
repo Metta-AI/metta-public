@@ -295,14 +295,10 @@ def test_clean_notebook_metadata_strips_execution_timestamps():
 # region all command CLI tests
 
 
-def test_cli_all_syncs_newer_ipynb_to_py(monkeypatch):
+def test_cli_all_syncs_newer_ipynb_to_py():
     """Test all command syncs .ipynb to .py when .ipynb is newer."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
-
-        # Create directory structure mimicking cogames
-        (tmp_path / "scripts").mkdir()
-        (tmp_path / "tutorials").mkdir()
 
         # Create .ipynb (will be newer)
         nb = _create_notebook(cells=[new_code_cell("notebook_code()")])
@@ -317,16 +313,7 @@ def test_cli_all_syncs_newer_ipynb_to_py(monkeypatch):
         time.sleep(0.1)
         os.utime(nb_path, (time.time() + 100, time.time() + 100))
 
-        # Patch the root path detection
-        import export_docs
-
-        original_file = export_docs.__file__
-        monkeypatch.setattr(export_docs, "__file__", str(tmp_path / "scripts" / "export_docs.py"))
-
-        result = runner.invoke(app, ["all", "--skip-rerun"])
-
-        # Restore
-        monkeypatch.setattr(export_docs, "__file__", original_file)
+        result = runner.invoke(app, ["all", "--skip-rerun", "--root", str(tmp_path)])
 
         assert result.exit_code == 0
         # .py should be updated with notebook content
@@ -335,14 +322,10 @@ def test_cli_all_syncs_newer_ipynb_to_py(monkeypatch):
         assert (tmp_path / "README.md").exists()
 
 
-def test_cli_all_syncs_newer_py_to_ipynb(monkeypatch):
+def test_cli_all_syncs_newer_py_to_ipynb():
     """Test all command syncs .py to .ipynb when .py is newer."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
-
-        # Create directory structure
-        (tmp_path / "scripts").mkdir()
-        (tmp_path / "tutorials").mkdir()
 
         # Create .py (will be newer)
         py_content = """\
@@ -373,15 +356,7 @@ py_file_code()
         time.sleep(0.1)
         os.utime(py_path, (time.time() + 100, time.time() + 100))
 
-        # Patch the root path detection
-        import export_docs
-
-        original_file = export_docs.__file__
-        monkeypatch.setattr(export_docs, "__file__", str(tmp_path / "scripts" / "export_docs.py"))
-
-        result = runner.invoke(app, ["all", "--skip-rerun"])
-
-        monkeypatch.setattr(export_docs, "__file__", original_file)
+        result = runner.invoke(app, ["all", "--skip-rerun", "--root", str(tmp_path)])
 
         assert result.exit_code == 0
         # .ipynb should be updated with .py content
@@ -389,29 +364,17 @@ py_file_code()
         assert "py_file_code" in nb_result.cells[0].source
 
 
-def test_cli_all_creates_missing_py(monkeypatch):
+def test_cli_all_creates_missing_py():
     """Test all command creates .py when only .ipynb exists."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
-
-        # Create directory structure
-        (tmp_path / "scripts").mkdir()
-        (tmp_path / "tutorials").mkdir()
 
         # Create only .ipynb
         nb = _create_notebook(cells=[new_code_cell("only_notebook()")])
         nb_path = tmp_path / "README.ipynb"
         nbformat.write(nb, nb_path)
 
-        # Patch the root path detection
-        import export_docs
-
-        original_file = export_docs.__file__
-        monkeypatch.setattr(export_docs, "__file__", str(tmp_path / "scripts" / "export_docs.py"))
-
-        result = runner.invoke(app, ["all", "--skip-rerun"])
-
-        monkeypatch.setattr(export_docs, "__file__", original_file)
+        result = runner.invoke(app, ["all", "--skip-rerun", "--root", str(tmp_path)])
 
         assert result.exit_code == 0
         # .py should be created
@@ -420,14 +383,10 @@ def test_cli_all_creates_missing_py(monkeypatch):
         assert "only_notebook" in py_path.read_text()
 
 
-def test_cli_all_creates_missing_ipynb(monkeypatch):
+def test_cli_all_creates_missing_ipynb():
     """Test all command creates .ipynb when only .py exists."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
-
-        # Create directory structure
-        (tmp_path / "scripts").mkdir()
-        (tmp_path / "tutorials").mkdir()
 
         # Create only .py
         py_content = """\
@@ -449,15 +408,7 @@ only_py_file()
         py_path = tmp_path / "README.py"
         py_path.write_text(py_content)
 
-        # Patch the root path detection
-        import export_docs
-
-        original_file = export_docs.__file__
-        monkeypatch.setattr(export_docs, "__file__", str(tmp_path / "scripts" / "export_docs.py"))
-
-        result = runner.invoke(app, ["all", "--skip-rerun"])
-
-        monkeypatch.setattr(export_docs, "__file__", original_file)
+        result = runner.invoke(app, ["all", "--skip-rerun", "--root", str(tmp_path)])
 
         assert result.exit_code == 0
         # .ipynb should be created
