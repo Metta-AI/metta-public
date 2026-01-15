@@ -8,9 +8,9 @@ from torch import Tensor
 from torchrl.data import Composite, UnboundedContinuous, UnboundedDiscrete
 from typing_extensions import Literal
 
+from metta.rl.advantage import td_lambda_reverse_scan
 from metta.rl.loss.loss import Loss, LossConfig
 from metta.rl.policy_assets import PolicyAssetRegistry
-from metta.rl.advantage import td_lambda_reverse_scan
 from metta.rl.training import ComponentContext, TrainingEnvironment
 
 
@@ -81,7 +81,6 @@ class PPOCritic(Loss):
         delta_lambda = torch.zeros_like(values)
         if tt <= 1:
             return delta_lambda
-
         terminal_next = dones[:, 1:]
         mask_next = 1.0 - terminal_next
 

@@ -140,7 +140,7 @@ class CoreTrainingLoop:
             # Allow losses to mutate td (policy inference, bookkeeping, etc.)
             with context.stopwatch("_rollout.inference"):
                 context.training_env_id = training_env_id
-                self.trajectory_isolator.prep_rollout_tds(td)
+                self.trajectory_isolator.prep_rollout_tds(rollout_td=td)
                 self.experience.store(data_td=td, env_id=training_env_id)
 
             avg_reward = context.state.avg_reward

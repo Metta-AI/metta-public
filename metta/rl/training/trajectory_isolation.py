@@ -63,18 +63,18 @@ class TrajectoryIsolationConfig(Config):
 
     @model_validator(mode="after")
     def _validate_fields(self) -> "TrajectoryIsolationConfig":
-        slice_names = [s.name for s in self.slices]
+        slice_names = [slice_config.name for slice_config in self.slices]
         if len(set(slice_names)) != len(slice_names):
             raise ValueError(f"Duplicate slice name(s) in trajectory isolation config: {slice_names}")
 
-        total_ratio = sum(float(s.env_ratio) for s in self.slices)
+        total_ratio = sum(float(slice_config.env_ratio) for slice_config in self.slices)
         if total_ratio > 1.0 + 1e-9:
             raise ValueError(f"Sum of slice env_ratio must be <= 1.0 (got {total_ratio})")
 
         # Loss names must be globally unique across slices.
         all_loss_names: list[str] = []
-        for s in self.slices:
-            all_loss_names.extend(s.losses)
+        for slice_config in self.slices:
+            all_loss_names.extend(slice_config.losses)
         if len(set(all_loss_names)) != len(all_loss_names):
             raise ValueError(f"Duplicate loss name(s) across slices: {all_loss_names}")
 
@@ -92,18 +92,20 @@ class TrajectoryIsolationConfig(Config):
         available_losses = _available_loss_keys(losses)
 
         missing: list[str] = []
-        for s in self.slices:
-            missing_policies = [p for p in s.policies if p not in available_policies]
+        for slice_config in self.slices:
+            missing_policies = [
+                policy_name for policy_name in slice_config.policies if policy_name not in available_policies
+            ]
             if missing_policies:
                 missing.append(
-                    f"slice '{s.name}' references missing policy asset(s): {missing_policies} "
+                    f"slice '{slice_config.name}' references missing policy asset(s): {missing_policies} "
                     f"(available: {sorted(available_policies)})"
                 )
 
-            missing_losses = [loss for loss in s.losses if loss not in available_losses]
+            missing_losses = [loss_name for loss_name in slice_config.losses if loss_name not in available_losses]
             if missing_losses:
                 missing.append(
-                    f"slice '{s.name}' references missing loss key(s): {missing_losses} "
+                    f"slice '{slice_config.name}' references missing loss key(s): {missing_losses} "
                     f"(available: {sorted(available_losses)})"
                 )
 
@@ -126,7 +128,7 @@ def _available_loss_keys(losses: Any) -> set[str]:
     # Pydantic v2: model_fields on the class.
     fields = getattr(getattr(losses, "__class__", object), "model_fields", None)
     if isinstance(fields, dict):
-        return {str(k) for k in fields.keys()}
+        return {str(field_name) for field_name in fields.keys()}
 
     return set()
 
@@ -150,6 +152,42 @@ class TrajectoryIsolationSliceRuntime:
     @property
     def name(self) -> str:
         return self.cfg.name
+
+    def _split_rollout_td_per_slice(
+        self,
+        *,
+        td: TensorDict,
+        training_env_id: Any,
+        context: Any,
+    ) -> tuple[TensorDict | None, torch.Tensor | None]:
+        """Prepare the per-slice TensorDict view and mask for a rollout step."""
+        if self.env_mask.numel() == 0 or not bool(self.env_mask.any()):
+            # This slice no longer has any envs assigned to it.
+            return None, None
+
+        env_indices = torch.arange(training_env_id.start, training_env_id.stop, device=td.device)
+        slice_mask = self.env_mask[env_indices]
+        if not bool(slice_mask.any()):
+            return None, None
+
+        base_td = td[slice_mask]
+        slice_td = TensorDict({}, batch_size=base_td.batch_size, device=base_td.device)
+        for policy_name in self.cfg.policies:
+            slice_td.set(policy_name, base_td.clone())
+
+        return slice_td, slice_mask
+
+    def _run_loss_rollout_preprocesses(self, *, slice_td: TensorDict, context: Any) -> None:
+        """Run loss preprocessors for the per-slice TensorDict."""
+        for loss_key in self.cfg.losses:
+            loss = context.losses[loss_key]
+            loss.rollout_preprocess(slice_td, context)
+
+    def _run_loss_rollout_postprocesses(self, *, slice_td: TensorDict, context: Any) -> None:
+        """Run loss postprocessors for the per-slice TensorDict."""
+        for loss_key in self.cfg.losses:
+            loss = context.losses[loss_key]
+            loss.rollout_postprocess(slice_td, context)
 
 
 class TrajectoryIsolator(TrainerComponent):
@@ -177,7 +215,7 @@ class TrajectoryIsolator(TrainerComponent):
         self._policy_to_slices: dict[str, list[TrajectoryIsolationSliceRuntime]] = {}
 
         # Latest per-slice TensorDict views created during rollout prep (ephemeral).
-        self._latest_slice_tds: dict[str, TensorDict] = {}
+        self._slice_tds_rollout_step: dict[str, TensorDict] = {}
 
     def register(self, context) -> None:  # type: ignore[override]
         super().register(context)
@@ -215,7 +253,7 @@ class TrajectoryIsolator(TrainerComponent):
     def latest_slice_tds(self) -> dict[str, TensorDict]:
         """Most recently prepared per-slice TensorDict views (ephemeral)."""
 
-        return self._latest_slice_tds
+        return self._slice_tds_rollout_step
 
     def _ensure_rand_assignments(self) -> None:
         # Only valid after register().
@@ -266,86 +304,82 @@ class TrajectoryIsolator(TrainerComponent):
         self._slice_plan = plan
 
         # Precompute values that depend only on slice_plan (used multiple times per epoch).
-        self._all_policies = {p for s in self._slice_plan for p in s.cfg.policies}
+        self._all_policies = {
+            policy_name for runtime_slice in self._slice_plan for policy_name in runtime_slice.cfg.policies
+        }
         self._policy_to_slices = {}
-        for policy in self._all_policies:
-            self._policy_to_slices[policy] = [
-                s for s in self._slice_plan if policy in s.cfg.policies
+        for policy_name in self._all_policies:
+            self._policy_to_slices[policy_name] = [
+                runtime_slice for runtime_slice in self._slice_plan if policy_name in runtime_slice.cfg.policies
             ]
         return
 
     # ----------------- Rollout Methods -----------------
-    def prep_rollout_tds(self, td: TensorDict) -> None:
+    def prep_rollout_tds(self, rollout_td: TensorDict) -> None:
         """For each slice, create policy-keyed tds for active envs."""
         # These views are runtime-only and are overwritten each rollout.
-        self._latest_slice_tds = {}
-        self._latest_slice_masks: dict[str, torch.Tensor] = {}
-        training_env_id = self.context.training_env_id
+        self._slice_tds_rollout_step = {}
+        self._slice_masks_rollout_step: dict[str, torch.Tensor] = {}
 
-        # av need to figure out pre-allocation
+        # ==== for each slice, prep its td, keyed by the policy's(ies') name(s) in the slice ====
         for runtime_slice in self._slice_plan:
-            # for each slice, prep its td, keyed by the policy's(ies') name(s) in the slice
-            if runtime_slice.env_mask.numel() == 0 or not bool(runtime_slice.env_mask.any()):
-                # this slice no longer has any envs assigned to it
+            # av need to figure out pre-allocation
+            slice_td, slice_mask = runtime_slice._split_rollout_td_per_slice(
+                td=rollout_td,
+                training_env_id=self.context.training_env_id,
+                context=self.context,
+            )
+            if slice_td is None or slice_mask is None:
                 continue
-            env_indices = torch.arange(training_env_id.start, training_env_id.stop, device=td.device)
-            slice_mask = runtime_slice.env_mask[env_indices]
-            if not bool(slice_mask.any()):
-                continue
-            base_td = td[slice_mask]
 
-            slice_td = TensorDict({}, batch_size=base_td.batch_size, device=base_td.device)
-            for policy in runtime_slice.cfg.policies:
-                slice_td.set(policy, base_td.clone())
-            self._latest_slice_tds[runtime_slice.name] = slice_td
-            self._latest_slice_masks[runtime_slice.name] = slice_mask
+            runtime_slice._run_loss_rollout_preprocesses(slice_td=slice_td, context=self.context)
 
-            # for each loss in each slice, run the loss's preprocess_tds method
-            for loss_key in runtime_slice.cfg.losses:
-                loss = self.context.losses[loss_key]
-                loss.rollout_preprocess(slice_td, self.context)  # losses should expect the format of the td here
+            self._slice_tds_rollout_step[runtime_slice.name] = slice_td
+            self._slice_masks_rollout_step[runtime_slice.name] = slice_mask
 
-        # for each policy, find the slices it is in, get the tds, and stitch tds together,
-        # then forward the policy in one shot
-        for policy in self._all_policies:
-            slices_with_policy = [
-                s for s in self._policy_to_slices[policy] if s.name in self._latest_slice_tds
-            ]
+        # ==== for each policy, find the slices it is in, get the tds, and stitch tds together, then forward the policy
+        # in one shot. This complication is becaues it's faster to parallelize a single forward pass. ===
+        for policy_name in self._all_policies:
+            slices_with_policy: list[TrajectoryIsolationSliceRuntime] = []
+            tds_with_policy: list[TensorDict] = []
+            for runtime_slice in self._policy_to_slices[policy_name]:
+                if runtime_slice.name not in self._slice_tds_rollout_step:
+                    continue
+                slices_with_policy.append(runtime_slice)
+                tds_with_policy.append(self._slice_tds_rollout_step[runtime_slice.name][policy_name])
             if not slices_with_policy:
                 continue
 
-            tds_with_policy = [self._latest_slice_tds[s.name][policy] for s in slices_with_policy]
             stitched_td = torch.cat(tds_with_policy, dim=0)
             with torch.no_grad():
-                self.context.policy_assets.get(policy).reset_memory()
-                self.context.policy_assets.get(policy).forward(stitched_td)
+                self.context.policy_assets.get(policy_name).reset_memory()
+                self.context.policy_assets.get(policy_name).forward(stitched_td)
 
-            # Split the results back out to _latest_slice_tds
+            # Split the results back out to _slice_tds_rollout_step
             split_sizes = [td.shape[0] for td in tds_with_policy]
             split_tds = stitched_td.split(split_sizes, dim=0)
 
-            for s, updated_td in zip(slices_with_policy, split_tds, strict=True):
-                self._latest_slice_tds[s.name].set(policy, updated_td)
+            for runtime_slice, updated_td in zip(slices_with_policy, split_tds, strict=True):
+                self._slice_tds_rollout_step[runtime_slice.name].set(policy_name, updated_td)
 
+        # ==== take the policy output, split it back out to the slices, and run the losses' postprocess methods ====
         for runtime_slice in self._slice_plan:
             # The environment consumes actions read from the outer td. losses can override this behavior in their
             # rollout postprocess method.
-            slice_td = self._latest_slice_tds[runtime_slice.name]
+            rollout_slice_td = self._slice_tds_rollout_step[runtime_slice.name]
 
             # run all losses' rollout_postprocess methods
-            for loss_key in runtime_slice.cfg.losses:
-                loss = self.context.losses[loss_key]
-                loss.rollout_postprocess(slice_td, self.context)  # losses should expect the format of the td here
+            runtime_slice._run_loss_rollout_postprocesses(slice_td=rollout_slice_td, context=self.context)
 
             # move the primary policy's td to the outer td. we pass only this back, discarding secondary policy outputs.
-            slice_td = slice_td[runtime_slice.primary_policy]
-            self._latest_slice_tds[runtime_slice.name] = slice_td
+            primary_policy_output_td = rollout_slice_td[runtime_slice.primary_policy]
+            self._slice_tds_rollout_step[runtime_slice.name] = primary_policy_output_td
 
-        # write back to td
+        # ==== write back to td and give back to the core training loop ====
         for runtime_slice in self._slice_plan:
-            if runtime_slice.name in self._latest_slice_tds:
-                mask = self._latest_slice_masks[runtime_slice.name]
-                td[mask] = self._latest_slice_tds[runtime_slice.name]
+            if runtime_slice.name in self._slice_tds_rollout_step:
+                mask = self._slice_masks_rollout_step[runtime_slice.name]
+                rollout_td[mask] = self._slice_tds_rollout_step[runtime_slice.name]
 
         return
 
@@ -368,15 +402,16 @@ class TrajectoryIsolator(TrainerComponent):
     def _allocate_slice_counts(
         self, slices: list[TrajectoryIsolationSliceRuntime], minibatch_segments: int
     ) -> dict[str, int]:
-        raw_counts = {s.name: float(minibatch_segments) * float(s.cfg.env_ratio) for s in slices}
+        raw_counts = {
+            runtime_slice.name: float(minibatch_segments) * float(runtime_slice.cfg.env_ratio)
+            for runtime_slice in slices
+        }
         total_target = int(round(sum(raw_counts.values())))
         counts = {name: int(math.floor(raw)) for name, raw in raw_counts.items()}
         remainder = total_target - sum(counts.values())
 
         if remainder > 0:
-            sorted_slices = sorted(
-                raw_counts.items(), key=lambda item: item[1] - math.floor(item[1]), reverse=True
-            )
+            sorted_slices = sorted(raw_counts.items(), key=lambda item: item[1] - math.floor(item[1]), reverse=True)
             for name, _raw in sorted_slices[:remainder]:
                 counts[name] += 1
 
@@ -400,12 +435,8 @@ class TrajectoryIsolator(TrainerComponent):
             shared_loss_mb_data = TensorDict({}, batch_size=(0, bptt_horizon), device=device)
             shared_loss_mb_data["sampled_mb"] = experience.buffer[empty_idx].clone()
             shared_loss_mb_data["indices"] = empty_idx[:, None].expand(-1, bptt_horizon)
-            shared_loss_mb_data["advantages"] = torch.empty(
-                (0, bptt_horizon), device=device, dtype=advantages.dtype
-            )
-            shared_loss_mb_data["prio_weights"] = torch.empty(
-                (0, bptt_horizon), device=device, dtype=torch.float32
-            )
+            shared_loss_mb_data["advantages"] = torch.empty((0, bptt_horizon), device=device, dtype=advantages.dtype)
+            shared_loss_mb_data["prio_weights"] = torch.empty((0, bptt_horizon), device=device, dtype=torch.float32)
             return shared_loss_mb_data
 
         indices = indices.to(device=device, dtype=torch.long)
@@ -445,9 +476,7 @@ class TrajectoryIsolator(TrainerComponent):
         shared_loss_mb_data["advantages"] = advantages[sampled_idx]
         return shared_loss_mb_data
 
-    def _sample_sequential_indices(
-        self, indices: torch.Tensor, count: int, mb_idx: int
-    ) -> torch.Tensor:
+    def _sample_sequential_indices(self, indices: torch.Tensor, count: int, mb_idx: int) -> torch.Tensor:
         if count <= 0 or indices.numel() == 0:
             return torch.empty((0,), device=indices.device, dtype=torch.long)
 
@@ -472,7 +501,10 @@ class TrajectoryIsolator(TrainerComponent):
         for loss in context.losses.values():
             loss.zero_loss_tracker()
 
-        policy_specs = {name: p.get_agent_experience_spec() for name, p in context.policy_assets.policies.items()}
+        policy_specs = {
+            name: policy_asset.get_agent_experience_spec()
+            for name, policy_asset in context.policy_assets.policies.items()
+        }
         policy_to_slices: dict[str, list[TrajectoryIsolationSliceRuntime]] = {}
         for runtime_slice in self._slice_plan:
             policy_to_slices.setdefault(runtime_slice.primary_policy, []).append(runtime_slice)
@@ -554,17 +586,13 @@ class TrajectoryIsolator(TrainerComponent):
                     total_loss = torch.tensor(0.0, dtype=torch.float32, device=device)
                     stop_update_epoch_mb = False
 
-                    for (runtime_slice, mb_data), policy_split_td in zip(
-                        slice_mb_data, split_policy_tds, strict=True
-                    ):
+                    for (runtime_slice, mb_data), policy_split_td in zip(slice_mb_data, split_policy_tds, strict=True):
                         mb_data["policy_td"] = policy_split_td
                         for loss_key in runtime_slice.cfg.losses:
                             loss_obj = context.losses[loss_key]
                             if loss_obj._loss_gate_allows("train", context):
                                 used_keys.update(loss_obj.policy_output_keys(policy_split_td))
-                            loss_val, mb_data, loss_requests_stop = loss_obj.train(
-                                mb_data, context, mb_idx
-                            )
+                            loss_val, mb_data, loss_requests_stop = loss_obj.train(mb_data, context, mb_idx)
                             total_loss = total_loss + loss_val
                             stop_update_epoch_mb = stop_update_epoch_mb or loss_requests_stop
 
@@ -572,9 +600,7 @@ class TrajectoryIsolator(TrainerComponent):
                         stop_update_epoch = True
                         break
 
-                    total_loss = add_dummy_loss_for_unused_params(
-                        total_loss, td=policy_td, used_keys=used_keys
-                    )
+                    total_loss = add_dummy_loss_for_unused_params(total_loss, td=policy_td, used_keys=used_keys)
                     total_loss.backward()
 
                     if (mb_idx + 1) % experience.accumulate_minibatches == 0:
@@ -608,7 +634,6 @@ class TrajectoryIsolator(TrainerComponent):
             losses_stats.update(loss_obj.stats())
 
         return losses_stats, epochs_trained
-
 
     # ----------------- Evaluator/Simulation Methods -----------------
     def build_eval_plan(self, *args: Any, **kwargs: Any) -> None:
