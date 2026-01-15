@@ -124,6 +124,11 @@ type
     invModulator*: int
     invResonator*: int
     invScrambler*: int
+    invMiner*: int
+    invScout*: int
+    invAligner*: int
+    invInfluence*: int
+    invHp*: int
 
     protocolInputEnergy*: int
     protocolInputCarbon*: int
@@ -435,6 +440,16 @@ proc parseConfig*(environmentConfig: string): Config {.raises: [].} =
         result.features.invResonator = feature.id
       of "inv:scrambler":
         result.features.invScrambler = feature.id
+      of "inv:miner":
+        result.features.invMiner = feature.id
+      of "inv:scout":
+        result.features.invScout = feature.id
+      of "inv:aligner":
+        result.features.invAligner = feature.id
+      of "inv:influence":
+        result.features.invInfluence = feature.id
+      of "inv:hp":
+        result.features.invHp = feature.id
       of "protocol_input:energy":
         result.features.protocolInputEnergy = feature.id
       of "protocol_input:carbon":

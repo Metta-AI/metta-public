@@ -7,10 +7,12 @@ __all__ = [
     "ThinkyAgentsMultiPolicy",
     "RaceCarAgentsMultiPolicy",
     "LadyBugAgentsMultiPolicy",
+    "CogsguardAgentsMultiPolicy",
 ]
 
 # Re-export the policy classes for convenience
 from cogames.policy.nim_agents.agents import (  # noqa: F401
+    CogsguardAgentsMultiPolicy,
     LadyBugAgentsMultiPolicy,
     RaceCarAgentsMultiPolicy,
     RandomAgentsMultiPolicy,

@@ -122,6 +122,14 @@ def process_feature_at_position(
             outputs[resource] = value
         return
 
+    # Handle inventory features (for chests/extractors)
+    if feature_name.startswith("inv:"):
+        resource = feature_name[4:]  # Remove "inv:" prefix
+        inventory = position_features[pos].setdefault("inventory", {})
+        if isinstance(inventory, dict):
+            inventory[resource] = value
+        return
+
 
 def create_object_state(
     features: dict[str, Union[int, list[int], dict[str, int]]],
@@ -164,6 +172,7 @@ def create_object_state(
         cooldown_remaining=get_int("cooldown_remaining", 0),
         clipped=get_int("clipped", 0),
         remaining_uses=get_int("remaining_uses", 999),
+        inventory=get_dict("inventory"),
         protocol_inputs=get_dict("protocol_inputs"),
         protocol_outputs=get_dict("protocol_outputs"),
         agent_group=get_int("agent_group", -1),
@@ -284,15 +293,14 @@ def change_vibe_action(
     Return a safe vibe-change action.
     Guard against disabled or single-vibe configurations before issuing the action.
     """
-    from mettagrid.config.vibes import VIBE_BY_NAME
-
     change_vibe_actions = [a for a in action_names if a.startswith("change_vibe_")]
     if len(change_vibe_actions) <= 1:
         return Action(name="noop")
-    vibe = VIBE_BY_NAME.get(vibe_name)
-    if vibe is None:
-        raise Exception(f"No valid vibes called {vibe_name}")
-    return Action(name=f"change_vibe_{vibe_name}")
+    action_name = f"change_vibe_{vibe_name}"
+    if action_name in action_names:
+        return Action(name=action_name)
+    available = [a[len("change_vibe_") :] for a in change_vibe_actions]
+    raise Exception(f"No valid vibe called '{vibe_name}'. Available vibes: {available}")
 
 
 def update_agent_position(
