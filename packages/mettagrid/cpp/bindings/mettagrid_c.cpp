@@ -87,6 +87,7 @@ MettaGrid::MettaGrid(const GameConfig& game_config, const py::list map, unsigned
   }
 
   _stats = std::make_unique<StatsTracker>(&resource_names);
+  _token_encoder = std::make_unique<ObservationTokenEncoder>(_game_config.token_value_base);
 
   _action_success.resize(num_agents);
 
@@ -188,13 +189,19 @@ size_t MettaGrid::_emit_stat_tokens(StatsTracker& tracker,
                                     size_t agent_idx,
                                     size_t tokens_written,
                                     ObservationType global_location) {
-  auto tokens = tracker.observation_tokens(_game_config.token_value_base);
+  auto values = tracker.observation_values();
   auto observation_view = _observations.mutable_unchecked<3>();
-  ObservationToken* stat_obs_ptr =
-      reinterpret_cast<ObservationToken*>(observation_view.mutable_data(agent_idx, tokens_written, 0));
-  ObservationTokens stat_obs_tokens(
-      stat_obs_ptr, static_cast<size_t>(observation_view.shape(1)) - tokens_written);
-  return _obs_encoder->append_tokens_if_room_available(stat_obs_tokens, tokens, global_location);
+
+  size_t total_written = 0;
+  for (const auto& val : values) {
+    auto tokens = _token_encoder->encode(val.feature_id, val.value);
+    ObservationToken* stat_obs_ptr =
+        reinterpret_cast<ObservationToken*>(observation_view.mutable_data(agent_idx, tokens_written + total_written, 0));
+    ObservationTokens stat_obs_tokens(
+        stat_obs_ptr, static_cast<size_t>(observation_view.shape(1)) - tokens_written - total_written);
+    total_written += _obs_encoder->append_tokens_if_room_available(stat_obs_tokens, tokens, global_location);
+  }
+  return total_written;
 }
 
 void MettaGrid::_init_grid(const GameConfig& game_config, const py::list& map) {

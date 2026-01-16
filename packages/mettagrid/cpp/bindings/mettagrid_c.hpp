@@ -27,6 +27,7 @@
 #include "objects/collective.hpp"
 #include "core/aoe_helper.hpp"
 #include "systems/clipper.hpp"
+#include "systems/encoding_utils.hpp"
 #include "systems/packed_coordinate.hpp"
 
 // Forward declarations of existing C++ classes
@@ -123,6 +124,7 @@ private:
   unsigned char _max_action_priority;
 
   std::unique_ptr<ObservationEncoder> _obs_encoder;
+  std::unique_ptr<ObservationTokenEncoder> _token_encoder;
   std::unique_ptr<StatsTracker> _stats;
 
   size_t _num_observation_tokens;

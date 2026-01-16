@@ -8,12 +8,17 @@
 #include <vector>
 
 #include "core/types.hpp"
-#include "systems/encoding_utils.hpp"
 
 // Forward declaration
 class MettaGrid;
 
 using InventoryItem = uint8_t;
+
+// Raw observation value before multi-token encoding
+struct ObservationValue {
+  ObservationType feature_id;
+  uint32_t value;
+};
 
 class StatsTracker {
 private:
@@ -81,21 +86,18 @@ public:
     _obs_configs.push_back({name, feature_id, delta, 0.0f});
   }
 
-  // Get observation tokens for all registered stats
-  std::vector<PartialObservationToken> observation_tokens(unsigned int token_value_base) {
-    std::vector<PartialObservationToken> all_tokens;
+  // Get raw observation values (feature_id, value pairs) for encoding
+  std::vector<ObservationValue> observation_values() {
+    std::vector<ObservationValue> values;
     for (auto& obs : _obs_configs) {
       float current = get(obs.name);
       float emit = obs.delta ? (current - obs.prev_value) : current;
       if (obs.delta) {
         obs.prev_value = current;
       }
-
-      auto tokens =
-          encode_multi_token_value(obs.feature_id, static_cast<uint32_t>(std::max(0.0f, emit)), token_value_base);
-      all_tokens.insert(all_tokens.end(), tokens.begin(), tokens.end());
+      values.push_back({obs.feature_id, static_cast<uint32_t>(std::max(0.0f, emit))});
     }
-    return all_tokens;
+    return values;
   }
 };
 
