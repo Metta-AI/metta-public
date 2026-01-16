@@ -30,6 +30,8 @@ class JobDispatchConfig(BaseSettings):
     POLICY_S3_BUCKET: str = ""
     PRESIGNED_URL_EXPIRATION: int = 7200
 
+    RESULTS_S3_BUCKET: str = ""
+
 
 @lru_cache
 def get_dispatch_config() -> JobDispatchConfig:
