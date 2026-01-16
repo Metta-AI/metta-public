@@ -494,6 +494,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         """Main step function - delegates to specialized managers."""
         state.step_count += 1
         state.current_obs = obs
+        state.parsed_tokens = self._parse_tokens_fast(state, obs)
         state.agent_occupancy.clear()
 
         # PERFORMANCE: Parse tokens ONCE per step and share across all systems
@@ -789,6 +790,71 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 del state.nav.temporarily_blocked_cells[(tr, tc)]
 
         state.intended_target = None  # Clear for next step
+
+    def _parse_tokens_fast(self, state: HarvestState, obs: AgentObservation) -> ParsedTokens:
+        """Parse observation tokens once for O(1) lookups by all systems.
+
+        This is the SINGLE-PASS optimization. Instead of 25+ separate iterations
+        through obs.tokens (one per system), we parse once here and share the result.
+
+        Args:
+            state: Current agent state (for position context)
+            obs: Current observation
+
+        Returns:
+            ParsedTokens with categorized tokens and position index
+        """
+        parsed = ParsedTokens()
+        if not obs or not obs.tokens:
+            return parsed
+
+        for tok in obs.tokens:
+            if tok.feature.name != "tag":
+                continue
+
+            tag_name = self._tag_names.get(tok.value, "").lower()
+            obs_r, obs_c = tok.location
+            world_r = obs_r - self._obs_hr + state.row
+            world_c = obs_c - self._obs_wr + state.col
+
+            token_info = TokenInfo(
+                obs_row=obs_r,
+                obs_col=obs_c,
+                world_row=world_r,
+                world_col=world_c,
+                tag_name=tag_name,
+                raw_value=tok.value,
+            )
+
+            # Build position index for O(1) lookups
+            pos_key = (obs_r, obs_c)
+            if pos_key not in parsed.position_index:
+                parsed.position_index[pos_key] = []
+            parsed.position_index[pos_key].append(token_info)
+
+            # Categorize by type for quick access
+            parsed.all_tags.append(token_info)
+
+            if "wall" in tag_name:
+                parsed.walls.append(token_info)
+            elif "charger" in tag_name:
+                parsed.chargers.append(token_info)
+            elif "assembler" in tag_name:
+                parsed.assemblers.append(token_info)
+            elif "chest" in tag_name:
+                parsed.chests.append(token_info)
+            elif "agent" in tag_name:
+                parsed.agents.append(token_info)
+            elif "carbon_extractor" in tag_name:
+                parsed.carbon_extractors.append(token_info)
+            elif "oxygen_extractor" in tag_name:
+                parsed.oxygen_extractors.append(token_info)
+            elif "germanium_extractor" in tag_name:
+                parsed.germanium_extractors.append(token_info)
+            elif "silicon_extractor" in tag_name:
+                parsed.silicon_extractors.append(token_info)
+
+        return parsed
 
     def _parse_observation(self, state: HarvestState, obs: AgentObservation) -> ParsedObservation:
         """Parse observation into structured format."""

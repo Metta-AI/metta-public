@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from mettagrid.simulator.interface import AgentObservation
 
     from .belief import BeliefState
+    from .types import ParsedTokens
 
 from .team_coordinator import (
     CraftQueueEntry,
@@ -500,6 +501,7 @@ class HarvestState:
 
     # Current observation
     current_obs: Optional["AgentObservation"] = None
+    parsed_tokens: Optional["ParsedTokens"] = None
 
     # Pathfinding cache (initialized after map_size is known)
     path_cache: Optional[PathCache] = None

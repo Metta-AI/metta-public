@@ -164,6 +164,44 @@ class ParsedObservation:
 
 
 @dataclass
+class TokenInfo:
+    """Pre-parsed token info."""
+    obs_row: int
+    obs_col: int
+    world_row: int
+    world_col: int
+    tag_name: str
+    raw_value: int
+
+
+@dataclass
+class ParsedTokens:
+    """Single-pass parsed tokens for O(1) lookups."""
+    position_index: dict[tuple[int, int], list[TokenInfo]] = field(default_factory=dict)
+    walls: list[TokenInfo] = field(default_factory=list)
+    chargers: list[TokenInfo] = field(default_factory=list)
+    assemblers: list[TokenInfo] = field(default_factory=list)
+    chests: list[TokenInfo] = field(default_factory=list)
+    agents: list[TokenInfo] = field(default_factory=list)
+    carbon_extractors: list[TokenInfo] = field(default_factory=list)
+    oxygen_extractors: list[TokenInfo] = field(default_factory=list)
+    germanium_extractors: list[TokenInfo] = field(default_factory=list)
+    silicon_extractors: list[TokenInfo] = field(default_factory=list)
+    all_tags: list[TokenInfo] = field(default_factory=list)
+
+    def get_tokens_at(self, obs_row: int, obs_col: int) -> list[TokenInfo]:
+        return self.position_index.get((obs_row, obs_col), [])
+
+    def is_position_blocked(self, obs_row: int, obs_col: int) -> bool:
+        for tok in self.position_index.get((obs_row, obs_col), []):
+            if "wall" in tok.tag_name or "agent" in tok.tag_name:
+                return True
+            if any(kw in tok.tag_name for kw in ["charger", "assembler", "chest", "extractor"]):
+                return True
+        return False
+
+
+@dataclass
 class SimpleAgentState:
     """State for a single agent."""
 

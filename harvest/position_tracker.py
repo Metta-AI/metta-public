@@ -81,11 +81,7 @@ class PositionTracker:
 
             # Clear map if available
             if map_manager is not None:
-                from .map import MapCellType
-
-                for r in range(len(map_manager.grid)):
-                    for c in range(len(map_manager.grid[r])):
-                        map_manager.grid[r][c] = MapCellType.UNKNOWN
+                map_manager.reset_to_unknown()
 
             # Clear navigation state
             state.nav.cached_path = None
@@ -158,12 +154,8 @@ class PositionTracker:
 
             # Also clear the map - it has wrong wall positions from drift
             if map_manager is not None:
-                from .map import MapCellType
-
                 self._logger.warning("  TRIANGULATION FAILURE: Clearing map data")
-                for r in range(len(map_manager.grid)):
-                    for c in range(len(map_manager.grid[r])):
-                        map_manager.grid[r][c] = MapCellType.UNKNOWN
+                map_manager.reset_to_unknown()
 
             # Clear navigation state that might be corrupted
             state.nav.cached_path = None

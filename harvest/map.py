@@ -85,10 +85,14 @@ class MapManager:
         # Only these cells need to be copied to state.occupancy
         self.updated_cells: set[tuple[int, int]] = set()
 
+        # PERFORMANCE: Incremental explored count - avoid O(N²) full scan
+        self._explored_count: int = 0
+
     def update_from_observation(self, state: HarvestState):
         """Update map based on current observation.
 
         Processes all tokens in observation and updates corresponding map cells.
+        Uses pre-parsed tokens for O(1) access to categorized data.
 
         Args:
             state: Current agent state with observation
@@ -96,24 +100,32 @@ class MapManager:
         if state.current_obs is None or not state.current_obs.tokens:
             return
 
-        # Process each token in observation
-        for tok in state.current_obs.tokens:
-            if tok.feature.name != "tag":
-                continue
+        # Use pre-parsed tokens if available (PERFORMANCE: single-pass parsing)
+        if state.parsed_tokens is not None:
+            # Process all pre-parsed tags with pre-computed world coordinates
+            for token_info in state.parsed_tokens.all_tags:
+                if not self._is_valid_position(token_info.world_row, token_info.world_col):
+                    continue
+                self._update_cell(token_info.world_row, token_info.world_col, token_info.tag_name)
+        else:
+            # Fallback: iterate raw tokens (only if parsed_tokens not available)
+            for tok in state.current_obs.tokens:
+                if tok.feature.name != "tag":
+                    continue
 
-            tag_name = self._tag_names.get(tok.value, "").lower()
+                tag_name = self._tag_names.get(tok.value, "").lower()
 
-            # Convert observation position to world position
-            obs_r, obs_c = tok.location
-            world_r = obs_r - self._obs_hr + state.row
-            world_c = obs_c - self._obs_wr + state.col
+                # Convert observation position to world position
+                obs_r, obs_c = tok.location
+                world_r = obs_r - self._obs_hr + state.row
+                world_c = obs_c - self._obs_wr + state.col
 
-            # Check bounds
-            if not self._is_valid_position(world_r, world_c):
-                continue
+                # Check bounds
+                if not self._is_valid_position(world_r, world_c):
+                    continue
 
-            # Update map cell based on tag type
-            self._update_cell(world_r, world_c, tag_name)
+                # Update map cell based on tag type
+                self._update_cell(world_r, world_c, tag_name)
 
         # Also mark all visible cells as explored (FREE if no object)
         self._mark_visible_cells_as_explored(state)
@@ -132,6 +144,7 @@ class MapManager:
             tag_name: Name of the tag at this position
         """
         pos = (row, col)
+        was_unknown = self.grid[row][col] == MapCellType.UNKNOWN
 
         # Don't overwrite walls learned from failed moves - game state is truth
         if self.grid[row][col] == MapCellType.WALL:
@@ -161,7 +174,9 @@ class MapManager:
         # Charger
         if "charger" in tag_name:
             self.grid[row][col] = MapCellType.CHARGER
-            self.updated_cells.add(pos)  # Track for incremental sync
+            self.updated_cells.add(pos)
+            if was_unknown:
+                self._explored_count += 1
             if pos not in self.chargers:
                 self.chargers.add(pos)
                 self._logger.info(f"  MAP: Charger at {pos}")
@@ -169,12 +184,16 @@ class MapManager:
         # Wall
         elif "wall" in tag_name:
             self.grid[row][col] = MapCellType.WALL
-            self.updated_cells.add(pos)  # Track for incremental sync
+            self.updated_cells.add(pos)
+            if was_unknown:
+                self._explored_count += 1
 
         # Assembler
         elif "assembler" in tag_name:
             self.grid[row][col] = MapCellType.ASSEMBLER
-            self.updated_cells.add(pos)  # Track for incremental sync
+            self.updated_cells.add(pos)
+            if was_unknown:
+                self._explored_count += 1
             if pos not in self.assemblers:
                 self.assemblers.add(pos)
                 self._logger.info(f"  MAP: Assembler at {pos}")
@@ -182,7 +201,9 @@ class MapManager:
         # Chest
         elif "chest" in tag_name:
             self.grid[row][col] = MapCellType.CHEST
-            self.updated_cells.add(pos)  # Track for incremental sync
+            self.updated_cells.add(pos)
+            if was_unknown:
+                self._explored_count += 1
             if pos not in self.chests:
                 self.chests.add(pos)
                 self._logger.info(f"  MAP: Chest at {pos}")
@@ -190,28 +211,36 @@ class MapManager:
         # Extractors
         elif "carbon_extractor" in tag_name:
             self.grid[row][col] = MapCellType.CARBON_EXTRACTOR
-            self.updated_cells.add(pos)  # Track for incremental sync
+            self.updated_cells.add(pos)
+            if was_unknown:
+                self._explored_count += 1
             if pos not in self.carbon_extractors:
                 self.carbon_extractors.add(pos)
                 self._logger.info(f"  MAP: Carbon extractor at {pos}")
 
         elif "oxygen_extractor" in tag_name:
             self.grid[row][col] = MapCellType.OXYGEN_EXTRACTOR
-            self.updated_cells.add(pos)  # Track for incremental sync
+            self.updated_cells.add(pos)
+            if was_unknown:
+                self._explored_count += 1
             if pos not in self.oxygen_extractors:
                 self.oxygen_extractors.add(pos)
                 self._logger.info(f"  MAP: Oxygen extractor at {pos}")
 
         elif "germanium_extractor" in tag_name:
             self.grid[row][col] = MapCellType.GERMANIUM_EXTRACTOR
-            self.updated_cells.add(pos)  # Track for incremental sync
+            self.updated_cells.add(pos)
+            if was_unknown:
+                self._explored_count += 1
             if pos not in self.germanium_extractors:
                 self.germanium_extractors.add(pos)
                 self._logger.info(f"  MAP: Germanium extractor at {pos}")
 
         elif "silicon_extractor" in tag_name:
             self.grid[row][col] = MapCellType.SILICON_EXTRACTOR
-            self.updated_cells.add(pos)  # Track for incremental sync
+            self.updated_cells.add(pos)
+            if was_unknown:
+                self._explored_count += 1
             if pos not in self.silicon_extractors:
                 self.silicon_extractors.add(pos)
                 self._logger.info(
@@ -236,7 +265,8 @@ class MapManager:
                 # If cell is UNKNOWN, mark as FREE (no objects seen there)
                 if self.grid[world_r][world_c] == MapCellType.UNKNOWN:
                     self.grid[world_r][world_c] = MapCellType.FREE
-                    self.updated_cells.add((world_r, world_c))  # Track for incremental sync
+                    self.updated_cells.add((world_r, world_c))
+                    self._explored_count += 1
 
     def mark_dead_end(self, row: int, col: int):
         """Mark a position as a dead-end for pathfinding purposes.
@@ -274,9 +304,12 @@ class MapManager:
             # Mark as wall ONLY for UNKNOWN and FREE cells
             # DON'T overwrite stations (chargers/assemblers/chests) or extractors - they are valid targets!
             if current_type in (MapCellType.UNKNOWN, MapCellType.FREE):
+                was_unknown = current_type == MapCellType.UNKNOWN
                 old_type = current_type.name
                 self.grid[row][col] = MapCellType.WALL
-                self.updated_cells.add((row, col))  # Track for incremental sync
+                self.updated_cells.add((row, col))
+                if was_unknown:
+                    self._explored_count += 1
                 self._logger.debug(f"  MAP: Marked ({row}, {col}) as WALL due to failed move (was {old_type})")
 
     def is_traversable(self, row: int, col: int) -> bool:
@@ -392,15 +425,12 @@ class MapManager:
     def get_explored_cell_count(self) -> int:
         """Count how many cells have been explored.
 
+        PERFORMANCE: Returns cached count instead of O(N²) full scan.
+
         Returns:
             Number of explored cells
         """
-        count = 0
-        for row in self.grid:
-            for cell in row:
-                if cell != MapCellType.UNKNOWN:
-                    count += 1
-        return count
+        return self._explored_count
 
     def heal_map_around_position(self, center_row: int, center_col: int, radius: int = 5):
         """Clear map cells in a radius around a position back to UNKNOWN.
@@ -430,11 +460,37 @@ class MapManager:
                     self.grid[r][c] = MapCellType.UNKNOWN
                     self.updated_cells.add((r, c))
                     cleared_count += 1
+                    self._explored_count -= 1
 
         if cleared_count > 0:
             self._logger.warning(
                 f"  MAP HEAL: Cleared {cleared_count} cells in radius {radius} around ({center_row}, {center_col})"
             )
+
+    def reset_to_unknown(self):
+        """Reset entire map to UNKNOWN state.
+
+        PERFORMANCE: Uses batch allocation instead of O(N²) nested loops.
+        This is much faster than iterating and setting each cell individually.
+        """
+        # Batch allocation - much faster than nested loops
+        self.grid = [
+            [MapCellType.UNKNOWN for _ in range(self.map_width)] for _ in range(self.map_height)
+        ]
+
+        # Reset all tracking
+        self.chargers.clear()
+        self.assemblers.clear()
+        self.chests.clear()
+        self.carbon_extractors.clear()
+        self.oxygen_extractors.clear()
+        self.germanium_extractors.clear()
+        self.silicon_extractors.clear()
+        self.dead_ends.clear()
+        self.updated_cells.clear()
+        self._explored_count = 0
+
+        self._logger.info("  MAP: Reset to UNKNOWN (batch allocation)")
 
     def _is_valid_position(self, row: int, col: int) -> bool:
         """Check if position is within map bounds.
