@@ -7,15 +7,16 @@ This module provides functionality for:
 
 """
 
+import datetime
 import json
 import logging
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
-
 from mettagrid.simulator.interface import SimulatorEventHandler
 
 logger = logging.getLogger(__name__)
@@ -337,6 +338,10 @@ class DoxascopeLogger:
         # Extract memory for each agent individually
         # Each agent may use a different policy, so we need to extract from their specific policy
         for agent_idx, agent_policy in enumerate(policies):
+            # Skip None entries (used by MultiPolicyDoxascopeEventHandler for filtering)
+            if agent_policy is None:
+                continue
+
             # Use agent_idx as agent_id (should match the agent's actual ID in the simulation)
             agent_id = agent_idx
 
@@ -581,7 +586,8 @@ class DoxascopeLogger:
 
 
 class DoxascopeEventHandler(SimulatorEventHandler):
-    # needs to be passed the Logger object
+    """Event handler for doxascope logging."""
+
     def __init__(self, logger: DoxascopeLogger):
         super().__init__()
         self._logger = logger
@@ -602,6 +608,172 @@ class DoxascopeEventHandler(SimulatorEventHandler):
             env_grid_objects=env_grid_objects,
             object_type_names=self._sim.object_type_names,
         )
+
+
+class DoxascopeMetadataWriter:
+    """Tracks multi-policy simulation metadata and writes to JSON."""
+
+    def __init__(self, output_dir: Path, session_id: str | None = None):
+        """Initialize metadata writer.
+
+        Args:
+            output_dir: Base directory for doxascope data (e.g., ./train_dir/doxascope/raw_data)
+            session_id: Optional session ID. If not provided, generates a unique ID for this run.
+        """
+        self.output_dir = Path(output_dir)
+        self.output_file = self.output_dir / "policies_and_simulations.json"
+
+        # Generate session ID if not provided
+        if session_id is None:
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            session_id = f"session_{timestamp}_{uuid.uuid4().hex[:8]}"
+
+        self.session_id = session_id
+        self.current_session = {
+            "session_id": session_id,
+            "timestamp": datetime.datetime.now().isoformat(),
+            "simulations": []
+        }
+
+        # Load existing metadata if present
+        if self.output_file.exists():
+            try:
+                with open(self.output_file) as f:
+                    data = json.load(f)
+                    if "sessions" in data:
+                        self.metadata = data
+                    else:
+                        # Old format with top-level "simulations" - convert to new format
+                        logger.info("Converting old metadata format to session-based format")
+                        self.metadata = {"sessions": []}
+                logger.info(f"Loaded existing metadata from {self.output_file}")
+            except Exception as e:
+                logger.warning(f"Failed to load existing metadata: {e}, starting fresh")
+                self.metadata = {"sessions": []}
+        else:
+            self.metadata = {"sessions": []}
+
+        # Add current session to metadata
+        self.metadata["sessions"].append(self.current_session)
+
+    def record_simulation(
+        self,
+        sim_id: str,
+        assignments: np.ndarray,
+        loggers: dict[int, DoxascopeLogger],
+        policy_uris: dict[int, str],
+    ):
+        """Record a completed simulation to the current session.
+
+        Args:
+            sim_id: Simulation ID
+            assignments: Array mapping agent_id -> policy_idx
+            loggers: Dict mapping policy_idx -> DoxascopeLogger
+            policy_uris: Dict mapping policy_idx -> policy URI string
+        """
+        file_paths = {str(idx): str(logger.output_file) for idx, logger in loggers.items()}
+
+        self.current_session["simulations"].append(
+            {
+                "simulation_id": sim_id,
+                "policy_assignments": assignments.tolist(),
+                "file_paths": file_paths,
+                "policy_uris": {str(k): v for k, v in policy_uris.items()},
+            }
+        )
+
+        # Save immediately after each simulation
+        self._save()
+
+    def _save(self):
+        """Save metadata to JSON file."""
+        try:
+            self.output_dir.mkdir(parents=True, exist_ok=True)
+            with open(self.output_file, "w") as f:
+                json.dump(self.metadata, f, indent=2)
+            logger.debug(f"Updated metadata file: {self.output_file}")
+        except Exception as e:
+            logger.error(f"Failed to save metadata: {e}")
+
+
+class MultiPolicyDoxascopeEventHandler(SimulatorEventHandler):
+    """Event handler that routes agent data to per-policy loggers."""
+
+    def __init__(
+        self,
+        loggers: dict[int, DoxascopeLogger],
+        metadata_writer: DoxascopeMetadataWriter,
+        policy_uris: dict[int, str],
+    ):
+        """Initialize multi-policy handler.
+
+        Args:
+            loggers: Dict mapping policy_idx -> DoxascopeLogger
+            metadata_writer: Metadata writer for tracking simulations
+            policy_uris: Dict mapping policy_idx -> policy URI string
+        """
+        super().__init__()
+        self._loggers = loggers
+        self._metadata_writer = metadata_writer
+        self._policy_uris = policy_uris
+        self._assignments = None
+        self._simulation_id = None
+
+    def on_step(self):
+        """Route each agent's data to the correct logger based on assignments."""
+        super().on_step()
+
+        # Get assignments from context (first time only)
+        if self._assignments is None:
+            self._assignments = self._sim._context.get("assignments")
+            if self._assignments is None:
+                logger.warning(
+                    "No assignments found in simulation context. "
+                    "Multi-policy doxascope logging requires assignments to be stored in context."
+                )
+                return
+
+        # Get policies and environment data
+        policies = self._sim._context.get("policies", [])
+        env_grid_objects = self._sim.grid_objects()
+        object_type_names = self._sim.object_type_names
+
+        # Log each policy's agents separately
+        for policy_idx, policy_logger in self._loggers.items():
+            if not policy_logger.enabled:
+                continue
+
+            # Set resource_names on first step if not already configured
+            if policy_logger.resource_names is None:
+                policy_logger.resource_names = self._sim.resource_names
+
+            # Create a filtered policies list with only agents using this policy
+            # (Use None for non-matching agents to preserve agent_id indexing)
+            filtered_policies = [
+                policies[i] if self._assignments[i] == policy_idx else None
+                for i in range(len(policies))
+            ]
+
+            policy_logger.log_timestep(
+                policies=filtered_policies,
+                env_grid_objects=env_grid_objects,
+                object_type_names=object_type_names,
+            )
+
+    def on_end(self):
+        """Save all loggers and record simulation metadata."""
+        # Save all loggers
+        for policy_idx, logger in self._loggers.items():
+            if logger.enabled and logger.data:
+                logger.save()
+
+        # Record simulation metadata if we have assignments
+        if self._assignments is not None and len(self._loggers) > 0:
+            # Get simulation ID from any logger (they should all have the same one)
+            sim_id = next(iter(self._loggers.values())).simulation_id
+            self._metadata_writer.record_simulation(
+                sim_id, self._assignments, self._loggers, self._policy_uris
+            )
 
 
 @dataclass

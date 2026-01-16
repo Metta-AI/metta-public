@@ -29,15 +29,37 @@ def _prepare_doxascope_handlers(
     Returns:
         Tuple of (handlers_list, doxascope_logger). The logger is non-None if created/cloned.
     """
-    from metta.doxascope.doxascope_data import DoxascopeEventHandler, DoxascopeLogger
+    from metta.doxascope.doxascope_data import DoxascopeLogger
 
     current_handlers: list[SimulatorEventHandler] = []
     current_logger: DoxascopeLogger | None = None
 
     if event_handlers:
         for handler in event_handlers:
-            if isinstance(handler, DoxascopeEventHandler):
-                # Clone the logger with a new simulation ID
+            # Check for multi-policy handler by attribute
+            if hasattr(handler, '_loggers') and hasattr(handler, '_metadata_writer'):
+                # Multi-policy handler: Clone each logger with the simulation ID
+                from metta.doxascope.doxascope_data import MultiPolicyDoxascopeEventHandler
+
+                prefix = simulation.episode_tags.get("name", "eval")
+                sim_id = f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+                cloned_loggers = {
+                    policy_idx: logger.clone(sim_id)
+                    for policy_idx, logger in handler._loggers.items()
+                }
+
+                # Create new multi-policy handler with cloned loggers
+                current_handler = MultiPolicyDoxascopeEventHandler(
+                    cloned_loggers,
+                    handler._metadata_writer,
+                    handler._policy_uris
+                )
+                current_handlers.append(current_handler)
+            elif hasattr(handler, '_logger'):
+                # Single-policy doxascope handler: Clone the logger
+                from metta.doxascope.doxascope_data import DoxascopeEventHandler
+
                 prefix = simulation.episode_tags.get("name", "eval")
                 sim_id = f"{prefix}_{uuid.uuid4().hex[:12]}"
                 current_logger = handler._logger.clone(sim_id)
@@ -93,6 +115,13 @@ def _run_single_simulation(
     if doxascope_logger:
         doxascope_logger.save()
 
+    # For multi-policy handlers, call on_end() to trigger saving
+    if handlers:
+        for handler in handlers:
+            if hasattr(handler, '_loggers') and hasattr(handler, '_metadata_writer'):
+                # Multi-policy doxascope handler - call on_end() to save
+                handler.on_end()
+
     return SimulationRunResult(run=sim_cfg, results=rollout_result)
 
 
@@ -130,11 +159,17 @@ def run_simulations(
         raise ValueError("At least one policy spec is required")
 
     def has_doxascope_handler(handlers: list[SimulatorEventHandler] | None) -> bool:
-        from metta.doxascope.doxascope_data import DoxascopeEventHandler
-
         if handlers is None:
             return False
-        return any(isinstance(h, DoxascopeEventHandler) for h in handlers)
+        # Check for doxascope handlers by their attributes (both are factory functions, not classes)
+        for h in handlers:
+            # Single-policy handler has _logger attribute
+            if hasattr(h, '_logger'):
+                return True
+            # Multi-policy handler has _loggers and _metadata_writer attributes
+            if hasattr(h, '_loggers') and hasattr(h, '_metadata_writer'):
+                return True
+        return False
 
     uses_doxascope = has_doxascope_handler(event_handlers) or any(sim.doxascope_enabled for sim in simulations)
 

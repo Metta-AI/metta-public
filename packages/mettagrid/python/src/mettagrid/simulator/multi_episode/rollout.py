@@ -116,6 +116,9 @@ def multi_episode_rollout(
             event_handlers=handlers,
         )
 
+        # Store assignments in context for event handlers (e.g., doxascope multi-policy logging)
+        rollout._sim._context["assignments"] = assignments
+
         rollout.run_until_done()
 
         replay_path = None

@@ -11,7 +11,12 @@ from metta.app_backend.metta_repo import PolicyVersionWithName
 from metta.common.tool import Tool
 from metta.common.tool.tool import ToolResult, ToolWithResult
 from metta.common.wandb.context import WandbRunAppendContext
-from metta.doxascope.doxascope_data import DoxascopeEventHandler, DoxascopeLogger
+from metta.doxascope.doxascope_data import (
+    DoxascopeEventHandler,
+    DoxascopeLogger,
+    DoxascopeMetadataWriter,
+    MultiPolicyDoxascopeEventHandler,
+)
 from metta.rl.metta_scheme_resolver import MettaSchemeResolver
 from metta.sim.handle_results import render_eval_summary
 from metta.sim.runner import SimulationRunConfig, SimulationRunResult
@@ -121,13 +126,41 @@ class EvaluateTool(Tool):
                 sim.to_simulation_run_config() if isinstance(sim, SimulationConfig) else sim for sim in self.simulations
             ]
             object_type_names = list(sim_run_configs[0].env.game.objects.keys()) if sim_run_configs else None
-            # Use the original policy URI (not resolved S3 URI) for output directory naming
-            self.doxascope_logger.configure(
-                policy_uri=policy_uris[0],
-                object_type_names=object_type_names
-            )
-            # Create DoxascopeEventHandler and add to event handlers list
-            event_handlers.append(DoxascopeEventHandler(self.doxascope_logger))
+
+            # Check if we have multiple policies
+            if len(policy_uris) == 1:
+                # Single policy: use simple handler (backward compatible)
+                self.doxascope_logger.configure(
+                    policy_uri=policy_uris[0],
+                    object_type_names=object_type_names
+                )
+                event_handlers.append(DoxascopeEventHandler(self.doxascope_logger))
+            else:
+                # Multiple policies: create one logger per policy with multi-policy handler
+                from pathlib import Path
+
+                # Create metadata writer
+                metadata_writer = DoxascopeMetadataWriter(
+                    output_dir=Path(self.doxascope_logger.base_dir)
+                )
+
+                # Create one logger per policy
+                loggers = {}
+                policy_uri_map = {}
+                for policy_idx, policy_uri in enumerate(policy_uris):
+                    # Clone base logger and configure for this policy
+                    policy_logger = self.doxascope_logger.clone(f"temp_{policy_idx}")
+                    policy_logger.configure(
+                        policy_uri=policy_uri,
+                        object_type_names=object_type_names
+                    )
+                    loggers[policy_idx] = policy_logger
+                    policy_uri_map[policy_idx] = policy_uri
+
+                # Use multi-policy handler
+                event_handlers.append(
+                    MultiPolicyDoxascopeEventHandler(loggers, metadata_writer, policy_uri_map)
+                )
 
         with wandb_context as wandb_run:
             if self.push_metrics_to_wandb:
