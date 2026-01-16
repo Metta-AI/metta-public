@@ -48,15 +48,6 @@ class Experience:
                 f"Please set trainer.batch_size >= {mini_batch_size} in your configuration."
             )
 
-        # prevent wrap around behavior - overwriting rows
-        recycling_expected = self.segments % total_agents != 0
-        if self.device.type != "mps":
-            assert not recycling_expected, (
-                "Segment recycling only allowed on MPS (and will too be disabled there in the future). "
-                f"Set batch_size so segments is divisible by total_agents "
-                f"(segments={self.segments}, total_agents={total_agents})."
-            )
-
         spec = experience_spec.expand(self.segments, self.bptt_horizon).to(self.device)
         self.buffer = spec.zero()
 
