@@ -7,10 +7,9 @@
 
 // Shared helper for multi-token encoding
 // Returns tokens with sequential feature IDs starting from base_feature_id
-inline std::vector<PartialObservationToken> encode_multi_token_value(
-    ObservationType base_feature_id,
-    uint32_t value,
-    unsigned int token_value_base) {
+inline std::vector<PartialObservationToken> encode_multi_token_value(ObservationType base_feature_id,
+                                                                     uint32_t value,
+                                                                     unsigned int token_value_base) {
   std::vector<PartialObservationToken> tokens;
 
   uint32_t remaining = value;
