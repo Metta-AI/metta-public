@@ -25,6 +25,13 @@ from .mettagrid_config import (
     WallConfig,
 )
 from .obs_config import GlobalObsConfig
+from .vibe_prediction_config import (
+    AnyVibePredictionRule,
+    EndStatePredictionRule,
+    EventPredictionRule,
+    RangePredictionRule,
+    VibePredictionRule,
+)
 
 __all__ = [
     "ActionConfig",
@@ -49,5 +56,10 @@ __all__ = [
     "ProtocolConfig",
     "TransferActionConfig",
     "VibeTransfer",
+    "VibePredictionRule",
+    "AnyVibePredictionRule",
+    "EventPredictionRule",
+    "RangePredictionRule",
+    "EndStatePredictionRule",
     "WallConfig",
 ]

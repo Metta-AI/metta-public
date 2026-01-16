@@ -18,6 +18,7 @@
 #include "systems/clipper_config.hpp"
 #include "systems/packed_coordinate.hpp"
 #include "systems/stats_tracker.hpp"
+#include "systems/vibe_prediction_types.hpp"
 
 namespace py = pybind11;
 
@@ -382,6 +383,7 @@ PYBIND11_MODULE(mettagrid_c, m) {
   bind_stats_value_config(m);
   bind_global_obs_config(m);
   bind_clipper_config(m);
+  bind_vibe_prediction_types(m);
   bind_game_config(m);
 
   // Handler bindings

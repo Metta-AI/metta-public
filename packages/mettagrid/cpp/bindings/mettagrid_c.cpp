@@ -320,7 +320,14 @@ void MettaGrid::init_action_handlers() {
 
 void MettaGrid::add_agent(Agent* agent) {
   agent->init(&_rewards.mutable_unchecked<1>()(_agents.size()));
+  agent->set_current_step_ptr(&current_step);
   _agents.push_back(agent);
+  _vibe_prediction_evaluators.resize(_agents.size());
+
+  // Copy vibe prediction rules from agent to evaluator
+  size_t idx = _agents.size() - 1;
+  _vibe_prediction_evaluators[idx].rules = agent->vibe_predictions;
+
   if (_global_obs_config.goal_obs) {
     _agent_goal_obs_tokens.resize(_agents.size());
     _compute_agent_goal_obs_tokens(_agents.size() - 1);
@@ -639,6 +646,13 @@ void MettaGrid::_step() {
   // Compute stat-based rewards for all agents
   for (auto& agent : _agents) {
     agent->compute_stat_rewards(_stats.get());
+  }
+
+  // Evaluate vibe predictions and add rewards
+  bool is_episode_end = (max_steps > 0 && current_step >= max_steps);
+  for (size_t i = 0; i < _agents.size(); i++) {
+    float prediction_reward = _vibe_prediction_evaluators[i].evaluate(*_agents[i], current_step, is_episode_end);
+    *_agents[i]->reward += prediction_reward;
   }
 
   // Update episode rewards

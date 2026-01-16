@@ -25,6 +25,7 @@ Agent::Agent(GridCoord r, GridCoord c, const AgentConfig& config, const std::vec
       prev_location(r, c),
       steps_without_motion(0),
       inventory_regen_amounts(config.inventory_regen_amounts),
+      vibe_predictions(config.vibe_predictions),
       resource_names(resource_names),
       diversity_tracked_mask(resource_names != nullptr ? resource_names->size() : 0, 0),
       tracked_resource_presence(resource_names != nullptr ? resource_names->size() : 0, 0),

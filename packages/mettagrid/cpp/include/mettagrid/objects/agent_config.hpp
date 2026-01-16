@@ -13,6 +13,7 @@
 #include "core/grid_object.hpp"
 #include "core/types.hpp"
 #include "objects/inventory_config.hpp"
+#include "systems/vibe_prediction_types.hpp"
 
 struct AgentConfig : public GridObjectConfig {
   AgentConfig(TypeId type_id,
@@ -50,6 +51,9 @@ struct AgentConfig : public GridObjectConfig {
   // Vibe ID 0 ("default") is used as fallback when agent's current vibe is not found
   std::unordered_map<ObservationType, std::unordered_map<InventoryItem, InventoryDelta>> inventory_regen_amounts;
   std::vector<InventoryItem> diversity_tracked_resources;
+
+  // Vibe prediction rules: vibe_id -> rule
+  std::unordered_map<ObservationType, VibePredictionRule> vibe_predictions;
 };
 
 namespace py = pybind11;
@@ -93,7 +97,8 @@ inline void bind_agent_config(py::module& m) {
       .def_readwrite("stat_reward_max", &AgentConfig::stat_reward_max)
       .def_readwrite("initial_inventory", &AgentConfig::initial_inventory)
       .def_readwrite("inventory_regen_amounts", &AgentConfig::inventory_regen_amounts)
-      .def_readwrite("diversity_tracked_resources", &AgentConfig::diversity_tracked_resources);
+      .def_readwrite("diversity_tracked_resources", &AgentConfig::diversity_tracked_resources)
+      .def_readwrite("vibe_predictions", &AgentConfig::vibe_predictions);
 }
 
 #endif  // PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_OBJECTS_AGENT_CONFIG_HPP_

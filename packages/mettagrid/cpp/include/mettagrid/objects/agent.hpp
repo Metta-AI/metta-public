@@ -12,6 +12,7 @@
 #include "objects/agent_config.hpp"
 #include "objects/constants.hpp"
 #include "systems/stats_tracker.hpp"
+#include "systems/vibe_prediction_types.hpp"
 
 class ObservationEncoder;
 
@@ -37,6 +38,9 @@ public:
   // Vibe-dependent inventory regeneration: vibe_id -> resource_id -> amount (can be negative for decay)
   // Vibe ID 0 ("default") is used as fallback when agent's current vibe is not found
   std::unordered_map<ObservationType, std::unordered_map<InventoryItem, InventoryDelta>> inventory_regen_amounts;
+
+  // Vibe prediction rules: vibe_id -> rule
+  std::unordered_map<ObservationType, VibePredictionRule> vibe_predictions;
 
   // Vibe prediction: track when vibe was last set
   unsigned int vibe_set_step = 0;

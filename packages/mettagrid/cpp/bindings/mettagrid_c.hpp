@@ -29,6 +29,7 @@
 #include "systems/clipper.hpp"
 #include "systems/encoding_utils.hpp"
 #include "systems/packed_coordinate.hpp"
+#include "systems/vibe_prediction.hpp"
 
 // Forward declarations of existing C++ classes
 class Grid;
@@ -156,6 +157,9 @@ private:
   // Collective objects - owned by MettaGrid
   std::vector<std::unique_ptr<Collective>> _collectives;
   std::unordered_map<std::string, Collective*> _collectives_by_name;
+
+  // Vibe prediction evaluators - one per agent
+  std::vector<VibePredictionEvaluator> _vibe_prediction_evaluators;
 
   // Pre-computed goal_obs tokens per agent (when enabled)
   std::vector<std::vector<PartialObservationToken>> _agent_goal_obs_tokens;

@@ -10,6 +10,12 @@ from mettagrid.config.mettagrid_config import (
     WallConfig,
 )
 from mettagrid.config.obs_config import StatsSource
+from mettagrid.config.vibe_prediction_config import (
+    EndStatePredictionRule,
+    EventPredictionRule,
+    RangePredictionRule,
+    VibePredictionRule,
+)
 from mettagrid.mettagrid_c import ActionConfig as CppActionConfig
 from mettagrid.mettagrid_c import AgentConfig as CppAgentConfig
 from mettagrid.mettagrid_c import AlignmentCondition as CppAlignmentCondition
@@ -21,7 +27,9 @@ from mettagrid.mettagrid_c import ChangeVibeActionConfig as CppChangeVibeActionC
 from mettagrid.mettagrid_c import ChestConfig as CppChestConfig
 from mettagrid.mettagrid_c import ClipperConfig as CppClipperConfig
 from mettagrid.mettagrid_c import CollectiveConfig as CppCollectiveConfig
+from mettagrid.mettagrid_c import EndStateRule as CppEndStateRule
 from mettagrid.mettagrid_c import EntityRef as CppEntityRef
+from mettagrid.mettagrid_c import EventRule as CppEventRule
 from mettagrid.mettagrid_c import GameConfig as CppGameConfig
 from mettagrid.mettagrid_c import GlobalObsConfig as CppGlobalObsConfig
 from mettagrid.mettagrid_c import GridObjectConfig as CppGridObjectConfig
@@ -30,6 +38,7 @@ from mettagrid.mettagrid_c import InventoryConfig as CppInventoryConfig
 from mettagrid.mettagrid_c import LimitDef as CppLimitDef
 from mettagrid.mettagrid_c import MoveActionConfig as CppMoveActionConfig
 from mettagrid.mettagrid_c import Protocol as CppProtocol
+from mettagrid.mettagrid_c import RangeRule as CppRangeRule
 from mettagrid.mettagrid_c import ResourceDeltaMutationConfig as CppResourceDeltaMutationConfig
 from mettagrid.mettagrid_c import ResourceFilterConfig as CppResourceFilterConfig
 from mettagrid.mettagrid_c import StatsSource as CppStatsSource
@@ -59,6 +68,35 @@ def _convert_stats_source(source: StatsSource) -> CppStatsSource:
         StatsSource.COLLECTIVE: CppStatsSource.collective,
     }
     return mapping[source]
+
+
+def _convert_vibe_prediction_rule(rule: VibePredictionRule) -> CppEventRule | CppRangeRule | CppEndStateRule:
+    """Convert Python VibePredictionRule to C++ rule."""
+    if isinstance(rule, EventPredictionRule):
+        cpp_rule = CppEventRule()
+        cpp_rule.stat = rule.stat
+        cpp_rule.min_delta = rule.min_delta
+        cpp_rule.base_reward = rule.base_reward
+        cpp_rule.max_horizon = rule.max_horizon
+        return cpp_rule
+    elif isinstance(rule, RangePredictionRule):
+        cpp_rule = CppRangeRule()
+        cpp_rule.stat = rule.stat
+        cpp_rule.min_value = rule.min_value if rule.min_value is not None else float("nan")
+        cpp_rule.max_value = rule.max_value if rule.max_value is not None else float("nan")
+        cpp_rule.base_reward = rule.base_reward
+        cpp_rule.max_horizon = rule.max_horizon
+        return cpp_rule
+    elif isinstance(rule, EndStatePredictionRule):
+        cpp_rule = CppEndStateRule()
+        cpp_rule.stat = rule.stat
+        cpp_rule.min_value = rule.min_value if rule.min_value is not None else float("nan")
+        cpp_rule.max_value = rule.max_value if rule.max_value is not None else float("nan")
+        cpp_rule.base_reward = rule.base_reward
+        cpp_rule.max_horizon = rule.max_horizon
+        return cpp_rule
+    else:
+        raise ValueError(f"Unknown rule type: {type(rule)}")
 
 
 def _convert_handlers(handlers_dict, resource_name_to_id, limit_name_to_resource_ids, vibe_name_to_id):
@@ -360,6 +398,19 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
             diversity_tracked_resources=diversity_tracked_resources,
         )
         cpp_agent_config.tag_ids = tag_ids
+
+        # Convert vibe predictions
+        # NOTE: vibe_predictions must be assigned as a whole dict, not item-by-item,
+        # because pybind11 returns a copy when accessing the property.
+        if first_agent.vibe_predictions:
+            vibe_predictions_cpp = {}
+            for vibe_name, rule in first_agent.vibe_predictions.items():
+                if vibe_name not in vibe_name_to_id:
+                    raise ValueError(f"Unknown vibe name '{vibe_name}' in vibe_predictions")
+                vibe_id = vibe_name_to_id[vibe_name]
+                cpp_rule = _convert_vibe_prediction_rule(rule)
+                vibe_predictions_cpp[vibe_id] = cpp_rule
+            cpp_agent_config.vibe_predictions = vibe_predictions_cpp
 
         objects_cpp_params["agent." + group_name] = cpp_agent_config
 

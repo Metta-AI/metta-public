@@ -31,6 +31,9 @@ from mettagrid.config.handler_config import (
 )
 from mettagrid.config.id_map import IdMap
 from mettagrid.config.obs_config import GlobalObsConfig, ObsConfig  # noqa: F401 - GlobalObsConfig re-exported
+from mettagrid.config.vibe_prediction_config import (
+    AnyVibePredictionRule,
+)
 from mettagrid.map_builder.ascii import AsciiMapBuilder
 from mettagrid.map_builder.map_builder import AnyMapBuilderConfig
 from mettagrid.map_builder.random_map import RandomMapBuilder
@@ -126,6 +129,10 @@ class AgentConfig(Config):
     handlers: list[Handler] = Field(
         default_factory=list,
         description="Handlers triggered when another agent moves onto this agent",
+    )
+    vibe_predictions: dict[str, AnyVibePredictionRule] = Field(
+        default_factory=dict,
+        description="Vibe prediction rules. Maps vibe name to prediction rule.",
     )
 
     @model_validator(mode="after")
