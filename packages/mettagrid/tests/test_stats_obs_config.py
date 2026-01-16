@@ -107,3 +107,42 @@ def test_cpp_conversion_stats_obs():
     stat1 = cpp_config.global_obs.stats_obs[1]
     assert stat1.name == "tokens_written"
     assert stat1.delta is True
+
+
+def test_stats_obs_in_observation():
+    """Test that stats observations appear in agent observations."""
+    from mettagrid.config.mettagrid_config import MettaGridConfig
+    from mettagrid.simulator.simulator import Simulation
+    from mettagrid.test_support.map_builders import ObjectNameMapBuilder
+
+    game_config = GameConfig(
+        num_agents=1,
+        max_steps=10,
+        obs=ObsConfig(
+            global_obs=GlobalObsConfig(
+                stats_obs=[
+                    StatsValue(name="carbon.gained", source=StatsSource.OWN),
+                ]
+            )
+        ),
+    )
+
+    game_map = [
+        ["agent.agent"],
+    ]
+
+    cfg = MettaGridConfig(game=game_config)
+    cfg.game.map_builder = ObjectNameMapBuilder.Config(map_data=game_map)
+
+    sim = Simulation(cfg, seed=42)
+
+    # Get agent observation
+    agent = sim.agent(0)
+    obs = agent.observation
+
+    # Find stat token in observation
+    stat_tokens = [t for t in obs.tokens if t.feature.name.startswith("stat:")]
+    assert len(stat_tokens) >= 1, f"Expected stat tokens, got {[t.feature.name for t in obs.tokens]}"
+    assert stat_tokens[0].feature.name == "stat:own:carbon.gained"
+
+    sim.close()

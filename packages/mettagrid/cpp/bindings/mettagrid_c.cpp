@@ -37,6 +37,7 @@
 #include "objects/wall.hpp"
 #include "systems/clipper.hpp"
 #include "systems/clipper_config.hpp"
+#include "systems/encoding_utils.hpp"
 #include "systems/observation_encoder.hpp"
 #include "systems/packed_coordinate.hpp"
 #include "systems/stats_tracker.hpp"
@@ -137,6 +138,9 @@ MettaGrid::MettaGrid(const GameConfig& game_config, const py::list map, unsigned
     }
   }
 
+  // Initialize stats observation pointers (must be before _make_buffers which computes initial observations)
+  _init_stat_obs_pointers();
+
   // Create buffers
   _make_buffers(num_agents);
 
@@ -156,6 +160,39 @@ MettaGrid::MettaGrid(const GameConfig& game_config, const py::list map, unsigned
 }
 
 MettaGrid::~MettaGrid() = default;
+
+void MettaGrid::_init_stat_obs_pointers() {
+  if (_global_obs_config.stats_obs.empty()) return;
+
+  _stat_trackers.resize(_agents.size());
+  _prev_stat_values.resize(_agents.size());
+
+  for (size_t agent_idx = 0; agent_idx < _agents.size(); agent_idx++) {
+    auto& trackers = _stat_trackers[agent_idx];
+    trackers.resize(_global_obs_config.stats_obs.size());
+    _prev_stat_values[agent_idx].resize(_global_obs_config.stats_obs.size(), 0.0f);
+
+    for (size_t stat_idx = 0; stat_idx < _global_obs_config.stats_obs.size(); stat_idx++) {
+      const auto& stat_config = _global_obs_config.stats_obs[stat_idx];
+
+      switch (stat_config.source) {
+        case StatsSource::Own:
+          trackers[stat_idx] = &_agents[agent_idx]->stats;
+          break;
+        case StatsSource::Global:
+          trackers[stat_idx] = _stats.get();
+          break;
+        case StatsSource::Collective:
+          if (auto* collective = _agents[agent_idx]->getCollective()) {
+            trackers[stat_idx] = &collective->stats;
+          } else {
+            trackers[stat_idx] = nullptr;
+          }
+          break;
+      }
+    }
+  }
+}
 
 void MettaGrid::_init_grid(const GameConfig& game_config, const py::list& map) {
   GridCoord height = static_cast<GridCoord>(py::len(map));
@@ -434,6 +471,35 @@ void MettaGrid::_compute_observation(GridCoord observer_row,
         tokens_written = std::min(attempted_tokens_written, static_cast<size_t>(observation_view.shape(1)));
       }
     }
+  }
+
+  // Stats observation tokens
+  for (size_t stat_idx = 0; stat_idx < _global_obs_config.stats_obs.size(); stat_idx++) {
+    const auto& stat_config = _global_obs_config.stats_obs[stat_idx];
+    StatsTracker* tracker = _stat_trackers[agent_idx][stat_idx];
+
+    float current_value = tracker ? tracker->get(stat_config.name) : 0.0f;
+
+    float emit_value = current_value;
+    if (stat_config.delta) {
+      emit_value = current_value - _prev_stat_values[agent_idx][stat_idx];
+      _prev_stat_values[agent_idx][stat_idx] = current_value;
+    }
+
+    auto stat_tokens = encode_multi_token_value(
+        stat_config.feature_id,
+        static_cast<uint32_t>(std::max(0.0f, emit_value)),
+        _game_config.token_value_base);
+
+    // Get current write position
+    ObservationToken* stat_obs_ptr =
+        reinterpret_cast<ObservationToken*>(observation_view.mutable_data(agent_idx, tokens_written, 0));
+    ObservationTokens stat_obs_tokens(
+        stat_obs_ptr, static_cast<size_t>(observation_view.shape(1)) - static_cast<size_t>(tokens_written));
+
+    attempted_tokens_written +=
+        _obs_encoder->append_tokens_if_room_available(stat_obs_tokens, stat_tokens, global_location);
+    tokens_written = std::min(attempted_tokens_written, static_cast<size_t>(observation_view.shape(1)));
   }
 
   // Process locations in increasing manhattan distance order
