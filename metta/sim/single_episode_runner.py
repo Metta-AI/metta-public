@@ -7,7 +7,9 @@ import tempfile
 import uuid
 from uuid import UUID
 
+import requests
 from alo.rollout import PureSingleEpisodeJob, PureSingleEpisodeResult, SingleEpisodeJob
+
 from metta.app_backend.clients.stats_client import StatsClient
 from metta.app_backend.models.job_request import JobRequestUpdate
 from metta.common.auth.auth_config_reader_writer import observatory_auth_config
@@ -39,6 +41,12 @@ def _localize_policy_uris(policy_uris: list[str]) -> list[str]:
             continue
         raise ValueError(f"Unsupported policy URI for sandboxed run: {uri}")
     return local_uris
+
+
+def load_job_spec_from_url(url: str) -> dict:
+    response = requests.get(url)
+    response.raise_for_status()
+    return response.json()
 
 
 def main():
