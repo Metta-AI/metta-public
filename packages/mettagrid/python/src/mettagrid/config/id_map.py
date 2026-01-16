@@ -177,4 +177,21 @@ class IdMap:
                 )
                 feature_id += 1
 
+        # Stats observation features (multi-token encoding like inventory)
+        for stat_value in self._config.obs.global_obs.stats_obs:
+            prefix = f"stat:{stat_value.source.value}:{stat_value.name}"
+            if stat_value.delta:
+                prefix += ":delta"
+
+            # Base token
+            features.append(ObservationFeatureSpec(id=feature_id, normalization=normalization, name=prefix))
+            feature_id += 1
+
+            # Higher-order tokens (p1, p2, etc.) - same count as inventory
+            for power in range(1, num_inv_tokens):
+                features.append(
+                    ObservationFeatureSpec(id=feature_id, normalization=normalization, name=f"{prefix}:p{power}")
+                )
+                feature_id += 1
+
         return features

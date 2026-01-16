@@ -1,6 +1,7 @@
 """Tests for StatsValue config."""
 
-from mettagrid.config.obs_config import GlobalObsConfig, StatsSource, StatsValue
+from mettagrid.config.mettagrid_config import GameConfig
+from mettagrid.config.obs_config import GlobalObsConfig, ObsConfig, StatsSource, StatsValue
 
 
 def test_stats_source_enum():
@@ -43,3 +44,39 @@ def test_global_obs_config_with_stats_obs():
     assert len(config.stats_obs) == 2
     assert config.stats_obs[0].name == "carbon.gained"
     assert config.stats_obs[1].source == StatsSource.GLOBAL
+
+
+def test_id_map_stats_obs_feature_ids():
+    """Test that IdMap allocates feature IDs for stats_obs."""
+    config = GameConfig(
+        obs=ObsConfig(
+            global_obs=GlobalObsConfig(
+                stats_obs=[
+                    StatsValue(name="carbon.gained", source=StatsSource.OWN),
+                    StatsValue(name="tokens_written", source=StatsSource.GLOBAL, delta=True),
+                ]
+            )
+        )
+    )
+    id_map = config.id_map()
+    features = id_map.features()
+    feature_names = [f.name for f in features]
+
+    # Check that stats features are allocated
+    assert "stat:own:carbon.gained" in feature_names
+    assert "stat:global:tokens_written:delta" in feature_names
+
+    # Check multi-token features (p1, p2, etc.)
+    assert "stat:own:carbon.gained:p1" in feature_names
+    assert "stat:global:tokens_written:delta:p1" in feature_names
+
+
+def test_id_map_stats_obs_empty():
+    """Test that IdMap works with empty stats_obs."""
+    config = GameConfig(obs=ObsConfig(global_obs=GlobalObsConfig(stats_obs=[])))
+    id_map = config.id_map()
+    features = id_map.features()
+    feature_names = [f.name for f in features]
+
+    # No stat features should be present
+    assert not any(name.startswith("stat:") for name in feature_names)
