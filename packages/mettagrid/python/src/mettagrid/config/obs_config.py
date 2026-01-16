@@ -25,6 +25,8 @@ class GlobalObsConfig(Config):
     # Goal tokens that indicate rewarding resources
     goal_obs: bool = Field(default=False)
 
+    stats_obs: dict[str, bool] = Field(default_factory=dict)
+
 
 class ObsConfig(Config):
     """Observation configuration."""
