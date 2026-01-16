@@ -30,7 +30,6 @@ private:
     float prev_value = 0.0f;  // For delta tracking
   };
   std::vector<ObsConfig> _obs_configs;
-  unsigned int _token_value_base = 256;
 
   // Test class needs access for testing
   friend class StatsTrackerTest;
@@ -77,18 +76,13 @@ public:
     _stats.clear();
   }
 
-  // Set token value base for multi-token encoding
-  void set_token_value_base(unsigned int base) {
-    _token_value_base = base;
-  }
-
   // Register a single stat to observe
   void register_observation(const std::string& name, ObservationType feature_id, bool delta) {
     _obs_configs.push_back({name, feature_id, delta, 0.0f});
   }
 
   // Get observation tokens for all registered stats
-  std::vector<PartialObservationToken> observation_tokens() {
+  std::vector<PartialObservationToken> observation_tokens(unsigned int token_value_base) {
     std::vector<PartialObservationToken> all_tokens;
     for (auto& obs : _obs_configs) {
       float current = get(obs.name);
@@ -98,7 +92,7 @@ public:
       }
 
       auto tokens =
-          encode_multi_token_value(obs.feature_id, static_cast<uint32_t>(std::max(0.0f, emit)), _token_value_base);
+          encode_multi_token_value(obs.feature_id, static_cast<uint32_t>(std::max(0.0f, emit)), token_value_base);
       all_tokens.insert(all_tokens.end(), tokens.begin(), tokens.end());
     }
     return all_tokens;

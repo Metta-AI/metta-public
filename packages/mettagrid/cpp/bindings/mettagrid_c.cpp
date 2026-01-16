@@ -164,15 +164,6 @@ MettaGrid::~MettaGrid() = default;
 void MettaGrid::_init_stat_obs() {
   if (_global_obs_config.stats_obs.empty()) return;
 
-  // Set token value base on all trackers
-  _stats->set_token_value_base(_game_config.token_value_base);
-  for (auto& agent : _agents) {
-    agent->stats.set_token_value_base(_game_config.token_value_base);
-  }
-  for (auto& collective : _collectives) {
-    collective->stats.set_token_value_base(_game_config.token_value_base);
-  }
-
   // Register observations on appropriate trackers by source
   for (const auto& cfg : _global_obs_config.stats_obs) {
     switch (cfg.source) {
@@ -191,6 +182,19 @@ void MettaGrid::_init_stat_obs() {
         break;
     }
   }
+}
+
+size_t MettaGrid::_emit_stat_tokens(StatsTracker& tracker,
+                                    size_t agent_idx,
+                                    size_t tokens_written,
+                                    ObservationType global_location) {
+  auto tokens = tracker.observation_tokens(_game_config.token_value_base);
+  auto observation_view = _observations.mutable_unchecked<3>();
+  ObservationToken* stat_obs_ptr =
+      reinterpret_cast<ObservationToken*>(observation_view.mutable_data(agent_idx, tokens_written, 0));
+  ObservationTokens stat_obs_tokens(
+      stat_obs_ptr, static_cast<size_t>(observation_view.shape(1)) - tokens_written);
+  return _obs_encoder->append_tokens_if_room_available(stat_obs_tokens, tokens, global_location);
 }
 
 void MettaGrid::_init_grid(const GameConfig& game_config, const py::list& map) {
@@ -472,26 +476,16 @@ void MettaGrid::_compute_observation(GridCoord observer_row,
     }
   }
 
-  // Stats observation tokens - collect from all sources
-  auto emit_stat_tokens = [&](const std::vector<PartialObservationToken>& tokens) {
-    ObservationToken* stat_obs_ptr =
-        reinterpret_cast<ObservationToken*>(observation_view.mutable_data(agent_idx, tokens_written, 0));
-    ObservationTokens stat_obs_tokens(
-        stat_obs_ptr, static_cast<size_t>(observation_view.shape(1)) - static_cast<size_t>(tokens_written));
-    attempted_tokens_written +=
-        _obs_encoder->append_tokens_if_room_available(stat_obs_tokens, tokens, global_location);
-    tokens_written = std::min(attempted_tokens_written, static_cast<size_t>(observation_view.shape(1)));
-  };
+  // Stats observation tokens - collect from all sources and emit
+  attempted_tokens_written += _emit_stat_tokens(_agents[agent_idx]->stats, agent_idx, tokens_written, global_location);
+  tokens_written = std::min(attempted_tokens_written, static_cast<size_t>(observation_view.shape(1)));
 
-  // Own stats
-  emit_stat_tokens(_agents[agent_idx]->stats.observation_tokens());
+  attempted_tokens_written += _emit_stat_tokens(*_stats, agent_idx, tokens_written, global_location);
+  tokens_written = std::min(attempted_tokens_written, static_cast<size_t>(observation_view.shape(1)));
 
-  // Global stats
-  emit_stat_tokens(_stats->observation_tokens());
-
-  // Collective stats
   if (auto* collective = _agents[agent_idx]->getCollective()) {
-    emit_stat_tokens(collective->stats.observation_tokens());
+    attempted_tokens_written += _emit_stat_tokens(collective->stats, agent_idx, tokens_written, global_location);
+    tokens_written = std::min(attempted_tokens_written, static_cast<size_t>(observation_view.shape(1)));
   }
 
   // Process locations in increasing manhattan distance order

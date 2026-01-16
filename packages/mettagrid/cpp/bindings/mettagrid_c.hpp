@@ -161,6 +161,10 @@ private:
   void init_action_handlers();
   void _compute_agent_goal_obs_tokens(size_t agent_idx);
   void _init_stat_obs();
+  size_t _emit_stat_tokens(StatsTracker& tracker,
+                           size_t agent_idx,
+                           size_t tokens_written,
+                           ObservationType global_location);
   void add_agent(Agent* agent);
   void _init_grid(const GameConfig& game_config, const py::list& map);
   void _make_buffers(unsigned int num_agents);
