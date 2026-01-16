@@ -151,6 +151,8 @@ class AlignerAgentPolicyImpl(CogsguardAgentPolicyImpl):
         """
         if need_heart:
             # If we've waited more than 20 steps for hearts, go explore instead
+            if s._heart_wait_start == 0:
+                s._heart_wait_start = s.step_count
             if s.step_count - s._heart_wait_start > 20:
                 if DEBUG:
                     print(f"[A{s.agent_id}] ALIGNER: Waited 20+ steps for hearts, exploring instead")

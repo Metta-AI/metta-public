@@ -17,7 +17,7 @@ from cogames.policy.scripted_agent.pathfinding import compute_goal_cells, shorte
 from cogames.policy.scripted_agent.pathfinding import is_traversable as path_is_traversable
 from cogames.policy.scripted_agent.pathfinding import is_within_bounds as path_is_within_bounds
 from cogames.policy.scripted_agent.types import CellType, ObjectState, ParsedObservation
-from cogames.policy.scripted_agent.utils import change_vibe_action, is_adjacent, is_station, is_wall
+from cogames.policy.scripted_agent.utils import add_inventory_token, change_vibe_action, is_adjacent, is_station, is_wall
 from cogames.policy.scripted_agent.utils import parse_observation as utils_parse_observation
 from mettagrid.config.mettagrid_config import CardinalDirection
 from mettagrid.policy.policy import MultiAgentPolicy, StatefulAgentPolicy, StatefulPolicyImpl
@@ -184,8 +184,7 @@ class CogsguardAgentPolicyImpl(StatefulPolicyImpl[CogsguardAgentState]):
             if tok.location == (center_r, center_c):
                 feature_name = tok.feature.name
                 if feature_name.startswith("inv:"):
-                    resource_name = feature_name[4:]
-                    inv[resource_name] = tok.value
+                    add_inventory_token(inv, feature_name, tok.value, token_value_base=int(tok.feature.normalization))
                 elif feature_name == "vibe":
                     vibe_id = tok.value
                 elif feature_name == "last_action":

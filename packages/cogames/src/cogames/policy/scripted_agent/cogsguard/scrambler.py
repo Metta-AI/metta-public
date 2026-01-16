@@ -158,6 +158,8 @@ class ScramblerAgentPolicyImpl(CogsguardAgentPolicyImpl):
         """
         # If we've waited more than 20 steps for hearts, go explore instead
         # This prevents getting stuck when commons is out of resources
+        if s._heart_wait_start == 0:
+            s._heart_wait_start = s.step_count
         if s.step_count - s._heart_wait_start > 20:
             if DEBUG:
                 print(f"[A{s.agent_id}] SCRAMBLER: Waited 20+ steps for hearts, exploring instead")
