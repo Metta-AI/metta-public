@@ -15,8 +15,11 @@
 # %% [markdown]
 # # CoGames: A Game Environment for the Alignment League Benchmark
 
-# %%
-# | colab-badge
+# %% [markdown]
+#
+#   <a href="<<colab-link>>">
+#     <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab">
+#   </a>
 
 # %% [markdown]
 # CoGames is the game environment for Softmax's
@@ -407,7 +410,7 @@
 # When a policy is submitted to a season, it is queued for matches against other policies in that season's pools.
 
 # %%
-#| hide-input
+# <<hide-input>>
 import typer
 from IPython.display import Markdown, display
 

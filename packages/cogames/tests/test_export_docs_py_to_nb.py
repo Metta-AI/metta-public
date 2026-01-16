@@ -61,7 +61,7 @@ print('hello')
 
 
 def test_py_to_nb_directives_preserved():
-    """Test that #| directives are preserved in notebook cells."""
+    """Test that # <<directive>> directives are preserved in notebook cells."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
@@ -75,11 +75,11 @@ def test_py_to_nb_directives_preserved():
 # ---
 
 # %%
-#| hide
+# <<hide>>
 secret_code()
 
 # %%
-#| hide-input
+# <<hide-input>>
 compute()
 """
         py_path = tmp_path / "test.py"
@@ -89,8 +89,8 @@ compute()
         sync_py_to_nb(py_path=py_path, nb_path=nb_path, should_rerun=False)
         nb = nbformat.read(nb_path, as_version=4)
 
-        assert "#| hide" in nb.cells[0].source
-        assert "#| hide-input" in nb.cells[1].source
+        assert "# <<hide>>" in nb.cells[0].source
+        assert "# <<hide-input>>" in nb.cells[1].source
 
 
 def test_py_to_nb_multiple_cells():
@@ -214,7 +214,7 @@ def test_py_to_nb_roundtrip():
         nb_orig = new_notebook()
         nb_orig.cells = [
             new_markdown_cell("# Test Title"),
-            new_code_cell("#| hide-input\ncompute()"),
+            new_code_cell("# <<hide-input>>\ncompute()"),
             new_code_cell("visible_code()"),
         ]
         nb_orig.metadata.kernelspec = {
@@ -244,7 +244,7 @@ def test_py_to_nb_roundtrip():
         assert len(nb_result.cells) == 3
         assert nb_result.cells[0].cell_type == "markdown"
         assert "Test Title" in nb_result.cells[0].source
-        assert "#| hide-input" in nb_result.cells[1].source
+        assert "# <<hide-input>>" in nb_result.cells[1].source
         assert "visible_code" in nb_result.cells[2].source
 
 

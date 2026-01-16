@@ -53,11 +53,11 @@ def test_export_basic():
 
 
 def test_export_hide_directive():
-    """Test that #| hide removes entire cell from output."""
+    """Test that # <<hide>> removes entire cell from output."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        hidden_cell = new_code_cell("#| hide\nsecret_code()")
+        hidden_cell = new_code_cell("# <<hide>>\nsecret_code()")
         visible_cell = new_code_cell("visible_code()")
 
         nb = create_notebook(cells=[hidden_cell, visible_cell])
@@ -68,11 +68,11 @@ def test_export_hide_directive():
 
 
 def test_export_hide_input_directive():
-    """Test that #| hide-input removes code but keeps output."""
+    """Test that # <<hide-input>> removes code but keeps output."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        cell = new_code_cell("#| hide-input\nhidden_code()")
+        cell = new_code_cell("# <<hide-input>>\nhidden_code()")
         # Add output to the cell
         cell.outputs = [new_output(output_type="stream", name="stdout", text="output text here")]
 
@@ -86,11 +86,11 @@ def test_export_hide_input_directive():
 
 
 def test_export_hide_output_directive():
-    """Test that #| hide-output removes output but keeps code."""
+    """Test that # <<hide-output>> removes output but keeps code."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        cell = new_code_cell("#| hide-output\nshown_code()")
+        cell = new_code_cell("# <<hide-output>>\nshown_code()")
         # Add output that should be hidden
         cell.outputs = [new_output(output_type="stream", name="stdout", text="hidden output")]
 
@@ -104,11 +104,11 @@ def test_export_hide_output_directive():
 
 
 def test_export_collapse_input_directive():
-    """Test that #| collapse-input wraps code in <details> tag."""
+    """Test that # <<collapse-input>> wraps code in <details> tag."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        cell = new_code_cell("#| collapse-input\ncollapsed_code()")
+        cell = new_code_cell("# <<collapse-input>>\ncollapsed_code()")
 
         nb = create_notebook(cells=[cell])
         md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
@@ -121,11 +121,11 @@ def test_export_collapse_input_directive():
 
 
 def test_export_collapse_output_directive():
-    """Test that #| collapse-output wraps output in <details> tag."""
+    """Test that # <<collapse-output>> wraps output in <details> tag."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        cell = new_code_cell("#| collapse-output\nsome_code()")
+        cell = new_code_cell("# <<collapse-output>>\nsome_code()")
         cell.outputs = [new_output(output_type="stream", name="stdout", text="collapsed output here")]
 
         nb = create_notebook(cells=[cell])
@@ -220,10 +220,10 @@ def test_export_mixed_directives():
 
         cells = [
             new_markdown_cell("# Introduction"),
-            new_code_cell("#| hide\nsetup_code()"),
+            new_code_cell("# <<hide>>\nsetup_code()"),
             new_code_cell("visible_code()"),
-            new_code_cell("#| hide-input\ncompute()"),
-            new_code_cell("#| collapse-input\nlong_code()"),
+            new_code_cell("# <<hide-input>>\ncompute()"),
+            new_code_cell("# <<collapse-input>>\nlong_code()"),
         ]
         # Add output to hide-input cell
         cells[3].outputs = [new_output(output_type="stream", name="stdout", text="result: 42")]
@@ -296,7 +296,7 @@ def test_export_cleans_metadata():
 
 
 def test_export_hide_input_markdown_display():
-    """Test that #| hide-input with display(Markdown()) doesn't leave empty code blocks.
+    """Test that # <<hide-input>> with display(Markdown()) doesn't leave empty code blocks.
 
     This tests the case where a cell uses display(Markdown(...)) to render markdown,
     and we want to hide the code but show the rendered markdown output.
@@ -306,7 +306,7 @@ def test_export_hide_input_markdown_display():
         tmp_path = Path(tmp_dir)
 
         cell = new_code_cell(
-            "#| hide-input\nfrom IPython.display import display, Markdown\ndisplay(Markdown('# Generated Heading'))"
+            "# <<hide-input>>\nfrom IPython.display import display, Markdown\ndisplay(Markdown('# Generated Heading'))"
         )
         # Simulate the output from display(Markdown(...))
         cell.outputs = [
@@ -411,6 +411,62 @@ def test_export_without_rerun_no_output_when_not_run():
         assert "print(x)" in md
         # But "579" (the result of 123+456) should NOT appear since we didn't run it
         assert "579" not in md
+
+
+def test_export_colab_link_placeholder():
+    """Test that <<colab-link>> in markdown cells is replaced with actual Colab URL."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        nb = create_notebook(
+            cells=[
+                new_markdown_cell(
+                    "[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](<<colab-link>>)"
+                ),
+                new_code_cell("print('hello')"),
+            ]
+        )
+
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        # The placeholder should be replaced with actual URL
+        assert "<<colab-link>>" not in md
+        assert "https://colab.research.google.com/github/Metta-AI/metta/blob/main/packages/cogames/test.ipynb" in md
+
+
+def test_export_multiple_colab_link_placeholders():
+    """Test that multiple <<colab-link>> placeholders are all replaced."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        nb = create_notebook(
+            cells=[
+                new_markdown_cell("Link 1: <<colab-link>>\n\nLink 2: <<colab-link>>"),
+            ]
+        )
+
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        assert "<<colab-link>>" not in md
+        expected_url = "https://colab.research.google.com/github/Metta-AI/metta/blob/main/packages/cogames/test.ipynb"
+        assert md.count(expected_url) == 2
+
+
+def test_export_colab_link_not_replaced_in_code_cells():
+    """Test that <<colab-link>> in code cells is NOT replaced (only markdown cells)."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        nb = create_notebook(
+            cells=[
+                new_code_cell("url = '<<colab-link>>'"),
+            ]
+        )
+
+        md, _ = _export_and_read(nb=nb, tmp_path=tmp_path)
+
+        # The placeholder should still be there in the code cell
+        assert "<<colab-link>>" in md
 
 
 # endregion

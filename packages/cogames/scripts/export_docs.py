@@ -10,12 +10,14 @@ Commands available:
   - check: Verify that .py, .ipynb, and .md files are all in sync (without modifying files)
 
 Directives (first line of code cell):
-  #| hide            - skip entire cell (code + output)
-  #| hide-input      - skip code, show output only
-  #| hide-output     - show code, skip output
-  #| collapse-input  - wrap code in <details>
-  #| collapse-output - wrap output in <details>
-  #| colab-badge     - insert "Open in Colab" badge linking to this notebook
+  # <<hide>>            - skip entire cell (code + output)
+  # <<hide-input>>      - skip code, show output only
+  # <<hide-output>>     - show code, skip output
+  # <<collapse-input>>  - wrap code in <details>
+  # <<collapse-output>> - wrap output in <details>
+
+Placeholders (in markdown cells):
+  <<colab-link>>        - replaced with Colab URL for this notebook
 
 Tests for this file are in tests/test_export_docs_*.py
 """
@@ -39,8 +41,8 @@ app = typer.Typer(help="Sync cogames docs between .ipynb, .py, and .md formats")
 def _format_file(path: Path) -> None:
     """Run formatter on a generated file (prettier for md).
 
-    Note: We don't run ruff on .py files because it converts #| directives
-    to # | (adds space), which breaks directive parsing.
+    Note: We don't run ruff on .py files because it converts # <<directive>>
+    to # < <directive> > (adds spaces), which breaks directive parsing.
     """
     if path.suffix == ".md":
         typer.echo(f"  Formatting {path.name} with prettier...")
@@ -99,10 +101,18 @@ def clean_notebook_metadata(*, nb_path: Path) -> None:
 
 
 class _DirectivePreprocessor(Preprocessor):
-    """Process #| directives in code cells."""
+    """Process # <<directive>> directives in code cells."""
 
     def preprocess_cell(self, cell, resources, index):
         del index  # unused
+
+        # Handle <<colab-link>> placeholder in markdown cells
+        if cell.cell_type == "markdown" and "<<colab-link>>" in cell.source:
+            notebook_name = resources.get("notebook_name", "notebook")
+            colab_url = f"https://colab.research.google.com/github/Metta-AI/metta/blob/main/packages/cogames/{notebook_name}.ipynb"
+            cell.source = cell.source.replace("<<colab-link>>", colab_url)
+            return cell, resources
+
         if cell.cell_type != "code":
             return cell, resources
 
@@ -113,10 +123,11 @@ class _DirectivePreprocessor(Preprocessor):
         lines = source.split("\n")
         first_line = lines[0].strip()
 
-        if not first_line.startswith("#|"):
+        if not (first_line.startswith("# <<") and ">>" in first_line):
             return cell, resources
 
-        directive = first_line[2:].strip()
+        # Extract directive from "# <<directive>>" format
+        directive = first_line[4 : first_line.index(">>")].strip()
         rest_source = "\n".join(lines[1:])
 
         if directive == "hide":
@@ -144,15 +155,6 @@ class _DirectivePreprocessor(Preprocessor):
             # Will be handled in post-processing
             cell.source = rest_source
             cell.metadata["collapse_output"] = True
-
-        elif directive == "colab-badge":
-            # Convert code cell to markdown cell with Colab badge
-            notebook_name = resources.get("notebook_name", "notebook")
-            badge_url = f"https://colab.research.google.com/github/Metta-AI/metta/blob/main/packages/cogames/{notebook_name}.ipynb"
-            badge_md = f"[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)]({badge_url})"
-            cell.cell_type = "markdown"
-            cell.source = badge_md
-            cell.outputs = []
 
         return cell, resources
 
@@ -286,7 +288,7 @@ def _get_notebook_output(*, nb_path: Path) -> tuple[str, NotebookResources]:
     exporter = MarkdownExporter()
     exporter.register_preprocessor(_DirectivePreprocessor, enabled=True)
 
-    # Register TagRemovePreprocessor to properly hide input for #| hide-input cells.
+    # Register TagRemovePreprocessor to properly hide input for # <<hide-input>> cells.
     # This removes the code block entirely rather than leaving an empty code block.
     tag_remove_preprocessor = TagRemovePreprocessor()
     tag_remove_preprocessor.remove_input_tags = {"remove_input"}

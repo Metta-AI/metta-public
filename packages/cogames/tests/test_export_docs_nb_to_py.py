@@ -70,17 +70,17 @@ def test_nb_to_py_percent_format():
 
 
 def test_nb_to_py_directives_preserved():
-    """Test that #| directives are preserved in .py output."""
+    """Test that # <<directive>> directives are preserved in .py output."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
         nb = create_notebook(
             cells=[
-                new_code_cell("#| hide\nsecret_code()"),
-                new_code_cell("#| hide-input\ncompute()"),
-                new_code_cell("#| hide-output\nnoisy_code()"),
-                new_code_cell("#| collapse-input\nlong_code()"),
-                new_code_cell("#| collapse-output\nverbose_code()"),
+                new_code_cell("# <<hide>>\nsecret_code()"),
+                new_code_cell("# <<hide-input>>\ncompute()"),
+                new_code_cell("# <<hide-output>>\nnoisy_code()"),
+                new_code_cell("# <<collapse-input>>\nlong_code()"),
+                new_code_cell("# <<collapse-output>>\nverbose_code()"),
             ]
         )
 
@@ -91,11 +91,11 @@ def test_nb_to_py_directives_preserved():
         sync_nb_to_py(nb_path=nb_path, py_path=py_path)
         content = py_path.read_text()
 
-        assert "#| hide" in content
-        assert "#| hide-input" in content
-        assert "#| hide-output" in content
-        assert "#| collapse-input" in content
-        assert "#| collapse-output" in content
+        assert "# <<hide>>" in content
+        assert "# <<hide-input>>" in content
+        assert "# <<hide-output>>" in content
+        assert "# <<collapse-input>>" in content
+        assert "# <<collapse-output>>" in content
 
 
 def test_nb_to_py_outputs_stripped():

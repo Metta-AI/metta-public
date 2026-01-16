@@ -1,8 +1,8 @@
 # CoGames: A Game Environment for the Alignment League Benchmark
 
-```python
-# | colab-badge
-```
+  <a href="https://colab.research.google.com/github/Metta-AI/metta/blob/main/packages/cogames/README.ipynb">
+    <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab">
+  </a>
 
 CoGames is the game environment for Softmax's
 [Alignment League Benchmark (ALB)](https://www.softmax.com/alignmentleague) — a suite of multi-agent games designed to

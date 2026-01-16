@@ -7,6 +7,7 @@ name = "cogames"
 description = "Multi-agent cooperative games"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
+classifiers = ["Programming Language :: Python :: 3", "Programming Language :: Python :: 3.12"]
 dependencies = [
   "alo",
   "mettagrid==0.2.0.58",
@@ -70,9 +71,8 @@ cache-keys = [
 
 [tool.ruff]
 extend = "../../.ruff.toml"
-# Exclude generated notebook .py files from ruff entirely.
-# These files have:
-# - Long lines (from notebook cell content)
-# - #| directives that ruff formatter would corrupt to "# |"
-#   (and are part of ruff formatter, that we can't selectively exclude)
-extend-exclude = ["README.py", "tutorials/*.py"]
+
+[tool.ruff.lint.per-file-ignores]
+# Notebook .py files can have long lines from cell content; E501 is rule about long lines.
+"README.py" = ["E501"]
+"tutorials/*.py" = ["E501"]
