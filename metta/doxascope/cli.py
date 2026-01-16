@@ -960,9 +960,9 @@ def main():
         "--val-split", type=float, default=0.15, help="Proportion of data for the validation set."
     )
     parser_train.add_argument(
-        "--num-future-timesteps", type=int, default=1, help="Number of future timesteps to predict."
+        "--num-future-timesteps", type=int, default=3, help="Number of future timesteps to predict."
     )
-    parser_train.add_argument("--num-past-timesteps", type=int, default=0, help="Number of past timesteps to predict.")
+    parser_train.add_argument("--num-past-timesteps", type=int, default=3, help="Number of past timesteps to predict.")
     parser_train.add_argument(
         "--granularity",
         type=str,
@@ -1037,7 +1037,7 @@ def main():
         default=None,
         help="Number of future steps to predict (interactive if omitted).",
     )
-    parser_sweep.add_argument("--num-past-timesteps", type=int, default=0, help="Number of past steps to predict.")
+    parser_sweep.add_argument("--num-past-timesteps", type=int, default=3, help="Number of past steps to predict.")
     parser_sweep.add_argument(
         "--granularity",
         type=str,

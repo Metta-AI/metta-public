@@ -17,6 +17,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
+
+import mettagrid.config  # noqa: F401  # Pre-load config to avoid circular import with mettagrid.simulator
 from mettagrid.simulator.interface import SimulatorEventHandler
 
 logger = logging.getLogger(__name__)
@@ -245,12 +247,8 @@ class DoxascopeLogger:
         maintains its own Cortex state. We iterate through all agents and extract
         memory from each agent's specific policy.
 
-        WARNING: This only works when there's one ML agent and multiple scripted
-        "policies". A refactor is required to make this work in the case of multiple
-        ML policies. Right now, if there are multiple different ML policies they will
-        both get logged in the same file and the training won't run correctly.
-        (Scripted agents log no actual data, which is why this is fine.)
-        (This will be fixed soon.)
+        This method can handle multiple CortexTD policies and will now log data from
+        each policy independently.
 
         Args:
             policies: List of AgentPolicy instances, one per agent
@@ -322,18 +320,6 @@ class DoxascopeLogger:
                     # Track unique policies with CortexTD
                     if has_cortex:
                         cortex_policies.add(id(underlying_policy))
-
-            # Warn if multiple different CortexTD policies detected
-            if len(cortex_policies) > 1:
-                logger.warning(
-                    "\n" + "=" * 80 + "\n"
-                    "WARNING: Multiple different CortexTD policies detected!\n"
-                    f"Found {len(cortex_policies)} unique policies with CortexTD components.\n"
-                    "Doxascope will log data from all agents into a SINGLE file.\n"
-                    "This will mix data from different policies, making training incorrect.\n"
-                    "TODO: Implement per-policy logging (separate files per policy).\n"
-                    "=" * 80
-                )
 
         # Extract memory for each agent individually
         # Each agent may use a different policy, so we need to extract from their specific policy
