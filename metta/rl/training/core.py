@@ -244,8 +244,9 @@ class CoreTrainingLoop:
         for loss in self.losses.values():
             loss.zero_loss_tracker()
 
-        advantage_cfg = context.config.advantage
-        ppo_critic = self.losses.get("ppo_critic")
+        # ----- a per slice block. Should be a simple config lookup. -----
+        advantage_cfg = context.config.advantage  # av move adv config to be per slice?
+        ppo_critic = self.losses.get("ppo_critic")  # av move adv method to adv config
         use_delta_lambda = (
             ppo_critic is not None
             and getattr(ppo_critic.cfg, "critic_update", None) == "gtd_lambda"
@@ -256,6 +257,8 @@ class CoreTrainingLoop:
         epochs_trained = 0
 
         for _ in range(update_epochs):
+            # ----- a per slice block .compute_advantages_for_slices() -----
+            # ----- could be faster if we went per adv method + adv config block -----
             if "values" in self.experience.buffer.keys():
                 values_for_adv = self.experience.buffer["values"]
                 if values_for_adv.dim() > 2:
@@ -287,6 +290,7 @@ class CoreTrainingLoop:
                 if mb_idx % self.accumulate_minibatches == 0:
                     optimizer.zero_grad(set_to_none=True)
 
+                # ----- a per slice block .sample_per_slice() -----
                 total_loss = torch.tensor(0.0, dtype=torch.float32, device=self.device)
                 stop_update_epoch_mb = False
 
@@ -300,9 +304,11 @@ class CoreTrainingLoop:
                 if mb_idx == 0:
                     shared_loss_mb_data["advantages_full"] = NonTensorData(advantages_full)
 
+                # ----- a per POLICY block .forward_policy_for_training() -----
                 policy_td = shared_loss_mb_data["sampled_mb"]
                 policy_td = forward_policy_for_training(policy, policy_td, policy_spec)
                 shared_loss_mb_data["policy_td"] = policy_td
+                # ----- redistribute shared_loss_mb_data to the slices -----
 
                 sampled_mb = shared_loss_mb_data["sampled_mb"]
                 if "act_log_prob" in sampled_mb.keys() and "act_log_prob" in policy_td.keys():

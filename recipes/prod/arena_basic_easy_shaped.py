@@ -16,9 +16,6 @@ from metta.cogworks.curriculum.curriculum import (
 )
 from metta.cogworks.curriculum.learning_progress_algorithm import LearningProgressConfig
 from metta.common.wandb.context import WandbConfig
-from metta.rl.loss.kickstarter import KickstarterConfig
-from metta.rl.loss.ppo_actor import PPOActorConfig
-from metta.rl.loss.ppo_critic import PPOCriticConfig
 from metta.rl.policy_assets import PolicyAssetConfig
 from metta.rl.trainer_config import TorchProfilerConfig, TrainerConfig
 from metta.rl.training import CheckpointerConfig, EvaluatorConfig, TrainingEnvironmentConfig
@@ -123,27 +120,44 @@ def train(
 
     trainer_cfg.policy_assets = {
         "learner0": PolicyAssetConfig(architecture=policy_architecture),
-        "teacher0": PolicyAssetConfig(
-            uri="s3://softmax-public/policies/av.dm.abes.011501.local_test/av.dm.abes.011501.local_test:v5.zip",
-            checkpoint=False,
-            trainable=False,
-        ),
+        # "teacher0": PolicyAssetConfig(
+        #     uri="s3://softmax-public/policies/av.dm.abes.011501.local_test/av.dm.abes.011501.local_test:v5.zip",
+        #     checkpoint=False,
+        #     trainable=False,
+        # ),
     }
-    trainer_cfg.losses["kickstarter"] = KickstarterConfig()
-    trainer_cfg.losses["ppo_actor_ks"] = PPOActorConfig()
-    trainer_cfg.losses["ppo_critic_ks"] = PPOCriticConfig()
+    # trainer_cfg.losses["kickstarter"] = KickstarterConfig()
+    # trainer_cfg.losses["ppo_actor_ks"] = PPOActorConfig()
+    # trainer_cfg.losses["ppo_critic_ks"] = PPOCriticConfig()
+
+    # trainer_cfg.trajectory_isolation = TrajectoryIsolationConfig(
+    #     slices=[
+    #         TrajectoryIsolationSliceConfig(
+    #             name="teaching",
+    #             env_ratio=0.50,
+    #             policies=["learner0", "teacher0"],
+    #             losses=["ppo_actor_ks", "ppo_critic_ks", "kickstarter"],
+    #         ),
+    #         TrajectoryIsolationSliceConfig(
+    #             name="pure_ppo",
+    #             env_ratio=0.50,
+    #             policies=["learner0"],
+    #             losses=["ppo_actor", "ppo_critic"],
+    #         ),
+    #     ]
+    # )
 
     trainer_cfg.trajectory_isolation = TrajectoryIsolationConfig(
         slices=[
-            TrajectoryIsolationSliceConfig(
-                name="teaching",
-                env_ratio=0.50,
-                policies=["learner0", "teacher0"],
-                losses=["ppo_actor_ks", "ppo_critic_ks", "kickstarter"],
-            ),
+            # TrajectoryIsolationSliceConfig(
+            #     name="teaching",
+            #     env_ratio=0.50,
+            #     policies=["learner0", "teacher0"],
+            #     losses=["ppo_actor_ks", "ppo_critic_ks", "kickstarter"],
+            # ),
             TrajectoryIsolationSliceConfig(
                 name="pure_ppo",
-                env_ratio=0.50,
+                env_ratio=1.0,
                 policies=["learner0"],
                 losses=["ppo_actor", "ppo_critic"],
             ),
