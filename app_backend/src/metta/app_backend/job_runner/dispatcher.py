@@ -1,6 +1,8 @@
 import functools
 import logging
+from uuid import UUID
 
+import boto3
 from kubernetes import client
 from kubernetes.config.incluster_config import load_incluster_config
 from kubernetes.config.kube_config import load_kube_config
@@ -155,3 +157,54 @@ def create_episode_job(job: JobRequest) -> str:
     batch_v1.create_namespaced_job(namespace=JOB_NAMESPACE, body=k8s_job)
     logger.info(f"Created k8s Job {job_name} for job {job.id}")
     return job_name
+
+
+def generate_job_presigned_urls(
+    job_id: UUID,
+    policy_s3_paths: list[str],
+    eval_bucket: str,
+    policy_bucket: str,
+    expiration: int = 3600,
+) -> dict[str, str | list[str]]:
+    s3_client = boto3.client("s3")
+    job_prefix = f"jobs/{job_id}"
+
+    spec_put_uri = s3_client.generate_presigned_url(
+        "put_object",
+        Params={"Bucket": eval_bucket, "Key": f"{job_prefix}/spec.json", "ContentType": "application/json"},
+        ExpiresIn=expiration,
+    )
+    spec_get_uri = s3_client.generate_presigned_url(
+        "get_object",
+        Params={"Bucket": eval_bucket, "Key": f"{job_prefix}/spec.json"},
+        ExpiresIn=expiration,
+    )
+
+    results_uri = s3_client.generate_presigned_url(
+        "put_object",
+        Params={"Bucket": eval_bucket, "Key": f"{job_prefix}/results.json", "ContentType": "application/json"},
+        ExpiresIn=expiration,
+    )
+
+    replay_uri = s3_client.generate_presigned_url(
+        "put_object",
+        Params={"Bucket": eval_bucket, "Key": f"{job_prefix}/replay.json.z", "ContentType": "application/x-compress"},
+        ExpiresIn=expiration,
+    )
+
+    policy_uris = [
+        s3_client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": policy_bucket, "Key": path},
+            ExpiresIn=expiration,
+        )
+        for path in policy_s3_paths
+    ]
+
+    return {
+        "spec_put_uri": spec_put_uri,
+        "spec_get_uri": spec_get_uri,
+        "results_uri": results_uri,
+        "replay_uri": replay_uri,
+        "policy_uris": policy_uris,
+    }
