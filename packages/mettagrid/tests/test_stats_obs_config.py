@@ -146,3 +146,28 @@ def test_stats_obs_in_observation():
     assert stat_tokens[0].feature.name == "stat:own:carbon.gained"
 
     sim.close()
+
+
+def test_config_invariants_include_stats_obs():
+    """Test that stats_obs is included in config invariants."""
+    from mettagrid.config.mettagrid_config import MettaGridConfig
+    from mettagrid.simulator.simulator import Simulator
+
+    config = MettaGridConfig(
+        game=GameConfig(
+            num_agents=1,
+            obs=ObsConfig(
+                global_obs=GlobalObsConfig(
+                    stats_obs=[
+                        StatsValue(name="carbon.gained", source=StatsSource.OWN),
+                    ]
+                )
+            ),
+        )
+    )
+
+    simulator = Simulator()
+    invariants = simulator._compute_config_invariants(config)
+
+    assert "stats_obs" in invariants
+    assert invariants["stats_obs"] == [("carbon.gained", "own", False)]
