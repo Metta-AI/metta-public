@@ -27,7 +27,8 @@ POSTGRES_DB = "metta"
 SERVER_PORT = 8000
 PROCESS_COMPOSE_PORT = 8090
 LOCALSTACK_PORT = 4566
-LOCALSTACK_ENDPOINT = f"http://{LOCALHOST}:{LOCALSTACK_PORT}"
+LOCALSTACK_ENDPOINT_HOST = f"http://{LOCALHOST}:{LOCALSTACK_PORT}"
+LOCALSTACK_ENDPOINT_K8S = f"http://host.docker.internal:{LOCALSTACK_PORT}"
 LOCAL_EVAL_BUCKET = "eval-bucket"
 
 LOCAL_DB_URI = f"postgres://{POSTGRES_USER}:{POSTGRES_PASSWORD}@{LOCALHOST}:{POSTGRES_PORT}/{POSTGRES_DB}"
@@ -135,11 +136,21 @@ def _local_dev_env() -> dict[str, str]:
     return env
 
 
-def _local_dev_env_with_s3() -> dict[str, str]:
+def _server_env_with_s3() -> dict[str, str]:
     env = _local_dev_env()
-    env["AWS_ENDPOINT_URL"] = LOCALSTACK_ENDPOINT
+    # Use k8s-accessible endpoint so presigned URLs work from inside pods
+    env["AWS_ENDPOINT_URL"] = LOCALSTACK_ENDPOINT_K8S
     env["EVAL_S3_BUCKET"] = LOCAL_EVAL_BUCKET
     env["POLICY_S3_BUCKET"] = LOCAL_EVAL_BUCKET
+    env["RESULTS_S3_BUCKET"] = LOCAL_EVAL_BUCKET
+    env["JOB_NAMESPACE"] = "eval-jobs"
+    return env
+
+
+def _watcher_env_with_s3() -> dict[str, str]:
+    env = _local_dev_env()
+    # Watcher runs on host, use localhost endpoint
+    env["AWS_ENDPOINT_URL"] = LOCALSTACK_ENDPOINT_HOST
     env["RESULTS_S3_BUCKET"] = LOCAL_EVAL_BUCKET
     env["JOB_NAMESPACE"] = "eval-jobs"
     return env
@@ -194,13 +205,13 @@ def postgres(ctx: typer.Context):
 def server(
     s3: Annotated[bool, typer.Option("--s3", help="Enable S3 presigned URL mode with LocalStack")] = False,
 ):
-    env = _local_dev_env_with_s3() if s3 else _local_dev_env()
+    env = _server_env_with_s3() if s3 else _local_dev_env()
     env["HOST"] = "0.0.0.0"
     env["PORT"] = str(SERVER_PORT)
     env["STATS_SERVER_URI"] = LOCAL_BACKEND_URL_FROM_K8S
 
     if s3:
-        info(f"Starting backend server with S3 mode (LocalStack at {LOCALSTACK_ENDPOINT})...")
+        info(f"Starting backend server with S3 mode (LocalStack at {LOCALSTACK_ENDPOINT_HOST})...")
     else:
         info("Starting backend server...")
     subprocess.run(
@@ -215,11 +226,11 @@ def server(
 def watcher(
     s3: Annotated[bool, typer.Option("--s3", help="Enable S3 result reading mode with LocalStack")] = False,
 ):
-    env = _local_dev_env_with_s3() if s3 else _local_dev_env()
+    env = _watcher_env_with_s3() if s3 else _local_dev_env()
     env["STATS_SERVER_URI"] = LOCAL_BACKEND_URL
 
     if s3:
-        info(f"Starting watcher with S3 mode (LocalStack at {LOCALSTACK_ENDPOINT})...")
+        info(f"Starting watcher with S3 mode (LocalStack at {LOCALSTACK_ENDPOINT_HOST})...")
     else:
         info("Starting watcher...")
     subprocess.run(
