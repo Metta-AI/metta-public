@@ -1,8 +1,11 @@
 import functools
+import json
 import logging
 import time
 from typing import Literal, TypedDict
 from uuid import UUID
+
+import boto3
 
 from kubernetes import (
     client,
@@ -175,6 +178,32 @@ def _get_job_info(pod: client.V1Pod) -> tuple[UUID, str] | None:
     return UUID(job_id_str), pod.metadata.name or "unknown"
 
 
+def read_results_from_s3(job_id: UUID) -> dict | None:
+    cfg = get_dispatch_config()
+    if not cfg.RESULTS_S3_BUCKET:
+        return None
+
+    s3_client = boto3.client("s3")
+    key = f"jobs/{job_id}/results.json"
+
+    try:
+        response = s3_client.get_object(Bucket=cfg.RESULTS_S3_BUCKET, Key=key)
+        return json.loads(response["Body"].read().decode("utf-8"))
+    except s3_client.exceptions.NoSuchKey:
+        logger.warning(f"No results found in S3 for job {job_id}")
+        return None
+    except Exception as e:
+        logger.error(f"Failed to read results from S3 for job {job_id}: {e}")
+        return None
+
+
+def _update_job_with_results(stats_client: StatsClient, job_id: UUID, results: dict):
+    try:
+        stats_client.update_job(job_id, JobRequestUpdate(result=results))
+    except Exception as e:
+        logger.error(f"Failed to update job {job_id} with results: {e}")
+
+
 @trace("tournament.job.status_update")
 def _handle_pod_state(stats_client: StatsClient, pod: client.V1Pod):
     info = _get_job_info(pod)
@@ -192,6 +221,9 @@ def _handle_pod_state(stats_client: StatsClient, pod: client.V1Pod):
             span.set_attribute("pod.phase", phase)
 
     if phase == "Succeeded":
+        results = read_results_from_s3(job_id)
+        if results:
+            _update_job_with_results(stats_client, job_id, results)
         _update_job_status(stats_client, job_id, JobStatus.completed)
         _delete_k8s_job_for_pod(pod)
         logger.info(f"Job {job_id} completed (pod {pod_name})")
