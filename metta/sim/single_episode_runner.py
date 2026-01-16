@@ -59,12 +59,83 @@ def upload_results_to_url(url: str, results: dict) -> None:
 
 
 def main():
+    job_spec_uri = os.environ.get("JOB_SPEC_URI")
+    results_uri = os.environ.get("RESULTS_URI")
+    replay_uri = os.environ.get("REPLAY_URI")
+
+    if job_spec_uri:
+        run_with_presigned_urls(job_spec_uri, results_uri, replay_uri)
+        return
+
     if len(sys.argv) < 2:
         print("Usage: python -m metta.sim.single_episode_runner <job_id>")
+        print("Or set JOB_SPEC_URI, RESULTS_URI, REPLAY_URI env vars")
         sys.exit(1)
 
     job_id = UUID(sys.argv[1])
+    run_with_observatory(job_id)
 
+
+def run_with_presigned_urls(job_spec_uri: str, results_uri: str | None, replay_uri: str | None):
+    logger.info(f"Running with presigned URLs: spec={job_spec_uri[:50]}...")
+
+    job_data = load_job_spec_from_url(job_spec_uri)
+    job = SingleEpisodeJob.model_validate(job_data)
+
+    local_results_uri = "file://results.json"
+    local_replay_uri = "file://replay.json.z" if replay_uri else None
+
+    with tempfile.NamedTemporaryFile(delete=True) as temp_file:
+        pure_job_spec = {
+            "job": PureSingleEpisodeJob(
+                policy_uris=job.policy_uris,
+                assignments=job.assignments,
+                env=job.env,
+                results_uri=local_results_uri,
+                replay_uri=local_replay_uri,
+                seed=job.seed,
+                max_action_time_ms=job.max_action_time_ms,
+            ).model_dump(),
+            "device": "cpu",
+            "allow_network": True,
+        }
+        temp_file.write(json.dumps(pure_job_spec).encode("utf-8"))
+        temp_file.flush()
+        result = subprocess.run(
+            [sys.executable, "-m", "metta.sim.pure_single_episode_runner", temp_file.name],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            if result.returncode < 0:
+                signal_num = -result.returncode
+                raise RuntimeError(f"Killed by signal {signal_num}")
+            error_output = result.stderr or result.stdout or "No output"
+            if len(error_output) > 200000:
+                error_output = error_output[:200000] + "\n... (truncated)"
+            raise RuntimeError(f"pure_single_episode_runner failed (exit {result.returncode}):\n{error_output}")
+
+    results = PureSingleEpisodeResult.model_validate_json(read(local_results_uri))
+
+    if results_uri:
+        upload_results_to_url(results_uri, results.model_dump())
+        logger.info("Uploaded results to presigned URL")
+
+    if replay_uri and local_replay_uri:
+        with open("replay.json.z", "rb") as f:
+            replay_data = f.read()
+        response = requests.put(
+            replay_uri,
+            data=replay_data,
+            headers={"Content-Type": "application/x-compress"},
+        )
+        response.raise_for_status()
+        logger.info("Uploaded replay to presigned URL")
+
+    logger.info("Job completed successfully")
+
+
+def run_with_observatory(job_id: UUID):
     observatory_auth_config.save_token(os.environ["MACHINE_TOKEN"], os.environ["STATS_SERVER_URI"])
 
     stats_client = StatsClient.create(os.environ["STATS_SERVER_URI"])
