@@ -53,27 +53,29 @@ float VibePredictionEvaluator::evaluate(Agent& agent, unsigned int current_step,
   unsigned int lead_time = current_step - agent.vibe_set_step;
   bool triggered = false;
 
-  std::visit([&](auto&& rule) {
-    using T = std::decay_t<decltype(rule)>;
-    if constexpr (std::is_same_v<T, EventRule>) {
-      triggered = check_event_rule(rule, agent.stats);
-      if (triggered) {
-        reward = calculate_reward(rule.base_reward, rule.max_horizon, lead_time);
-      }
-    } else if constexpr (std::is_same_v<T, RangeRule>) {
-      triggered = check_range_rule(rule, agent.stats);
-      if (triggered) {
-        reward = calculate_reward(rule.base_reward, rule.max_horizon, lead_time);
-      }
-    } else if constexpr (std::is_same_v<T, EndStateRule>) {
-      if (is_episode_end) {
-        triggered = check_end_state_rule(rule, agent.stats);
-        if (triggered) {
-          reward = calculate_reward(rule.base_reward, rule.max_horizon, lead_time);
+  std::visit(
+      [&](auto&& rule) {
+        using T = std::decay_t<decltype(rule)>;
+        if constexpr (std::is_same_v<T, EventRule>) {
+          triggered = check_event_rule(rule, agent.stats);
+          if (triggered) {
+            reward = calculate_reward(rule.base_reward, rule.max_horizon, lead_time);
+          }
+        } else if constexpr (std::is_same_v<T, RangeRule>) {
+          triggered = check_range_rule(rule, agent.stats);
+          if (triggered) {
+            reward = calculate_reward(rule.base_reward, rule.max_horizon, lead_time);
+          }
+        } else if constexpr (std::is_same_v<T, EndStateRule>) {
+          if (is_episode_end) {
+            triggered = check_end_state_rule(rule, agent.stats);
+            if (triggered) {
+              reward = calculate_reward(rule.base_reward, rule.max_horizon, lead_time);
+            }
+          }
         }
-      }
-    }
-  }, rule_it->second);
+      },
+      rule_it->second);
 
   // Reset timestamp on trigger
   if (triggered) {
@@ -93,11 +95,13 @@ float VibePredictionEvaluator::evaluate(Agent& agent, unsigned int current_step,
 void VibePredictionEvaluator::update_prev_stats(const StatsTracker& stats) {
   // Only track stats that are used in EventRules
   for (const auto& [vibe_id, rule] : rules) {
-    std::visit([&](auto&& r) {
-      using T = std::decay_t<decltype(r)>;
-      if constexpr (std::is_same_v<T, EventRule>) {
-        prev_stats[r.stat] = stats.get(r.stat);
-      }
-    }, rule);
+    std::visit(
+        [&](auto&& r) {
+          using T = std::decay_t<decltype(r)>;
+          if constexpr (std::is_same_v<T, EventRule>) {
+            prev_stats[r.stat] = stats.get(r.stat);
+          }
+        },
+        rule);
   }
 }

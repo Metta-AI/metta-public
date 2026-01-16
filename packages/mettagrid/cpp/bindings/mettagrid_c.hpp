@@ -20,12 +20,12 @@
 #include <vector>
 
 #include "config/mettagrid_config.hpp"
+#include "core/aoe_helper.hpp"
 #include "core/grid_object.hpp"
 #include "core/types.hpp"
 #include "objects/assembler.hpp"
 #include "objects/chest.hpp"
 #include "objects/collective.hpp"
-#include "core/aoe_helper.hpp"
 #include "systems/clipper.hpp"
 #include "systems/encoding_utils.hpp"
 #include "systems/packed_coordinate.hpp"

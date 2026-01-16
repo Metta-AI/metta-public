@@ -18,12 +18,12 @@
 #include "actions/change_vibe.hpp"
 #include "actions/move_config.hpp"
 #include "actions/transfer.hpp"
-#include "core/grid_object_factory.hpp"
-#include "handler/handler_bindings.hpp"
 #include "config/observation_features.hpp"
 #include "core/aoe_bindings.hpp"
 #include "core/grid.hpp"
+#include "core/grid_object_factory.hpp"
 #include "core/types.hpp"
+#include "handler/handler_bindings.hpp"
 #include "objects/agent.hpp"
 #include "objects/alignable.hpp"
 #include "objects/assembler.hpp"
@@ -195,10 +195,10 @@ size_t MettaGrid::_emit_stat_tokens(StatsTracker& tracker,
   size_t total_written = 0;
   for (const auto& val : values) {
     auto tokens = _token_encoder->encode(val.feature_id, val.value);
-    ObservationToken* stat_obs_ptr =
-        reinterpret_cast<ObservationToken*>(observation_view.mutable_data(agent_idx, tokens_written + total_written, 0));
-    ObservationTokens stat_obs_tokens(
-        stat_obs_ptr, static_cast<size_t>(observation_view.shape(1)) - tokens_written - total_written);
+    ObservationToken* stat_obs_ptr = reinterpret_cast<ObservationToken*>(
+        observation_view.mutable_data(agent_idx, tokens_written + total_written, 0));
+    ObservationTokens stat_obs_tokens(stat_obs_ptr,
+                                      static_cast<size_t>(observation_view.shape(1)) - tokens_written - total_written);
     total_written += _obs_encoder->append_tokens_if_room_available(stat_obs_tokens, tokens, global_location);
   }
   return total_written;
@@ -413,8 +413,7 @@ void MettaGrid::_compute_observation(GridCoord observer_row,
         episode_completion_pct = std::numeric_limits<ObservationType>::max();
       } else {
         episode_completion_pct = static_cast<ObservationType>(
-          (static_cast<uint32_t>(std::numeric_limits<ObservationType>::max()) + 1) * current_step / max_steps
-        );
+            (static_cast<uint32_t>(std::numeric_limits<ObservationType>::max()) + 1) * current_step / max_steps);
       }
     }
     global_tokens.push_back({ObservationFeature::EpisodeCompletionPct, episode_completion_pct});
@@ -522,8 +521,8 @@ void MettaGrid::_compute_observation(GridCoord observer_row,
     // Prepare observation buffer for this object
     ObservationToken* obs_ptr =
         reinterpret_cast<ObservationToken*>(observation_view.mutable_data(agent_idx, tokens_written, 0));
-    ObservationTokens obs_tokens(
-        obs_ptr, static_cast<size_t>(observation_view.shape(1)) - static_cast<size_t>(tokens_written));
+    ObservationTokens obs_tokens(obs_ptr,
+                                 static_cast<size_t>(observation_view.shape(1)) - static_cast<size_t>(tokens_written));
 
     // Calculate position within the observation window (agent is at the center)
     int obs_r = r - static_cast<int>(observer_row) + static_cast<int>(obs_height_radius);

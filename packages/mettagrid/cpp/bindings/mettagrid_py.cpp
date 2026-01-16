@@ -1,14 +1,13 @@
-#include "bindings/mettagrid_c.hpp"
-
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
 
-#include "handler/handler_bindings.hpp"
 #include "actions/attack.hpp"
 #include "actions/change_vibe.hpp"
 #include "actions/move_config.hpp"
 #include "actions/transfer.hpp"
+#include "bindings/mettagrid_c.hpp"
 #include "core/grid.hpp"
+#include "handler/handler_bindings.hpp"
 #include "objects/agent.hpp"
 #include "objects/assembler.hpp"
 #include "objects/chest.hpp"
@@ -69,8 +68,8 @@ py::dict MettaGrid::grid_objects(int min_row, int max_row, int min_col, int max_
     // Note: it might be different for matrix computations.
     obj_dict["location"] = py::make_tuple(obj->location.c, obj->location.r);
 
-    obj_dict["r"] = obj->location.r;          // To remove
-    obj_dict["c"] = obj->location.c;          // To remove
+    obj_dict["r"] = obj->location.r;  // To remove
+    obj_dict["c"] = obj->location.c;  // To remove
 
     // Inject observation features
     auto features = obj->obs_features();

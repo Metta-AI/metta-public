@@ -34,7 +34,9 @@ public:
     return tokens;
   }
 
-  unsigned int token_value_base() const { return _token_value_base; }
+  unsigned int token_value_base() const {
+    return _token_value_base;
+  }
 };
 
 // Standalone helper for backward compatibility
