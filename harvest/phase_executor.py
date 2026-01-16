@@ -635,8 +635,8 @@ class PhaseExecutor:
             state.nav.search_pattern_start_pos = (state.row, state.col)
             state.nav.search_pattern_steps = 0
             state.nav.search_pattern_direction_idx = 0  # Start going North
-            # Start with larger leg length if searching for assembler from center
-            if "searching_from_center" in reason:
+            # Start with larger leg length if searching for assembler near center
+            if "assembler" in reason and "center" in reason:
                 state.nav.search_pattern_leg_length = 10  # Start big for faster coverage
                 state.nav.search_pattern_legs_completed = 18  # Pretend we already did small circles
                 self._logger.warning(
@@ -658,18 +658,28 @@ class PhaseExecutor:
         dr, dc = direction_deltas[state.nav.search_pattern_direction_idx]
 
         # Check if direction is blocked by obstacles during navigation
-        # CRITICAL: During navigation, avoid walls AND extractors/stations
-        # (Only allow moving into them when explicitly trying to use them)
+        # CRITICAL: Context-aware obstacle avoidance
+        # - When searching for assembler: Only avoid walls (allow moving toward assembler!)
+        # - When searching for extractors: Avoid walls and assembler/chest/charger
         check_r = obs_center + dr
         check_c = obs_center + dc
         is_blocked = False
+        searching_for_assembler = "assembler" in reason.lower()
+
         for tok in obs.tokens:
             if tok.feature.name == "tag" and tok.location == (check_r, check_c):
                 tag_name = self.tag_names.get(tok.value, "").lower()
-                # Block walls, extractors, stations during navigation
-                if any(x in tag_name for x in ["wall", "extractor", "assembler", "chest", "charger"]):
-                    is_blocked = True
-                    break
+
+                if searching_for_assembler:
+                    # When searching for assembler, only avoid walls
+                    if "wall" in tag_name:
+                        is_blocked = True
+                        break
+                else:
+                    # When exploring, avoid walls and all stations
+                    if any(x in tag_name for x in ["wall", "extractor", "assembler", "chest", "charger"]):
+                        is_blocked = True
+                        break
 
         # If blocked, try alternative directions
         if is_blocked:
@@ -685,14 +695,22 @@ class PhaseExecutor:
                 alt_check_r = obs_center + alt_dr
                 alt_check_c = obs_center + alt_dc
 
-                # Check if alternative is also blocked
+                # Check if alternative is also blocked (context-aware)
                 alt_is_blocked = False
                 for tok in obs.tokens:
                     if tok.feature.name == "tag" and tok.location == (alt_check_r, alt_check_c):
                         alt_tag_name = self.tag_names.get(tok.value, "").lower()
-                        if any(x in alt_tag_name for x in ["wall", "extractor", "assembler", "chest", "charger"]):
-                            alt_is_blocked = True
-                            break
+
+                        if searching_for_assembler:
+                            # When searching for assembler, only avoid walls
+                            if "wall" in alt_tag_name:
+                                alt_is_blocked = True
+                                break
+                        else:
+                            # When exploring, avoid walls and all stations
+                            if any(x in alt_tag_name for x in ["wall", "extractor", "assembler", "chest", "charger"]):
+                                alt_is_blocked = True
+                                break
 
                 if not alt_is_blocked:
                     direction_name = alt_name
@@ -904,26 +922,27 @@ class PhaseExecutor:
                     else:
                         preferred_directions = ["east", "north", "south", "west"]
 
-                # Try directions in order, avoiding obstacles during navigation
+                # Try directions in order, only avoiding walls
+                # (Compass nav is used to find assembler, so don't avoid it!)
                 for direction in preferred_directions:
                     dr, dc = direction_offsets[direction]
                     target_r = obs_hr + dr
                     target_c = obs_wr + dc
 
-                    # Check if direction has obstacles (walls, extractors, stations)
-                    is_blocked = False
+                    # Check if direction has a wall
+                    has_wall = False
                     for tok in obs.tokens:
                         if tok.feature.name == "tag" and tok.location == (target_r, target_c):
                             tag_name = self.tag_names.get(tok.value, "").lower()
-                            if any(x in tag_name for x in ["wall", "extractor", "assembler", "chest", "charger"]):
-                                is_blocked = True
+                            if "wall" in tag_name:
+                                has_wall = True
                                 break
 
-                    if not is_blocked:
+                    if not has_wall:
                         return self._make_move(state, obs, direction, f"compass_nav_to_center_{direction}")
 
-                # All directions blocked - noop
-                return "noop", "compass_nav_surrounded"
+                # All directions blocked by walls - noop
+                return "noop", "compass_nav_surrounded_by_walls"
 
         # Update teammate observations before executing phase
         self.team_coordinator.update_teammate_observations(state, obs)
