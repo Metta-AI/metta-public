@@ -438,3 +438,191 @@ def generate_all_plots(
         )
 
     print(f"Successfully generated plots for run in {output_dir.name}")
+
+
+def plot_multi_agent_accuracy(
+    output_dir: Path,
+    test_results: Dict,
+    history: Dict,
+    head_timesteps: List[int],
+):
+    """
+    Generate plots for multi-agent position prediction experiment.
+
+    Creates:
+    1. Accuracy comparison plot: Self vs Other-agent prediction by timestep
+    2. Training history plot: Self and Other accuracy over epochs
+    """
+    analysis_dir = output_dir / "analysis"
+    analysis_dir.mkdir(parents=True, exist_ok=True)
+    print(f"Generating multi-agent analysis plots in: {analysis_dir}")
+
+    # --- Plot 1: Accuracy Comparison by Timestep ---
+    fig, ax = plt.subplots(figsize=(12, 7))
+
+    # Self-prediction accuracy
+    if "self_prediction" in test_results and test_results["self_prediction"]:
+        self_data = test_results["self_prediction"]
+        timesteps = self_data.get("timesteps", head_timesteps)
+        self_acc = self_data.get("accuracy_per_step", [])
+        num_samples = self_data.get("num_samples", 0)
+
+        if self_acc:
+            ax.plot(
+                timesteps,
+                self_acc,
+                marker="o",
+                linestyle="-",
+                linewidth=2,
+                markersize=8,
+                color="steelblue",
+                label=f"Self (n={num_samples:,})",
+            )
+
+    # Other-agent prediction accuracy (all)
+    if "other_prediction" in test_results and test_results["other_prediction"]:
+        other_data = test_results["other_prediction"]
+        timesteps = other_data.get("timesteps", head_timesteps)
+        other_acc = other_data.get("accuracy_per_step_all", [])
+        num_samples = other_data.get("num_samples_total", 0)
+
+        if other_acc:
+            ax.plot(
+                timesteps,
+                other_acc,
+                marker="s",
+                linestyle="-",
+                linewidth=2,
+                markersize=8,
+                color="darkorange",
+                label=f"Other - all (n={num_samples:,})",
+            )
+
+        # Per-policy accuracy (if available)
+        by_policy = other_data.get("by_policy", {})
+        colors = plt.cm.Set2(np.linspace(0, 1, max(len(by_policy), 1)))
+
+        for i, (policy_idx, policy_data) in enumerate(by_policy.items()):
+            policy_uri = policy_data.get("policy_uri", f"policy_{policy_idx}")
+            policy_acc = policy_data.get("accuracy_per_step", [])
+            policy_samples = policy_data.get("num_samples", 0)
+
+            # Shorten policy URI for display
+            short_name = policy_uri.split("/")[-1] if "/" in policy_uri else policy_uri
+            if len(short_name) > 25:
+                short_name = short_name[:22] + "..."
+
+            if policy_acc:
+                ax.plot(
+                    timesteps,
+                    policy_acc,
+                    marker="^",
+                    linestyle="--",
+                    linewidth=1.5,
+                    markersize=6,
+                    color=colors[i],
+                    alpha=0.8,
+                    label=f"Other - {short_name} (n={policy_samples:,})",
+                )
+
+    ax.set_xlabel("Timestep Relative to Present", fontsize=12)
+    ax.set_ylabel("Accuracy (%)", fontsize=12)
+    ax.set_title("Multi-Agent Position Prediction: Self vs Other Agents", fontsize=14)
+    ax.grid(True, which="both", linestyle="--", linewidth=0.5, alpha=0.7)
+    ax.legend(loc="best", framealpha=0.9, fontsize=10)
+
+    if head_timesteps:
+        ax.set_xticks(head_timesteps)
+
+    ax.set_ylim(0, 105)
+
+    plt.tight_layout()
+    plt.savefig(analysis_dir / "multi_agent_accuracy_comparison.png", dpi=150)
+    plt.close(fig)
+    print(f"Saved: {analysis_dir / 'multi_agent_accuracy_comparison.png'}")
+
+    # --- Plot 2: Training History ---
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+
+    # Loss plot
+    ax1 = axes[0]
+    if "train_loss" in history:
+        ax1.plot(history["train_loss"], label="Train Loss", color="steelblue")
+    if "val_loss" in history:
+        ax1.plot(history["val_loss"], label="Val Loss", color="darkorange")
+    ax1.set_xlabel("Epoch")
+    ax1.set_ylabel("Loss")
+    ax1.set_title("Training Loss")
+    ax1.legend()
+    ax1.grid(True, linestyle="--", alpha=0.7)
+
+    # Accuracy plot
+    ax2 = axes[1]
+    if "self_val_acc" in history:
+        ax2.plot(history["self_val_acc"], label="Self Val Acc", color="steelblue", linewidth=2)
+    if "other_val_acc" in history:
+        ax2.plot(history["other_val_acc"], label="Other Val Acc", color="darkorange", linewidth=2)
+    ax2.set_xlabel("Epoch")
+    ax2.set_ylabel("Accuracy (%)")
+    ax2.set_title("Validation Accuracy")
+    ax2.legend()
+    ax2.grid(True, linestyle="--", alpha=0.7)
+
+    plt.suptitle("Multi-Agent Training History", fontsize=14)
+    plt.tight_layout(rect=(0, 0.03, 1, 0.95))
+    plt.savefig(analysis_dir / "multi_agent_training_history.png", dpi=150)
+    plt.close(fig)
+    print(f"Saved: {analysis_dir / 'multi_agent_training_history.png'}")
+
+    # --- Plot 3: Sample Distribution by Policy (Bar Chart) ---
+    if "sample_counts" in test_results and test_results["sample_counts"]:
+        sc = test_results["sample_counts"]
+        fig, ax = plt.subplots(figsize=(10, 6))
+
+        # Prepare data
+        labels = ["Self"]
+        counts = [sc.get("total_self_samples", 0)]
+        colors_list = ["steelblue"]
+
+        by_policy = sc.get("other_samples_by_policy", {})
+        policy_uris = sc.get("policy_uris", {})
+        bar_colors = plt.cm.Set2(np.linspace(0, 1, max(len(by_policy), 1)))
+
+        for i, (policy_idx, count) in enumerate(by_policy.items()):
+            uri = policy_uris.get(str(policy_idx), f"policy_{policy_idx}")
+            short_name = uri.split("/")[-1] if "/" in uri else uri
+            if len(short_name) > 20:
+                short_name = short_name[:17] + "..."
+            labels.append(f"Other\n({short_name})")
+            counts.append(count)
+            colors_list.append(bar_colors[i])
+
+        x = np.arange(len(labels))
+        bars = ax.bar(x, counts, color=colors_list, edgecolor="black", linewidth=0.5)
+
+        # Add count labels on bars
+        for bar, count in zip(bars, counts, strict=False):
+            height = bar.get_height()
+            ax.annotate(
+                f"{count:,}",
+                xy=(bar.get_x() + bar.get_width() / 2, height),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize=10,
+            )
+
+        ax.set_xlabel("Prediction Target", fontsize=12)
+        ax.set_ylabel("Number of Samples", fontsize=12)
+        ax.set_title("Sample Distribution by Prediction Target", fontsize=14)
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels, fontsize=10)
+        ax.grid(True, axis="y", linestyle="--", alpha=0.7)
+
+        plt.tight_layout()
+        plt.savefig(analysis_dir / "multi_agent_sample_distribution.png", dpi=150)
+        plt.close(fig)
+        print(f"Saved: {analysis_dir / 'multi_agent_sample_distribution.png'}")
+
+    print(f"Multi-agent analysis plots completed.")

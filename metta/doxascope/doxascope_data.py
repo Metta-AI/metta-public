@@ -1171,3 +1171,491 @@ def preprocess_doxascope_data(
         unique_dims = {mv.shape for mv in samples.memory_vectors}
         logger.error(f"Found memory vectors with the following shapes: {unique_dims}")
         return None
+
+
+# =============================================================================
+# Multi-Agent Position Prediction
+# =============================================================================
+
+
+@dataclass
+class AgentTimestepData:
+    """Data for a single agent at a single timestep."""
+
+    memory_vector: np.ndarray
+    position: Tuple[int, int]
+    inventory: Dict[str, int]
+    policy_idx: int
+
+
+@dataclass
+class MergedTimestepData:
+    """All agents' data at a single timestep."""
+
+    timestep: int
+    agents: Dict[int, AgentTimestepData]  # agent_id -> data
+
+
+@dataclass
+class SampleCounts:
+    """Sample counts for tracking data balance."""
+
+    total_self_samples: int
+    total_other_samples: int
+    other_samples_by_policy: Dict[int, int]  # policy_idx -> count
+    policy_uris: Dict[int, str]  # policy_idx -> URI for display
+
+
+@dataclass
+class MultiAgentTrainingSamples:
+    """Container for multi-agent training samples."""
+
+    # Self-prediction data
+    self_memory_vectors: List[np.ndarray]
+    self_location_labels: List[List[int]]
+
+    # Other-agent prediction data
+    other_memory_vectors: List[np.ndarray]
+    other_location_labels: List[List[int]]
+    other_target_policy_idx: List[int]  # For evaluation bucketing
+
+    # Sample counts for context
+    sample_counts: SampleCounts
+
+
+@dataclass
+class MultiAgentPreprocessedData:
+    """Container for preprocessed multi-agent training data."""
+
+    X_self: np.ndarray
+    y_self: np.ndarray
+    X_other: np.ndarray
+    y_other: np.ndarray
+    other_target_policy_idx: np.ndarray
+    sample_counts: SampleCounts
+    granularity: str
+
+
+def load_policies_and_simulations(metadata_file: Path) -> Optional[Dict]:
+    """
+    Load policies_and_simulations.json metadata file.
+
+    Returns:
+        The parsed JSON data, or None if file doesn't exist or is invalid.
+    """
+    if not metadata_file.exists():
+        logger.warning(f"Metadata file not found: {metadata_file}")
+        return None
+
+    try:
+        with open(metadata_file) as f:
+            return json.load(f)
+    except Exception as e:
+        logger.error(f"Failed to load metadata file {metadata_file}: {e}")
+        return None
+
+
+def load_multi_policy_simulation_data(
+    metadata_file: Path,
+    session_id: Optional[str] = None,
+) -> Tuple[Dict[str, List[MergedTimestepData]], Dict[int, str]]:
+    """
+    Load and merge data from multiple policy files for each simulation.
+
+    Args:
+        metadata_file: Path to policies_and_simulations.json
+        session_id: If provided, use only this session. Otherwise, use the latest session.
+
+    Returns:
+        Tuple of:
+        - Dict mapping simulation_id -> list of MergedTimestepData
+        - Dict mapping policy_idx -> policy URI
+    """
+    metadata = load_policies_and_simulations(metadata_file)
+    if metadata is None or "sessions" not in metadata or not metadata["sessions"]:
+        logger.error("No valid sessions found in metadata file")
+        return {}, {}
+
+    # Select session
+    if session_id:
+        session = next((s for s in metadata["sessions"] if s.get("session_id") == session_id), None)
+        if session is None:
+            logger.error(f"Session {session_id} not found in metadata")
+            return {}, {}
+    else:
+        # Use latest session (last in list)
+        session = metadata["sessions"][-1]
+        logger.info(f"Using latest session: {session.get('session_id', 'unknown')}")
+
+    simulations = session.get("simulations", [])
+    if not simulations:
+        logger.warning("No simulations found in session")
+        return {}, {}
+
+    # Collect all policy URIs across simulations
+    all_policy_uris: Dict[int, str] = {}
+
+    merged_data: Dict[str, List[MergedTimestepData]] = {}
+
+    for sim in simulations:
+        sim_id = sim.get("simulation_id")
+        if not sim_id:
+            continue
+
+        policy_assignments = sim.get("policy_assignments", [])  # agent_id -> policy_idx
+        file_paths = sim.get("file_paths", {})  # policy_idx (str) -> file path
+        policy_uris = sim.get("policy_uris", {})  # policy_idx (str) -> URI
+
+        # Update global policy URIs
+        for idx_str, uri in policy_uris.items():
+            all_policy_uris[int(idx_str)] = uri
+
+        # Load data from each policy's file
+        # Structure: timestep -> agent_id -> AgentTimestepData
+        timestep_agents: Dict[int, Dict[int, AgentTimestepData]] = {}
+
+        for policy_idx_str, file_path in file_paths.items():
+            policy_idx = int(policy_idx_str)
+            file_path = Path(file_path)
+
+            if not file_path.exists():
+                logger.warning(f"File not found: {file_path}")
+                continue
+
+            try:
+                with open(file_path) as f:
+                    raw_data = json.load(f)
+
+                # Handle both formats
+                if isinstance(raw_data, dict) and "timesteps" in raw_data:
+                    timesteps_data = raw_data["timesteps"]
+                else:
+                    timesteps_data = raw_data
+
+                for ts_data in timesteps_data:
+                    ts = ts_data.get("timestep")
+                    if ts is None:
+                        continue
+
+                    if ts not in timestep_agents:
+                        timestep_agents[ts] = {}
+
+                    for agent_data in ts_data.get("agents", []):
+                        agent_id = agent_data.get("agent_id")
+                        if agent_id is None:
+                            continue
+
+                        memory_vector = np.array(agent_data["memory_vector"], dtype=np.float32)
+                        position = tuple(agent_data["position"])
+                        inventory = agent_data.get("inventory", {})
+
+                        timestep_agents[ts][agent_id] = AgentTimestepData(
+                            memory_vector=memory_vector,
+                            position=position,
+                            inventory=inventory,
+                            policy_idx=policy_idx,
+                        )
+
+            except Exception as e:
+                logger.error(f"Failed to load {file_path}: {e}")
+                continue
+
+        # Convert to list of MergedTimestepData, sorted by timestep
+        merged_timesteps = []
+        for ts in sorted(timestep_agents.keys()):
+            merged_timesteps.append(
+                MergedTimestepData(
+                    timestep=ts,
+                    agents=timestep_agents[ts],
+                )
+            )
+
+        if merged_timesteps:
+            merged_data[sim_id] = merged_timesteps
+            logger.debug(
+                f"Loaded simulation {sim_id}: {len(merged_timesteps)} timesteps, "
+                f"{len(merged_timesteps[0].agents) if merged_timesteps else 0} agents"
+            )
+
+    logger.info(f"Loaded {len(merged_data)} simulations with merged multi-agent data")
+    return merged_data, all_policy_uris
+
+
+def create_multi_agent_training_samples(
+    merged_data: Dict[str, List[MergedTimestepData]],
+    policy_uris: Dict[int, str],
+    num_future: int,
+    num_past: int,
+    granularity: str = "exact",
+) -> Optional[MultiAgentTrainingSamples]:
+    """
+    Create training samples for both self and other-agent prediction.
+
+    Args:
+        merged_data: Dict mapping simulation_id -> list of MergedTimestepData
+        policy_uris: Dict mapping policy_idx -> URI string
+        num_future: Number of future timesteps to predict
+        num_past: Number of past timesteps to predict
+        granularity: "exact" or "quadrant"
+
+    Returns:
+        MultiAgentTrainingSamples or None if no samples created
+    """
+    self_memory_vectors: List[np.ndarray] = []
+    self_location_labels: List[List[int]] = []
+
+    other_memory_vectors: List[np.ndarray] = []
+    other_location_labels: List[List[int]] = []
+    other_target_policy_idx: List[int] = []
+
+    # Track sample counts
+    other_samples_by_policy: Dict[int, int] = {}
+
+    total_timesteps = num_future + num_past
+
+    for sim_id, timesteps in merged_data.items():
+        if len(timesteps) < total_timesteps + 1:
+            continue
+
+        # Create index for quick timestep lookup
+        ts_to_idx = {ts.timestep: idx for idx, ts in enumerate(timesteps)}
+
+        for idx, ts_data in enumerate(timesteps):
+            # Check we have enough past and future data
+            if idx < num_past or idx >= len(timesteps) - num_future:
+                continue
+
+            current_ts = ts_data.timestep
+
+            # Verify all needed timesteps exist
+            needed_offsets = list(range(-num_past, 0)) + list(range(1, num_future + 1))
+            needed_ts = [current_ts + k for k in needed_offsets]
+
+            if not all(ts in ts_to_idx for ts in needed_ts):
+                continue
+
+            # For each source agent at this timestep
+            for source_agent_id, source_data in ts_data.agents.items():
+                source_memory = source_data.memory_vector
+                source_pos = source_data.position
+
+                # --- Self-prediction sample ---
+                self_labels = []
+                valid_self = True
+
+                for k in needed_offsets:
+                    future_ts = current_ts + k
+                    future_idx = ts_to_idx[future_ts]
+                    future_ts_data = timesteps[future_idx]
+
+                    if source_agent_id not in future_ts_data.agents:
+                        valid_self = False
+                        break
+
+                    future_pos = future_ts_data.agents[source_agent_id].position
+                    dr = future_pos[0] - source_pos[0]
+                    dc = future_pos[1] - source_pos[1]
+
+                    max_dist = abs(k)
+                    if abs(dr) + abs(dc) > max_dist:
+                        valid_self = False
+                        break
+
+                    if granularity == "exact":
+                        label = pos_to_class_id(dr, dc, max_dist)
+                    elif granularity == "quadrant":
+                        label = pos_to_quadrant_class_id(dr, dc)
+                        if abs(k) == 1 and label > 4:
+                            valid_self = False
+                            break
+                    else:
+                        raise ValueError(f"Unknown granularity: {granularity}")
+
+                    self_labels.append(label)
+
+                if valid_self:
+                    self_memory_vectors.append(source_memory)
+                    self_location_labels.append(self_labels)
+
+                # --- Other-agent prediction samples ---
+                for target_agent_id, target_data in ts_data.agents.items():
+                    if target_agent_id == source_agent_id:
+                        continue
+
+                    target_policy = target_data.policy_idx
+                    other_labels = []
+                    valid_other = True
+
+                    for k in needed_offsets:
+                        future_ts = current_ts + k
+                        future_idx = ts_to_idx[future_ts]
+                        future_ts_data = timesteps[future_idx]
+
+                        if target_agent_id not in future_ts_data.agents:
+                            valid_other = False
+                            break
+
+                        future_pos = future_ts_data.agents[target_agent_id].position
+                        # Relative to source agent's current position
+                        dr = future_pos[0] - source_pos[0]
+                        dc = future_pos[1] - source_pos[1]
+
+                        max_dist = abs(k)
+                        if abs(dr) + abs(dc) > max_dist:
+                            valid_other = False
+                            break
+
+                        if granularity == "exact":
+                            label = pos_to_class_id(dr, dc, max_dist)
+                        elif granularity == "quadrant":
+                            label = pos_to_quadrant_class_id(dr, dc)
+                            if abs(k) == 1 and label > 4:
+                                valid_other = False
+                                break
+                        else:
+                            raise ValueError(f"Unknown granularity: {granularity}")
+
+                        other_labels.append(label)
+
+                    if valid_other:
+                        other_memory_vectors.append(source_memory)
+                        other_location_labels.append(other_labels)
+                        other_target_policy_idx.append(target_policy)
+
+                        # Track counts
+                        other_samples_by_policy[target_policy] = (
+                            other_samples_by_policy.get(target_policy, 0) + 1
+                        )
+
+    if not self_memory_vectors and not other_memory_vectors:
+        logger.warning("No training samples could be created from multi-agent data")
+        return None
+
+    sample_counts = SampleCounts(
+        total_self_samples=len(self_memory_vectors),
+        total_other_samples=len(other_memory_vectors),
+        other_samples_by_policy=other_samples_by_policy,
+        policy_uris=policy_uris,
+    )
+
+    logger.info(
+        f"Created {sample_counts.total_self_samples} self-prediction samples, "
+        f"{sample_counts.total_other_samples} other-agent samples"
+    )
+    for policy_idx, count in other_samples_by_policy.items():
+        uri = policy_uris.get(policy_idx, f"policy_{policy_idx}")
+        logger.info(f"  Policy {policy_idx} ({uri}): {count} samples")
+
+    return MultiAgentTrainingSamples(
+        self_memory_vectors=self_memory_vectors,
+        self_location_labels=self_location_labels,
+        other_memory_vectors=other_memory_vectors,
+        other_location_labels=other_location_labels,
+        other_target_policy_idx=other_target_policy_idx,
+        sample_counts=sample_counts,
+    )
+
+
+def preprocess_multi_agent_data(
+    metadata_file: Path,
+    preprocessed_dir: Path,
+    output_prefix: str = "multi_agent",
+    num_future_timesteps: int = 3,
+    num_past_timesteps: int = 3,
+    granularity: str = "exact",
+    session_id: Optional[str] = None,
+) -> Optional[MultiAgentPreprocessedData]:
+    """
+    Preprocess multi-agent data for training.
+
+    Args:
+        metadata_file: Path to policies_and_simulations.json
+        preprocessed_dir: Directory to save preprocessed data
+        output_prefix: Prefix for output files
+        num_future_timesteps: Number of future timesteps to predict
+        num_past_timesteps: Number of past timesteps to predict
+        granularity: "exact" or "quadrant"
+        session_id: Optional session ID to use
+
+    Returns:
+        MultiAgentPreprocessedData or None if preprocessing fails
+    """
+    logger.info(f"Loading multi-policy simulation data from {metadata_file}")
+
+    merged_data, policy_uris = load_multi_policy_simulation_data(
+        metadata_file, session_id=session_id
+    )
+
+    if not merged_data:
+        logger.error("No simulation data could be loaded")
+        return None
+
+    logger.info(f"Creating training samples with granularity='{granularity}'")
+
+    samples = create_multi_agent_training_samples(
+        merged_data,
+        policy_uris,
+        num_future_timesteps,
+        num_past_timesteps,
+        granularity=granularity,
+    )
+
+    if samples is None:
+        return None
+
+    # Convert to numpy arrays
+    X_self = np.array(samples.self_memory_vectors, dtype=np.float32)
+    y_self = np.array(samples.self_location_labels, dtype=np.int64)
+    X_other = np.array(samples.other_memory_vectors, dtype=np.float32)
+    y_other = np.array(samples.other_location_labels, dtype=np.int64)
+    other_target_policy_idx = np.array(samples.other_target_policy_idx, dtype=np.int64)
+
+    # Save to files
+    preprocessed_dir.mkdir(parents=True, exist_ok=True)
+
+    # Save self-prediction data
+    self_file = preprocessed_dir / f"{output_prefix}_self.npz"
+    np.savez_compressed(
+        self_file,
+        X=X_self,
+        y=y_self,
+        granularity=np.array(granularity),
+    )
+    logger.info(f"Saved {len(X_self)} self-prediction samples to {self_file}")
+
+    # Save other-agent prediction data
+    other_file = preprocessed_dir / f"{output_prefix}_other.npz"
+    np.savez_compressed(
+        other_file,
+        X=X_other,
+        y=y_other,
+        target_policy_idx=other_target_policy_idx,
+        granularity=np.array(granularity),
+    )
+    logger.info(f"Saved {len(X_other)} other-agent samples to {other_file}")
+
+    # Save sample counts metadata
+    counts_file = preprocessed_dir / f"{output_prefix}_counts.json"
+    with open(counts_file, "w") as f:
+        json.dump(
+            {
+                "total_self_samples": samples.sample_counts.total_self_samples,
+                "total_other_samples": samples.sample_counts.total_other_samples,
+                "other_samples_by_policy": {
+                    str(k): v for k, v in samples.sample_counts.other_samples_by_policy.items()
+                },
+                "policy_uris": {str(k): v for k, v in samples.sample_counts.policy_uris.items()},
+            },
+            f,
+            indent=2,
+        )
+
+    return MultiAgentPreprocessedData(
+        X_self=X_self,
+        y_self=y_self,
+        X_other=X_other,
+        y_other=y_other,
+        other_target_policy_idx=other_target_policy_idx,
+        sample_counts=samples.sample_counts,
+        granularity=granularity,
+    )

@@ -78,6 +78,10 @@ class DoxascopeNet(nn.Module):
     """
     Doxascope Neural Network Architecture
 
+    Supports:
+    - Self-location prediction: predict own future/past positions
+    - Other-agent location prediction: predict other agents' positions relative to self
+    - Inventory prediction: predict next item to change
     """
 
     def __init__(
@@ -93,6 +97,7 @@ class DoxascopeNet(nn.Module):
         granularity: str = "exact",
         prediction_types: Optional[List[str]] = None,
         inventory_num_items: Optional[int] = None,
+        predict_other_agents: bool = False,
     ):
         super(DoxascopeNet, self).__init__()
 
@@ -100,6 +105,7 @@ class DoxascopeNet(nn.Module):
         if prediction_types is None:
             prediction_types = ["location"]
         self.prediction_types = prediction_types
+        self.predict_other_agents = predict_other_agents
 
         self.config = {
             "input_dim": input_dim,
@@ -112,6 +118,7 @@ class DoxascopeNet(nn.Module):
             "processor_depth": processor_depth,
             "granularity": granularity,
             "prediction_types": prediction_types,
+            "predict_other_agents": predict_other_agents,
         }
 
         lstm_state_dim = input_dim // 2
@@ -153,6 +160,11 @@ class DoxascopeNet(nn.Module):
         else:
             self.head_timesteps = []
 
+        # Other-agent location predictions (same timesteps as self-prediction)
+        if predict_other_agents:
+            for k in self.head_timesteps:
+                prediction_specs.append(("other_location", k))
+
         # Inventory prediction (next inventory change)
         if "inventory" in prediction_types:
             if inventory_num_items is None:
@@ -175,7 +187,7 @@ class DoxascopeNet(nn.Module):
         # Output adapters: one per prediction type
         self.output_adapters = nn.ModuleDict()
 
-        # Location adapter
+        # Location adapter (for self-prediction)
         if "location" in prediction_types:
             # Compute maximum number of classes across all location timesteps
             max_num_classes = 0
@@ -205,6 +217,35 @@ class DoxascopeNet(nn.Module):
                 mask[:num_classes] = True
                 self.register_buffer(f"location_mask_k{k}", mask)
                 self.location_masks[k] = mask
+
+        # Other-agent location adapter (separate head for predicting other agents)
+        if predict_other_agents:
+            # Uses same class structure as self-location
+            max_num_classes = self.config.get("max_num_classes", 0)
+            if max_num_classes == 0:
+                # Compute if location wasn't enabled (edge case)
+                for k in self.head_timesteps:
+                    if granularity == "exact":
+                        num_classes = get_num_classes_for_manhattan_distance(abs(k))
+                    else:
+                        num_classes = get_num_classes_for_quadrant_granularity(abs(k))
+                    max_num_classes = max(max_num_classes, num_classes)
+                self.config["max_num_classes"] = max_num_classes
+
+            self.output_adapters["other_location"] = nn.Linear(hidden_dim, max_num_classes)
+
+            # Reuse location masks for other_location (same spatial structure)
+            if not hasattr(self, "location_masks"):
+                self.location_masks = {}
+                for k in self.head_timesteps:
+                    if granularity == "exact":
+                        num_classes = get_num_classes_for_manhattan_distance(abs(k))
+                    else:
+                        num_classes = get_num_classes_for_quadrant_granularity(abs(k))
+                    mask = torch.zeros(max_num_classes, dtype=torch.bool)
+                    mask[:num_classes] = True
+                    self.register_buffer(f"location_mask_k{k}", mask)
+                    self.location_masks[k] = mask
 
         # Inventory adapter
         if "inventory" in prediction_types:
@@ -263,7 +304,7 @@ class DoxascopeNet(nn.Module):
             logits = adapter(conditioned_features)
 
             # Apply task-specific post-processing
-            if task_type == "location":
+            if task_type == "location" or task_type == "other_location":
                 # Apply masking: set invalid classes to -inf so they're ignored in softmax/argmax
                 mask = self.location_masks[timestep].to(device)
                 logits = logits.masked_fill(~mask, float("-inf"))
@@ -285,6 +326,8 @@ class EpochMetrics:
     location_acc_per_step: List[float]
     inventory_accuracy: Optional[float] = None
     inventory_per_item_accuracy: Optional[List[float]] = None
+    # Other-agent prediction metrics
+    other_location_acc_per_step: Optional[List[float]] = None
 
 
 class DoxascopeTrainer:
@@ -299,7 +342,7 @@ class DoxascopeTrainer:
         loss = torch.tensor(0.0, device=self.device)
         num_heads = 0
 
-        # Location losses (CrossEntropy for each timestep)
+        # Location losses (CrossEntropy for each timestep) - self-prediction
         num_location_heads = len(self.model.head_timesteps)
         if "location" in self.model.prediction_types and "y_location" in batch:
             ce_criterion = nn.CrossEntropyLoss()
@@ -309,9 +352,23 @@ class DoxascopeTrainer:
                 loss += ce_criterion(outputs[i], target)
             num_heads += num_location_heads
 
+        # Other-agent location losses (CrossEntropy for each timestep)
+        if self.model.predict_other_agents and "y_other" in batch:
+            ce_criterion = nn.CrossEntropyLoss()
+            y_other = batch["y_other"]
+            other_head_start = num_location_heads  # Other heads come after self heads
+            for i in range(num_location_heads):
+                target = y_other[:, i]
+                loss += ce_criterion(outputs[other_head_start + i], target)
+            num_heads += num_location_heads
+
         # Inventory loss (CrossEntropy - single class prediction, not multi-label)
+        # Inventory head comes after all location heads (self + other)
         if "inventory" in self.model.prediction_types and "y_inventory" in batch:
-            inv_output = outputs[num_location_heads]  # Inventory is last output
+            inv_head_idx = num_location_heads
+            if self.model.predict_other_agents:
+                inv_head_idx += num_location_heads  # Skip other-agent heads
+            inv_output = outputs[inv_head_idx]
             y_inventory = batch["y_inventory"]  # Class indices [batch_size]
             ce_criterion = nn.CrossEntropyLoss()
             loss += ce_criterion(inv_output, y_inventory)
@@ -328,8 +385,14 @@ class DoxascopeTrainer:
 
         total_loss = 0.0
         total_samples = 0
+        total_self_samples = 0
+        total_other_samples = 0
         num_location_steps = len(self.model.head_timesteps)
         correct_per_step = [0] * num_location_steps
+
+        # Other-agent tracking
+        has_other = self.model.predict_other_agents
+        other_correct_per_step = [0] * num_location_steps if has_other else None
 
         # Inventory tracking
         has_inventory = "inventory" in self.model.prediction_types
@@ -351,6 +414,8 @@ class DoxascopeTrainer:
             batch_on_device: Dict[str, torch.Tensor] = {}
             if has_location and "y_location" in batch:
                 batch_on_device["y_location"] = batch["y_location"].to(self.device)
+            if has_other and "y_other" in batch:
+                batch_on_device["y_other"] = batch["y_other"].to(self.device)
             if has_inventory and "y_inventory" in batch:
                 batch_on_device["y_inventory"] = batch["y_inventory"].to(self.device)
 
@@ -372,15 +437,27 @@ class DoxascopeTrainer:
 
             # Compute accuracy metrics
             with torch.no_grad():
-                # Location accuracy
+                # Self-location accuracy
                 if has_location and "y_location" in batch_on_device:
+                    total_self_samples += batch_size
                     for i in range(num_location_steps):
                         _, predicted = outputs[i].max(1)
                         correct_per_step[i] += predicted.eq(batch_on_device["y_location"][:, i]).sum().item()
 
+                # Other-agent location accuracy
+                if has_other and "y_other" in batch_on_device:
+                    total_other_samples += batch_size
+                    other_head_start = num_location_steps
+                    for i in range(num_location_steps):
+                        _, predicted = outputs[other_head_start + i].max(1)
+                        other_correct_per_step[i] += predicted.eq(batch_on_device["y_other"][:, i]).sum().item()
+
                 # Inventory accuracy (single-class prediction)
                 if has_inventory and "y_inventory" in batch_on_device:
-                    inv_output = outputs[num_location_steps]
+                    inv_head_idx = num_location_steps
+                    if has_other:
+                        inv_head_idx += num_location_steps
+                    inv_output = outputs[inv_head_idx]
                     inv_pred = inv_output.argmax(dim=1)  # Predicted class
                     inv_target = batch_on_device["y_inventory"]  # True class
 
@@ -397,9 +474,18 @@ class DoxascopeTrainer:
                             inv_total_per_item[j] += mask.sum().item()
 
         avg_loss = total_loss / total_samples if total_samples > 0 else 0.0
+
+        # Self-location accuracy
         location_acc = (
-            [100.0 * c / total_samples for c in correct_per_step] if total_samples > 0 else [0.0] * num_location_steps
+            [100.0 * c / total_self_samples for c in correct_per_step]
+            if total_self_samples > 0
+            else [0.0] * num_location_steps
         )
+
+        # Other-agent location accuracy
+        other_location_acc = None
+        if has_other and total_other_samples > 0:
+            other_location_acc = [100.0 * c / total_other_samples for c in other_correct_per_step]
 
         # Compute inventory metrics
         inventory_accuracy = None
@@ -416,6 +502,7 @@ class DoxascopeTrainer:
             location_acc_per_step=location_acc,
             inventory_accuracy=inventory_accuracy,
             inventory_per_item_accuracy=inventory_per_item_accuracy,
+            other_location_acc_per_step=other_location_acc,
         )
 
     def train_and_evaluate(
@@ -880,3 +967,236 @@ def prepare_data(
         resource_names=resource_names,
         inventory_num_items=inventory_num_items,
     )
+
+
+# =============================================================================
+# Multi-Agent Data Preparation
+# =============================================================================
+
+
+class MultiAgentDoxascopeDataset(Dataset):
+    """Dataset for multi-agent doxascope training with both self and other-agent labels."""
+
+    def __init__(
+        self,
+        X: np.ndarray,
+        y_location: Optional[np.ndarray] = None,
+        y_other: Optional[np.ndarray] = None,
+        target_policy_idx: Optional[np.ndarray] = None,
+    ):
+        self.X = torch.FloatTensor(X)
+        self.y_location = torch.LongTensor(y_location) if y_location is not None else None
+        self.y_other = torch.LongTensor(y_other) if y_other is not None else None
+        self.target_policy_idx = torch.LongTensor(target_policy_idx) if target_policy_idx is not None else None
+
+    def __len__(self):
+        return len(self.X)
+
+    def __getitem__(self, idx):
+        item = {"X": self.X[idx]}
+        if self.y_location is not None:
+            item["y_location"] = self.y_location[idx]
+        if self.y_other is not None:
+            item["y_other"] = self.y_other[idx]
+        if self.target_policy_idx is not None:
+            item["target_policy_idx"] = self.target_policy_idx[idx]
+        return item
+
+
+@dataclass
+class MultiAgentPreparedData:
+    """Container for prepared multi-agent data loaders and metadata."""
+
+    self_train_loader: Optional[DataLoader]
+    self_val_loader: Optional[DataLoader]
+    self_test_loader: Optional[DataLoader]
+    other_train_loader: Optional[DataLoader]
+    other_val_loader: Optional[DataLoader]
+    other_test_loader: Optional[DataLoader]
+    input_dim: Optional[int]
+    sample_counts: Optional[Any] = None  # SampleCounts from doxascope_data
+    policy_uris: Optional[Dict[int, str]] = None
+
+
+def prepare_multi_agent_data(
+    metadata_file: Path,
+    output_dir: Path,
+    batch_size: int,
+    test_split: float,
+    val_split: float,
+    num_future_timesteps: int,
+    num_past_timesteps: int,
+    granularity: str = "exact",
+    session_id: Optional[str] = None,
+) -> MultiAgentPreparedData:
+    """
+    Prepares multi-agent data for training, with separate loaders for self and other predictions.
+
+    This function:
+    1. Loads and merges multi-policy simulation data
+    2. Creates training samples for both self and other-agent prediction
+    3. Splits data into train/val/test sets
+    4. Returns separate DataLoaders for self and other-agent samples
+    """
+    from .doxascope_data import preprocess_multi_agent_data as preprocess_ma
+
+    preprocessed_dir = output_dir / "preprocessed_data"
+    preprocessed_dir.mkdir(parents=True, exist_ok=True)
+
+    # Preprocess the multi-agent data
+    result = preprocess_ma(
+        metadata_file=metadata_file,
+        preprocessed_dir=preprocessed_dir,
+        output_prefix="multi_agent",
+        num_future_timesteps=num_future_timesteps,
+        num_past_timesteps=num_past_timesteps,
+        granularity=granularity,
+        session_id=session_id,
+    )
+
+    if result is None:
+        print("Failed to preprocess multi-agent data.")
+        return MultiAgentPreparedData(None, None, None, None, None, None, None)
+
+    # Split self-prediction data
+    X_self, y_self = result.X_self, result.y_self
+    n_self = len(X_self)
+
+    if n_self > 0:
+        indices = np.random.permutation(n_self)
+        n_test_self = int(n_self * test_split)
+        n_val_self = int(n_self * val_split)
+
+        test_idx = indices[:n_test_self]
+        val_idx = indices[n_test_self : n_test_self + n_val_self]
+        train_idx = indices[n_test_self + n_val_self :]
+
+        self_train_dataset = MultiAgentDoxascopeDataset(X_self[train_idx], y_location=y_self[train_idx])
+        self_val_dataset = MultiAgentDoxascopeDataset(X_self[val_idx], y_location=y_self[val_idx])
+        self_test_dataset = MultiAgentDoxascopeDataset(X_self[test_idx], y_location=y_self[test_idx])
+
+        self_train_loader = DataLoader(self_train_dataset, batch_size=batch_size, shuffle=True)
+        self_val_loader = DataLoader(self_val_dataset, batch_size=batch_size, shuffle=False)
+        self_test_loader = DataLoader(self_test_dataset, batch_size=batch_size, shuffle=False)
+
+        print(f"  Self-prediction: {len(train_idx)} train, {len(val_idx)} val, {len(test_idx)} test samples")
+    else:
+        self_train_loader, self_val_loader, self_test_loader = None, None, None
+
+    # Split other-agent prediction data
+    X_other, y_other = result.X_other, result.y_other
+    target_policy_idx = result.other_target_policy_idx
+    n_other = len(X_other)
+
+    if n_other > 0:
+        indices = np.random.permutation(n_other)
+        n_test_other = int(n_other * test_split)
+        n_val_other = int(n_other * val_split)
+
+        test_idx = indices[:n_test_other]
+        val_idx = indices[n_test_other : n_test_other + n_val_other]
+        train_idx = indices[n_test_other + n_val_other :]
+
+        other_train_dataset = MultiAgentDoxascopeDataset(
+            X_other[train_idx], y_other=y_other[train_idx], target_policy_idx=target_policy_idx[train_idx]
+        )
+        other_val_dataset = MultiAgentDoxascopeDataset(
+            X_other[val_idx], y_other=y_other[val_idx], target_policy_idx=target_policy_idx[val_idx]
+        )
+        other_test_dataset = MultiAgentDoxascopeDataset(
+            X_other[test_idx], y_other=y_other[test_idx], target_policy_idx=target_policy_idx[test_idx]
+        )
+
+        other_train_loader = DataLoader(other_train_dataset, batch_size=batch_size, shuffle=True)
+        other_val_loader = DataLoader(other_val_dataset, batch_size=batch_size, shuffle=False)
+        other_test_loader = DataLoader(other_test_dataset, batch_size=batch_size, shuffle=False)
+
+        print(f"  Other-agent: {len(train_idx)} train, {len(val_idx)} val, {len(test_idx)} test samples")
+    else:
+        other_train_loader, other_val_loader, other_test_loader = None, None, None
+
+    # Get input dimension
+    input_dim = X_self.shape[1] if n_self > 0 else (X_other.shape[1] if n_other > 0 else None)
+
+    return MultiAgentPreparedData(
+        self_train_loader=self_train_loader,
+        self_val_loader=self_val_loader,
+        self_test_loader=self_test_loader,
+        other_train_loader=other_train_loader,
+        other_val_loader=other_val_loader,
+        other_test_loader=other_test_loader,
+        input_dim=input_dim,
+        sample_counts=result.sample_counts,
+        policy_uris=result.sample_counts.policy_uris if result.sample_counts else None,
+    )
+
+
+class CombinedMultiAgentDataset(Dataset):
+    """
+    Combines self and other-agent samples into a single dataset for joint training.
+    Each batch will contain samples from both types.
+    """
+
+    def __init__(
+        self,
+        X_self: np.ndarray,
+        y_self: np.ndarray,
+        X_other: np.ndarray,
+        y_other: np.ndarray,
+        target_policy_idx: np.ndarray,
+    ):
+        # Store self-prediction data
+        self.X_self = torch.FloatTensor(X_self)
+        self.y_self = torch.LongTensor(y_self)
+        self.n_self = len(X_self)
+
+        # Store other-prediction data
+        self.X_other = torch.FloatTensor(X_other)
+        self.y_other = torch.LongTensor(y_other)
+        self.target_policy_idx = torch.LongTensor(target_policy_idx)
+        self.n_other = len(X_other)
+
+        # Total length is the max of the two to ensure we see all samples
+        self.length = max(self.n_self, self.n_other)
+
+    def __len__(self):
+        return self.length
+
+    def __getitem__(self, idx):
+        # Get self sample (wrap around if needed)
+        self_idx = idx % self.n_self
+        # Get other sample (wrap around if needed)
+        other_idx = idx % self.n_other
+
+        return {
+            "X_self": self.X_self[self_idx],
+            "y_location": self.y_self[self_idx],
+            "X_other": self.X_other[other_idx],
+            "y_other": self.y_other[other_idx],
+            "target_policy_idx": self.target_policy_idx[other_idx],
+        }
+
+
+def create_combined_dataloader(
+    self_data: Tuple[np.ndarray, np.ndarray],
+    other_data: Tuple[np.ndarray, np.ndarray, np.ndarray],
+    batch_size: int,
+    shuffle: bool = True,
+) -> DataLoader:
+    """
+    Create a combined dataloader that yields both self and other samples in each batch.
+
+    Args:
+        self_data: (X_self, y_self)
+        other_data: (X_other, y_other, target_policy_idx)
+        batch_size: Batch size
+        shuffle: Whether to shuffle
+
+    Returns:
+        DataLoader that yields batches with both self and other samples
+    """
+    X_self, y_self = self_data
+    X_other, y_other, target_policy_idx = other_data
+
+    dataset = CombinedMultiAgentDataset(X_self, y_self, X_other, y_other, target_policy_idx)
+    return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle)

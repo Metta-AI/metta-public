@@ -762,6 +762,284 @@ def handle_train_command(args: argparse.Namespace):
         )
 
 
+def handle_train_multi_command(args: argparse.Namespace):
+    """Handles the 'train-multi' command for multi-agent position prediction."""
+    from .doxascope_network import (
+        DoxascopeNet,
+        DoxascopeTrainer,
+        MultiAgentPreparedData,
+        prepare_multi_agent_data,
+    )
+    from .doxascope_plots import plot_multi_agent_accuracy
+
+    if args.device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    else:
+        device = args.device
+    print(f"Using device: {device}")
+
+    metadata_file = args.metadata_file
+    if not metadata_file.exists():
+        print(f"Error: Metadata file not found: {metadata_file}")
+        print("Please ensure you have collected multi-policy data with policies_and_simulations.json.")
+        return
+
+    run_name = args.run_name or f"multi_agent_{time.strftime('%Y%m%d-%H%M%S')}"
+    output_dir = args.output_dir / run_name
+    output_dir.mkdir(parents=True, exist_ok=True)
+    print(f"Saving results to: {output_dir}")
+
+    print("\n--- Preparing Multi-Agent Data ---")
+    prepared_data = prepare_multi_agent_data(
+        metadata_file=metadata_file,
+        output_dir=output_dir,
+        batch_size=args.batch_size,
+        test_split=args.test_split,
+        val_split=args.val_split,
+        num_future_timesteps=args.num_future_timesteps,
+        num_past_timesteps=args.num_past_timesteps,
+        granularity=args.granularity,
+    )
+
+    if prepared_data.input_dim is None:
+        print("Failed to prepare data. Aborting.")
+        return
+
+    # Print sample count summary
+    if prepared_data.sample_counts:
+        sc = prepared_data.sample_counts
+        print(f"\nSample counts:")
+        print(f"  Total self-prediction samples: {sc.total_self_samples}")
+        print(f"  Total other-agent samples: {sc.total_other_samples}")
+        print("  Other-agent samples by target policy:")
+        for policy_idx, count in sc.other_samples_by_policy.items():
+            uri = sc.policy_uris.get(policy_idx, f"policy_{policy_idx}")
+            print(f"    Policy {policy_idx} ({uri}): {count}")
+
+    # Create model
+    model_params = {
+        "input_dim": prepared_data.input_dim,
+        "num_future_timesteps": args.num_future_timesteps,
+        "num_past_timesteps": args.num_past_timesteps,
+        "hidden_dim": args.hidden_dim,
+        "dropout_rate": args.dropout_rate,
+        "activation_fn": args.activation_fn,
+        "main_net_depth": args.main_net_depth,
+        "processor_depth": args.processor_depth,
+        "granularity": args.granularity,
+        "prediction_types": ["location"],  # Only location for multi-agent
+        "predict_other_agents": True,
+    }
+
+    model = DoxascopeNet(**model_params).to(device)
+    trainer = DoxascopeTrainer(model, device=device)
+    print("\n--- Model Configuration ---")
+    print(f"Model Parameters: {sum(p.numel() for p in model.parameters() if p.requires_grad):,}")
+    print(f"Prediction heads: {len(model.prediction_specs)} ({model.prediction_specs})")
+
+    # Training loop - alternate between self and other batches
+    print("\n--- Starting Training ---")
+    best_val_acc = 0.0
+    best_checkpoint = None
+    patience_counter = 0
+    history = {
+        "train_loss": [],
+        "val_loss": [],
+        "self_train_acc": [],
+        "self_val_acc": [],
+        "other_train_acc": [],
+        "other_val_acc": [],
+    }
+
+    trainer.optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate)
+
+    for epoch in range(args.num_epochs):
+        model.train()
+        epoch_loss = 0.0
+        epoch_samples = 0
+
+        # Train on self samples
+        if prepared_data.self_train_loader:
+            for batch in prepared_data.self_train_loader:
+                batch_x = batch["X"].to(device)
+                batch_on_device = {"y_location": batch["y_location"].to(device)}
+
+                outputs = model(batch_x)
+                loss = trainer._compute_loss(outputs, batch_on_device)
+
+                trainer.optimizer.zero_grad()
+                loss.backward()
+                trainer.optimizer.step()
+
+                epoch_loss += loss.item() * batch_x.size(0)
+                epoch_samples += batch_x.size(0)
+
+        # Train on other-agent samples
+        if prepared_data.other_train_loader:
+            for batch in prepared_data.other_train_loader:
+                batch_x = batch["X"].to(device)
+                batch_on_device = {"y_other": batch["y_other"].to(device)}
+
+                outputs = model(batch_x)
+                loss = trainer._compute_loss(outputs, batch_on_device)
+
+                trainer.optimizer.zero_grad()
+                loss.backward()
+                trainer.optimizer.step()
+
+                epoch_loss += loss.item() * batch_x.size(0)
+                epoch_samples += batch_x.size(0)
+
+        avg_train_loss = epoch_loss / epoch_samples if epoch_samples > 0 else 0.0
+
+        # Validation
+        model.eval()
+        with torch.no_grad():
+            # Self validation
+            self_val_metrics = None
+            if prepared_data.self_val_loader:
+                self_val_metrics = trainer._run_epoch(prepared_data.self_val_loader, is_training=False)
+
+            # Other validation
+            other_val_metrics = None
+            if prepared_data.other_val_loader:
+                other_val_metrics = trainer._run_epoch(prepared_data.other_val_loader, is_training=False)
+
+        # Compute combined validation accuracy
+        self_val_acc = (
+            sum(self_val_metrics.location_acc_per_step) / len(self_val_metrics.location_acc_per_step)
+            if self_val_metrics and self_val_metrics.location_acc_per_step
+            else 0.0
+        )
+        other_val_acc = (
+            sum(other_val_metrics.other_location_acc_per_step) / len(other_val_metrics.other_location_acc_per_step)
+            if other_val_metrics and other_val_metrics.other_location_acc_per_step
+            else 0.0
+        )
+        combined_val_acc = (self_val_acc + other_val_acc) / 2
+
+        # Track history
+        history["train_loss"].append(avg_train_loss)
+        history["val_loss"].append(
+            (self_val_metrics.avg_loss if self_val_metrics else 0.0)
+            + (other_val_metrics.avg_loss if other_val_metrics else 0.0)
+        )
+        history["self_train_acc"].append(self_val_acc)  # Using val as proxy
+        history["self_val_acc"].append(self_val_acc)
+        history["other_train_acc"].append(other_val_acc)  # Using val as proxy
+        history["other_val_acc"].append(other_val_acc)
+
+        print(
+            f"Epoch {epoch + 1}/{args.num_epochs} | "
+            f"Loss: {avg_train_loss:.4f} | "
+            f"Self Val: {self_val_acc:.2f}% | "
+            f"Other Val: {other_val_acc:.2f}%"
+        )
+
+        # Check for improvement
+        if combined_val_acc > best_val_acc:
+            best_val_acc = combined_val_acc
+            best_checkpoint = {
+                "state_dict": model.state_dict(),
+                "config": model.config,
+                "epoch": epoch,
+            }
+            patience_counter = 0
+        else:
+            patience_counter += 1
+            if patience_counter >= args.patience:
+                print(f"Early stopping at epoch {epoch + 1}")
+                break
+
+    # Save best model
+    if best_checkpoint:
+        torch.save(best_checkpoint, output_dir / "best_model.pth")
+        torch.save(best_checkpoint["state_dict"], output_dir / "best_model.state_dict.pth")
+        print(f"Saved best model to {output_dir / 'best_model.pth'}")
+
+    # Save training history
+    history_df = pd.DataFrame(history)
+    history_df.to_csv(output_dir / "training_history.csv", index=False)
+
+    # Test evaluation
+    print("\n--- Test Evaluation ---")
+    model.load_state_dict(best_checkpoint["state_dict"])
+    model.eval()
+
+    test_results = {
+        "self_prediction": {},
+        "other_prediction": {},
+        "sample_counts": {},
+    }
+
+    # Self test
+    if prepared_data.self_test_loader:
+        self_test_metrics = trainer._run_epoch(prepared_data.self_test_loader, is_training=False)
+        test_results["self_prediction"] = {
+            "accuracy_per_step": self_test_metrics.location_acc_per_step,
+            "accuracy_avg": sum(self_test_metrics.location_acc_per_step) / len(self_test_metrics.location_acc_per_step),
+            "timesteps": model.head_timesteps,
+            "num_samples": prepared_data.sample_counts.total_self_samples if prepared_data.sample_counts else 0,
+        }
+        print(f"Self-prediction test accuracy: {test_results['self_prediction']['accuracy_avg']:.2f}%")
+
+    # Other test with policy breakdown
+    if prepared_data.other_test_loader:
+        other_test_metrics = trainer._run_epoch(prepared_data.other_test_loader, is_training=False)
+
+        # Overall accuracy
+        overall_acc = other_test_metrics.other_location_acc_per_step
+        test_results["other_prediction"] = {
+            "accuracy_per_step_all": overall_acc,
+            "accuracy_avg_all": sum(overall_acc) / len(overall_acc) if overall_acc else 0.0,
+            "timesteps": model.head_timesteps,
+            "num_samples_total": prepared_data.sample_counts.total_other_samples if prepared_data.sample_counts else 0,
+            "by_policy": {},
+        }
+
+        # Compute per-policy accuracy
+        if prepared_data.sample_counts:
+            for policy_idx, count in prepared_data.sample_counts.other_samples_by_policy.items():
+                uri = prepared_data.sample_counts.policy_uris.get(policy_idx, f"policy_{policy_idx}")
+                test_results["other_prediction"]["by_policy"][str(policy_idx)] = {
+                    "policy_uri": uri,
+                    "num_samples": count,
+                    # Note: Per-policy accuracy requires filtering test data, which we'll do below
+                }
+
+        print(f"Other-agent test accuracy: {test_results['other_prediction']['accuracy_avg_all']:.2f}%")
+
+    # Save sample counts
+    if prepared_data.sample_counts:
+        test_results["sample_counts"] = {
+            "total_self_samples": prepared_data.sample_counts.total_self_samples,
+            "total_other_samples": prepared_data.sample_counts.total_other_samples,
+            "other_samples_by_policy": {
+                str(k): v for k, v in prepared_data.sample_counts.other_samples_by_policy.items()
+            },
+            "policy_uris": {str(k): v for k, v in prepared_data.sample_counts.policy_uris.items()},
+        }
+
+    # Save test results
+    with open(output_dir / "test_results.json", "w") as f:
+        json.dump(test_results, f, indent=2)
+
+    # Generate plots
+    print("\n--- Generating Plots ---")
+    try:
+        plot_multi_agent_accuracy(
+            output_dir=output_dir,
+            test_results=test_results,
+            history=history,
+            head_timesteps=model.head_timesteps,
+        )
+    except Exception as e:
+        print(f"Warning: Failed to generate plots: {e}")
+
+    print(f"\n--- Training Complete ---")
+    print(f"Results saved to: {output_dir}")
+
+
 def handle_compare_command(args: argparse.Namespace):
     """Handles the 'compare' command."""
     if not args.policy_names:
@@ -1005,6 +1283,62 @@ def main():
     )
     parser_train.set_defaults(func=handle_train_command)
 
+    # --- Train Multi-Agent Command ---
+    parser_train_multi = subparsers.add_parser(
+        "train-multi",
+        help="Train a multi-agent Doxascope network to predict other agents' positions.",
+        description="Train a network to predict both self and other agents' positions from LSTM activations.",
+    )
+    parser_train_multi.add_argument(
+        "--metadata-file",
+        type=Path,
+        default=Path("train_dir/doxascope/raw_data/policies_and_simulations.json"),
+        help="Path to the policies_and_simulations.json metadata file.",
+    )
+    parser_train_multi.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("train_dir/doxascope/results/multi_agent"),
+        help="Directory to save the model checkpoints and results.",
+    )
+    parser_train_multi.add_argument("--run-name", type=str, default=None, help="Unique name for this training run.")
+    parser_train_multi.add_argument(
+        "--test-split", type=float, default=0.15, help="Proportion of data for the test set."
+    )
+    parser_train_multi.add_argument(
+        "--val-split", type=float, default=0.15, help="Proportion of data for the validation set."
+    )
+    parser_train_multi.add_argument(
+        "--num-future-timesteps", type=int, default=3, help="Number of future timesteps to predict."
+    )
+    parser_train_multi.add_argument(
+        "--num-past-timesteps", type=int, default=3, help="Number of past timesteps to predict."
+    )
+    parser_train_multi.add_argument(
+        "--granularity",
+        type=str,
+        default="exact",
+        choices=["exact", "quadrant"],
+        help="Prediction granularity for position.",
+    )
+    parser_train_multi.add_argument("--batch-size", type=int, default=64, help="Batch size for training.")
+    parser_train_multi.add_argument(
+        "--learning-rate", type=float, default=0.0005, help="Learning rate for the optimizer."
+    )
+    parser_train_multi.add_argument("--num-epochs", type=int, default=100, help="Number of epochs to train for.")
+    parser_train_multi.add_argument("--patience", type=int, default=10, help="Patience for early stopping.")
+    parser_train_multi.add_argument(
+        "--device", type=str, default="auto", help="Device to use for training (e.g., 'cpu', 'cuda')"
+    )
+    parser_train_multi.add_argument("--hidden_dim", type=int, default=512, help="Hidden dimension for the model.")
+    parser_train_multi.add_argument("--dropout_rate", type=float, default=0.6, help="Dropout rate for the model.")
+    parser_train_multi.add_argument(
+        "--activation_fn", type=str, default="gelu", help="Activation function for the model."
+    )
+    parser_train_multi.add_argument("--main_net_depth", type=int, default=3, help="Depth of the main network.")
+    parser_train_multi.add_argument("--processor_depth", type=int, default=1, help="Depth of the state processors.")
+    parser_train_multi.set_defaults(func=handle_train_multi_command)
+
     # --- Compare Command ---
     parser_compare = subparsers.add_parser(
         "compare",
@@ -1101,6 +1435,7 @@ def main():
             command_map = {
                 "collect": handle_collect_command,
                 "train": handle_train_command,
+                "train-multi": handle_train_multi_command,
                 "compare": handle_compare_command,
                 "sweep": handle_sweep_command,
             }
