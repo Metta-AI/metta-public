@@ -11,6 +11,7 @@ license = { text = "MIT" }
 readme = "README.md"
 urls = { Homepage = "https://daveey.github.io", Repository = "https://github.com/Metta-AI/metta" }
 dependencies = [
+  "boto3>=1.38.32",
   "rich>=14.1",
   "tenacity>=9.0.0",
   "wandb>=0.22.3",
