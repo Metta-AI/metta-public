@@ -54,19 +54,6 @@ def is_station(obj_name: str, station: str) -> bool:
     return station in obj_name
 
 
-def parse_inventory_feature_name(feature_name: str) -> tuple[str, int] | None:
-    """Parse inventory feature names like inv:carbon:p1 into (resource, power)."""
-    if not feature_name.startswith("inv:"):
-        return None
-
-    suffix = feature_name[4:]
-    if ":p" in suffix:
-        resource_name, power_str = suffix.rsplit(":p", 1)
-        if power_str.isdigit():
-            return resource_name, int(power_str)
-    return suffix, 0
-
-
 def add_inventory_token(
     inventory: dict[str, int],
     feature_name: str,
@@ -75,10 +62,13 @@ def add_inventory_token(
     token_value_base: int,
 ) -> None:
     """Add inventory token value, reconstructing multi-token amounts."""
-    parsed = parse_inventory_feature_name(feature_name)
-    if parsed is None:
-        return
-    resource_name, power = parsed
+    suffix = feature_name[4:]
+    if ":p" in suffix:
+        resource_name, power_str = suffix.rsplit(":p", 1)
+        power = int(power_str)
+    else:
+        resource_name = suffix
+        power = 0
     inventory[resource_name] = inventory.get(resource_name, 0) + value * (token_value_base**power)
 
 
@@ -112,7 +102,6 @@ def process_feature_at_position(
     agent_feature_key_by_name: dict[str, str],
     protocol_input_prefix: str,
     protocol_output_prefix: str,
-    token_value_base: int,
 ) -> None:
     """Process a single observation feature and add it to position_features."""
     if pos not in position_features:
@@ -123,8 +112,7 @@ def process_feature_at_position(
         # Tag: collect all tags as a list (objects can have multiple tags)
         if feature_name == "tag":
             tags = position_features[pos].setdefault("tags", [])
-            if isinstance(tags, list):
-                tags.append(value)
+            tags.append(value)
             return
         # Other spatial features are single values
         position_features[pos][feature_name] = value
@@ -139,23 +127,12 @@ def process_feature_at_position(
     # Handle protocol features (recipes)
     if feature_name.startswith(protocol_input_prefix):
         resource = feature_name[len(protocol_input_prefix) :]
-        inputs = position_features[pos].setdefault("protocol_inputs", {})
-        if isinstance(inputs, dict):
-            inputs[resource] = value
+        position_features[pos].setdefault("protocol_inputs", {})[resource] = value
         return
 
     if feature_name.startswith(protocol_output_prefix):
         resource = feature_name[len(protocol_output_prefix) :]
-        outputs = position_features[pos].setdefault("protocol_outputs", {})
-        if isinstance(outputs, dict):
-            outputs[resource] = value
-        return
-
-    # Handle inventory features (for chests/extractors)
-    if feature_name.startswith("inv:"):
-        inventory = position_features[pos].setdefault("inventory", {})
-        if isinstance(inventory, dict):
-            add_inventory_token(inventory, feature_name, value, token_value_base=token_value_base)
+        position_features[pos].setdefault("protocol_outputs", {})[resource] = value
         return
 
 
@@ -217,12 +194,15 @@ def read_inventory_from_obs(
 ) -> None:
     """Read inventory from observation tokens at center cell and update state."""
     inv = {}
+    token_value_base = None
     center_r, center_c = obs_hr, obs_wr
     for tok in obs.tokens:
         if tok.location == (center_r, center_c):
             feature_name = tok.feature.name
             if feature_name.startswith("inv:"):
-                add_inventory_token(inv, feature_name, tok.value, token_value_base=int(tok.feature.normalization))
+                if token_value_base is None:
+                    token_value_base = int(tok.feature.normalization)
+                add_inventory_token(inv, feature_name, tok.value, token_value_base=token_value_base)
 
     state.energy = inv.get("energy", 0)
     state.carbon = inv.get("carbon", 0)
@@ -260,6 +240,7 @@ def parse_observation(
     """
     # First pass: collect all spatial features by position
     position_features: dict[tuple[int, int], dict[str, Union[int, list[int], dict[str, int]]]] = {}
+    token_value_base = None
 
     for tok in obs.tokens:
         obs_r, obs_c = tok.location
@@ -276,6 +257,12 @@ def parse_observation(
             c = obs_c - obs_wr + state.col
 
             if 0 <= r < state.map_height and 0 <= c < state.map_width:
+                if feature_name.startswith("inv:"):
+                    if token_value_base is None:
+                        token_value_base = int(tok.feature.normalization)
+                    inventory = position_features.setdefault((r, c), {}).setdefault("inventory", {})
+                    add_inventory_token(inventory, feature_name, value, token_value_base=token_value_base)
+                    continue
                 process_feature_at_position(
                     position_features,
                     (r, c),
@@ -285,7 +272,6 @@ def parse_observation(
                     agent_feature_key_by_name=agent_feature_key_by_name,
                     protocol_input_prefix=protocol_input_prefix,
                     protocol_output_prefix=protocol_output_prefix,
-                    token_value_base=int(tok.feature.normalization),
                 )
 
     # Second pass: create ObjectState for each position with tags

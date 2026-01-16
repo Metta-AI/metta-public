@@ -180,11 +180,14 @@ class CogsguardAgentPolicyImpl(StatefulPolicyImpl[CogsguardAgentState]):
         vibe_id = 0  # Default vibe ID
         last_action_id: Optional[int] = None
         center_r, center_c = self._obs_hr, self._obs_wr
+        token_value_base = None
         for tok in obs.tokens:
             if tok.location == (center_r, center_c):
                 feature_name = tok.feature.name
                 if feature_name.startswith("inv:"):
-                    add_inventory_token(inv, feature_name, tok.value, token_value_base=int(tok.feature.normalization))
+                    if token_value_base is None:
+                        token_value_base = int(tok.feature.normalization)
+                    add_inventory_token(inv, feature_name, tok.value, token_value_base=token_value_base)
                 elif feature_name == "vibe":
                     vibe_id = tok.value
                 elif feature_name == "last_action":
