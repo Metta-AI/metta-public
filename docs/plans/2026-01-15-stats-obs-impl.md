@@ -2,9 +2,12 @@
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
-**Goal:** Add agent stats as global observations in MettaGrid, allowing agents to observe their own stats, global stats, or collective stats.
+**Goal:** Add agent stats as global observations in MettaGrid, allowing agents to observe their own stats, global stats,
+or collective stats.
 
-**Architecture:** Python config model (`StatsSource` enum, `StatsValue` class) flows through `IdMap` for feature ID allocation, converts to C++ structs via pybind11, and emits multi-token encoded observations in `_compute_observation()`.
+**Architecture:** Python config model (`StatsSource` enum, `StatsValue` class) flows through `IdMap` for feature ID
+allocation, converts to C++ structs via pybind11, and emits multi-token encoded observations in
+`_compute_observation()`.
 
 **Tech Stack:** Python (pydantic), C++ (pybind11), multi-token encoding
 
@@ -13,6 +16,7 @@
 ### Task 1: Python Config Model
 
 **Files:**
+
 - Modify: `packages/mettagrid/python/src/mettagrid/config/obs_config.py`
 - Test: `packages/mettagrid/tests/test_stats_obs_config.py` (create)
 
@@ -71,8 +75,8 @@ def test_global_obs_config_with_stats_obs():
 
 **Step 2: Run test to verify it fails**
 
-Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py -v`
-Expected: FAIL with "cannot import name 'StatsSource'"
+Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py -v` Expected: FAIL with "cannot import name
+'StatsSource'"
 
 **Step 3: Write minimal implementation**
 
@@ -147,8 +151,7 @@ class ObsConfig(Config):
 
 **Step 4: Run test to verify it passes**
 
-Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py -v`
-Expected: PASS (5 tests)
+Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py -v` Expected: PASS (5 tests)
 
 **Step 5: Commit**
 
@@ -162,6 +165,7 @@ git commit -m "feat(mettagrid): add StatsSource enum and StatsValue config"
 ### Task 2: Feature ID Allocation in IdMap
 
 **Files:**
+
 - Modify: `packages/mettagrid/python/src/mettagrid/config/id_map.py`
 - Modify: `packages/mettagrid/tests/test_stats_obs_config.py`
 
@@ -214,12 +218,13 @@ def test_id_map_stats_obs_empty():
 
 **Step 2: Run test to verify it fails**
 
-Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py::test_id_map_stats_obs_feature_ids -v`
-Expected: FAIL with "'stat:own:carbon.gained' not in feature_names"
+Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py::test_id_map_stats_obs_feature_ids -v` Expected:
+FAIL with "'stat:own:carbon.gained' not in feature_names"
 
 **Step 3: Write minimal implementation**
 
-Modify `packages/mettagrid/python/src/mettagrid/config/id_map.py` - add after protocol_details_obs features (around line 178):
+Modify `packages/mettagrid/python/src/mettagrid/config/id_map.py` - add after protocol_details_obs features (around line
+178):
 
 ```python
         # Stats observation features (multi-token encoding like inventory)
@@ -248,8 +253,7 @@ Modify `packages/mettagrid/python/src/mettagrid/config/id_map.py` - add after pr
 
 **Step 4: Run test to verify it passes**
 
-Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py -v`
-Expected: PASS (7 tests)
+Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py -v` Expected: PASS (7 tests)
 
 **Step 5: Commit**
 
@@ -263,6 +267,7 @@ git commit -m "feat(mettagrid): allocate feature IDs for stats observations"
 ### Task 3: C++ Data Structures
 
 **Files:**
+
 - Modify: `packages/mettagrid/cpp/include/mettagrid/config/mettagrid_config.hpp`
 
 **Step 1: Add C++ structs**
@@ -348,8 +353,8 @@ bind_stats_value_config(m);
 
 **Step 4: Verify compilation**
 
-Run: `metta pytest packages/mettagrid/tests/test_global_obs_config.py -v`
-Expected: PASS (compilation succeeds, existing tests pass)
+Run: `metta pytest packages/mettagrid/tests/test_global_obs_config.py -v` Expected: PASS (compilation succeeds, existing
+tests pass)
 
 **Step 5: Commit**
 
@@ -363,6 +368,7 @@ git commit -m "feat(mettagrid): add C++ StatsSource enum and StatsValueConfig st
 ### Task 4: Python-to-C++ Config Conversion
 
 **Files:**
+
 - Modify: `packages/mettagrid/python/src/mettagrid/config/mettagrid_c_config.py`
 - Modify: `packages/mettagrid/tests/test_stats_obs_config.py`
 
@@ -402,8 +408,8 @@ def test_cpp_conversion_stats_obs():
 
 **Step 2: Run test to verify it fails**
 
-Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py::test_cpp_conversion_stats_obs -v`
-Expected: FAIL with assertion error on stats_obs length
+Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py::test_cpp_conversion_stats_obs -v` Expected: FAIL
+with assertion error on stats_obs length
 
 **Step 3: Write minimal implementation**
 
@@ -464,8 +470,7 @@ In `convert_to_cpp_game_config`, update the global_obs conversion section (aroun
 
 **Step 4: Run test to verify it passes**
 
-Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py -v`
-Expected: PASS (8 tests)
+Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py -v` Expected: PASS (8 tests)
 
 **Step 5: Commit**
 
@@ -479,6 +484,7 @@ git commit -m "feat(mettagrid): add Python-to-C++ conversion for stats_obs"
 ### Task 5: Multi-Token Encoding Helper
 
 **Files:**
+
 - Create: `packages/mettagrid/cpp/include/mettagrid/systems/encoding_utils.hpp`
 - Modify: `packages/mettagrid/cpp/include/mettagrid/systems/observation_encoder.hpp` (use helper)
 
@@ -525,8 +531,7 @@ inline std::vector<PartialObservationToken> encode_multi_token_value(
 
 **Step 2: Verify compilation**
 
-Run: `metta pytest packages/mettagrid/tests/test_global_obs_config.py -v`
-Expected: PASS
+Run: `metta pytest packages/mettagrid/tests/test_global_obs_config.py -v` Expected: PASS
 
 **Step 3: Commit**
 
@@ -540,6 +545,7 @@ git commit -m "feat(mettagrid): add multi-token encoding helper"
 ### Task 6: MettaGrid Stats Observation Emission
 
 **Files:**
+
 - Modify: `packages/mettagrid/cpp/bindings/mettagrid_c.hpp`
 - Modify: `packages/mettagrid/cpp/bindings/mettagrid_c.cpp`
 - Modify: `packages/mettagrid/tests/test_stats_obs_config.py`
@@ -580,8 +586,8 @@ def test_stats_obs_in_observation():
 
 **Step 2: Run test to verify it fails**
 
-Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py::test_stats_obs_in_observation -v`
-Expected: FAIL with "Expected stat tokens"
+Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py::test_stats_obs_in_observation -v` Expected: FAIL
+with "Expected stat tokens"
 
 **Step 3: Add member variables to MettaGrid**
 
@@ -687,8 +693,7 @@ In `_compute_observation()`, after the compass token emission and before the obj
 
 **Step 6: Run test to verify it passes**
 
-Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py::test_stats_obs_in_observation -v`
-Expected: PASS
+Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py::test_stats_obs_in_observation -v` Expected: PASS
 
 **Step 7: Commit**
 
@@ -702,6 +707,7 @@ git commit -m "feat(mettagrid): emit stats observations in _compute_observation"
 ### Task 7: Config Invariants
 
 **Files:**
+
 - Modify: `packages/mettagrid/python/src/mettagrid/simulator/simulator.py`
 - Modify: `packages/mettagrid/tests/test_stats_obs_config.py`
 
@@ -759,8 +765,7 @@ Modify `packages/mettagrid/python/src/mettagrid/simulator/simulator.py`, update 
 
 **Step 4: Run test to verify it passes**
 
-Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py -v`
-Expected: PASS (all tests)
+Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py -v` Expected: PASS (all tests)
 
 **Step 5: Commit**
 
@@ -774,6 +779,7 @@ git commit -m "feat(mettagrid): add stats_obs to config invariants"
 ### Task 8: Integration Test
 
 **Files:**
+
 - Modify: `packages/mettagrid/tests/test_stats_obs_config.py`
 
 **Step 1: Write integration test**
@@ -825,18 +831,15 @@ def test_stats_obs_integration():
 
 **Step 2: Run test**
 
-Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py::test_stats_obs_integration -v`
-Expected: PASS
+Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py::test_stats_obs_integration -v` Expected: PASS
 
 **Step 3: Run all stats_obs tests**
 
-Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py -v`
-Expected: PASS (all tests)
+Run: `metta pytest packages/mettagrid/tests/test_stats_obs_config.py -v` Expected: PASS (all tests)
 
 **Step 4: Run existing global obs tests to ensure no regression**
 
-Run: `metta pytest packages/mettagrid/tests/test_global_obs_config.py -v`
-Expected: PASS (6 tests)
+Run: `metta pytest packages/mettagrid/tests/test_global_obs_config.py -v` Expected: PASS (6 tests)
 
 **Step 5: Commit**
 
@@ -851,17 +854,16 @@ git commit -m "test(mettagrid): add stats_obs integration test"
 
 **Step 1: Run full mettagrid test suite**
 
-Run: `metta pytest packages/mettagrid/tests/ -v --timeout=60`
-Expected: PASS (all tests)
+Run: `metta pytest packages/mettagrid/tests/ -v --timeout=60` Expected: PASS (all tests)
 
 **Step 2: Run import linter**
 
-Run: `uv run lint-imports`
-Expected: PASS
+Run: `uv run lint-imports` Expected: PASS
 
 **Step 3: Create summary commit if needed**
 
 If any cleanup needed, commit with:
+
 ```bash
 git commit -m "chore(mettagrid): stats observations cleanup"
 ```

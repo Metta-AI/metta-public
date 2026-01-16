@@ -2,7 +2,9 @@
 
 ## Overview
 
-Add the ability to include agent stats as global observations in MettaGrid. Agents can observe their own stats, global game stats, or their collective's stats. Values use multi-token encoding (like inventory) to preserve precision for large values.
+Add the ability to include agent stats as global observations in MettaGrid. Agents can observe their own stats, global
+game stats, or their collective's stats. Values use multi-token encoding (like inventory) to preserve precision for
+large values.
 
 ## Config Model
 
@@ -72,6 +74,7 @@ for stat_value in self._config.obs.global_obs.stats_obs:
 ```
 
 Feature name examples:
+
 - `stat:own:carbon.gained` (base token)
 - `stat:own:carbon.gained:p1` (higher-order token)
 - `stat:own:carbon.lost:delta` (delta variant)
@@ -288,11 +291,14 @@ def _compute_config_invariants(self, config: mettagrid_config.MettaGridConfig) -
 
 ## Files to Modify
 
-1. `packages/mettagrid/python/src/mettagrid/config/obs_config.py` - Add `StatsSource`, `StatsValue`, update `GlobalObsConfig`
+1. `packages/mettagrid/python/src/mettagrid/config/obs_config.py` - Add `StatsSource`, `StatsValue`, update
+   `GlobalObsConfig`
 2. `packages/mettagrid/python/src/mettagrid/config/id_map.py` - Add feature ID allocation for stats
-3. `packages/mettagrid/cpp/include/mettagrid/config/mettagrid_config.hpp` - Add C++ `StatsSource`, `StatsValueConfig`, update `GlobalObsConfig`
+3. `packages/mettagrid/cpp/include/mettagrid/config/mettagrid_config.hpp` - Add C++ `StatsSource`, `StatsValueConfig`,
+   update `GlobalObsConfig`
 4. `packages/mettagrid/python/src/mettagrid/config/mettagrid_c_config.py` - Add Python-to-C++ conversion
 5. `packages/mettagrid/cpp/bindings/mettagrid_c.cpp` - Add pointer initialization, observation emission
-6. `packages/mettagrid/cpp/include/mettagrid/systems/observation_encoder.hpp` - Add shared `encode_multi_token_value()` helper
+6. `packages/mettagrid/cpp/include/mettagrid/systems/observation_encoder.hpp` - Add shared `encode_multi_token_value()`
+   helper
 7. `packages/mettagrid/cpp/bindings/mettagrid_py.cpp` - Add pybind11 bindings
 8. `packages/mettagrid/python/src/mettagrid/simulator/simulator.py` - Update config invariants
