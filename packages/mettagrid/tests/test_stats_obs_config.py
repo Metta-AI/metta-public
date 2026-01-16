@@ -1,5 +1,6 @@
 """Tests for StatsValue config."""
 
+from mettagrid.config.mettagrid_c_config import convert_to_cpp_game_config
 from mettagrid.config.mettagrid_config import GameConfig
 from mettagrid.config.obs_config import GlobalObsConfig, ObsConfig, StatsSource, StatsValue
 
@@ -80,3 +81,29 @@ def test_id_map_stats_obs_empty():
 
     # No stat features should be present
     assert not any(name.startswith("stat:") for name in feature_names)
+
+
+def test_cpp_conversion_stats_obs():
+    """Test that stats_obs converts correctly to C++."""
+    config = GameConfig(
+        obs=ObsConfig(
+            global_obs=GlobalObsConfig(
+                stats_obs=[
+                    StatsValue(name="carbon.gained", source=StatsSource.OWN),
+                    StatsValue(name="tokens_written", source=StatsSource.GLOBAL, delta=True),
+                ]
+            )
+        )
+    )
+    cpp_config = convert_to_cpp_game_config(config)
+
+    assert len(cpp_config.global_obs.stats_obs) == 2
+
+    stat0 = cpp_config.global_obs.stats_obs[0]
+    assert stat0.name == "carbon.gained"
+    assert stat0.delta is False
+    assert stat0.feature_id > 0  # Should have a valid feature ID
+
+    stat1 = cpp_config.global_obs.stats_obs[1]
+    assert stat1.name == "tokens_written"
+    assert stat1.delta is True
