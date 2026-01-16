@@ -65,6 +65,7 @@ logger = getRankAwareLogger(__name__)
 
 class TrainTool(Tool):
     run: Optional[str] = None
+    initial_policy_uri: Optional[str] = None
     trainer: TrainerConfig = Field(default_factory=TrainerConfig)
     training_env: TrainingEnvironmentConfig
     policy_assets: dict[str, PolicyAssetConfig] | None = None

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import copy
 from collections import OrderedDict, defaultdict
 from dataclasses import dataclass, field
@@ -16,6 +18,9 @@ from mettagrid.base_config import Config
 if TYPE_CHECKING:
     from metta.rl.policy_assets import PolicyAssetRegistry
     from metta.rl.trainer_config import TrainerConfig
+else:
+    # Avoid runtime import cycles while keeping annotations resolvable.
+    PolicyAssetRegistry = Any  # type: ignore[assignment]
 
 
 def analyze_loss_alignment(

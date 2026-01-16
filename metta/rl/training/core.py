@@ -5,7 +5,6 @@ import torch
 from pydantic import ConfigDict
 from tensordict import NonTensorData, TensorDict
 
-from metta.agent.policy import Policy
 from metta.rl.advantage import compute_advantage, compute_delta_lambda
 from metta.rl.loss.loss import Loss
 from metta.rl.training import ComponentContext, Experience, TrainingEnvironment
@@ -31,10 +30,8 @@ class CoreTrainingLoop:
 
     def __init__(
         self,
-        policy: Policy,
         experience: Experience,
         losses: dict[str, Loss],
-        optimizer: torch.optim.Optimizer,
         device: torch.device,
         context: ComponentContext,
         trajectory_isolator: TrajectoryIsolator,
@@ -42,16 +39,12 @@ class CoreTrainingLoop:
         """Initialize core training loop.
 
         Args:
-            policy: The policy to train
             experience: Experience buffer for storing rollouts
             losses: Dictionary of loss instances to use
-            optimizer: Optimizer for policy updates
             device: Device to run on
         """
-        self.policy = policy
         self.experience = experience
         self.losses = losses
-        self.optimizer = optimizer
         self.device = device
         self.accumulate_minibatches = experience.accumulate_minibatches
         self.context = context
@@ -63,9 +56,24 @@ class CoreTrainingLoop:
         )
         # Cache environment indices to avoid reallocating per rollout batch
         self._env_index_cache = experience._range_tensor.to(device=device)
-        # Get policy spec for experience buffer
-        self.policy_spec = policy.get_agent_experience_spec()
         self.trajectory_isolator = trajectory_isolator
+        self._default_policy_name: str | None = None
+        self._default_policy_spec = None
+        self._default_policy = None
+        self._resolve_default_policy()
+
+    def _resolve_default_policy(self) -> None:
+        trainable = [
+            name
+            for name in self.context.policy_assets.policies.keys()
+            if self.context.policy_assets.get_config(name).trainable
+        ]
+        if len(trainable) == 1:
+            self._default_policy_name = trainable[0]
+            self._default_policy = self.context.policy_assets.get(self._default_policy_name)
+            self._default_policy_spec = self._default_policy.get_agent_experience_spec()
+        elif len(trainable) == 0:
+            raise ValueError("No trainable policies available for core training loop.")
 
     def rollout_phase(
         self,
@@ -90,7 +98,9 @@ class CoreTrainingLoop:
 
         # Get buffer for storing experience
         buffer_step = self.experience.buffer[self.experience.row_slot_ids, self.experience.t_in_row - 1]
-        buffer_step = buffer_step.select(*self.policy_spec.keys())
+        store_keys = self.experience.store_keys
+        if store_keys:
+            buffer_step = buffer_step.select(*store_keys)
 
         total_steps = 0
         last_env_id: slice | None = None
@@ -140,7 +150,10 @@ class CoreTrainingLoop:
             # Allow losses to mutate td (policy inference, bookkeeping, etc.)
             with context.stopwatch("_rollout.inference"):
                 context.training_env_id = training_env_id
-                self.trajectory_isolator.prep_rollout_tds(rollout_td=td)
+                if self.trajectory_isolator.config.slices:
+                    self.trajectory_isolator.prep_rollout_tds(rollout_td=td)
+                else:
+                    self._rollout_without_isolation(td, context)
                 self.experience.store(data_td=td, env_id=training_env_id)
 
             avg_reward = context.state.avg_reward
@@ -207,6 +220,25 @@ class CoreTrainingLoop:
         Returns:
             Dictionary of loss statistics
         """
+        if self.trajectory_isolator.config.slices:
+            return self.trajectory_isolator.training_process(
+                experience=self.experience,
+                update_epochs=update_epochs,
+                max_grad_norm=max_grad_norm,
+            )
+
+        if self._default_policy is None:
+            raise RuntimeError(
+                "Trajectory isolation has no slices, but multiple trainable policies are configured. "
+                "Add slices or mark policies as non-trainable."
+            )
+
+        policy = self._default_policy
+        policy_spec = self._default_policy_spec
+        optimizer = getattr(policy, "optimizer", None)
+        if optimizer is None:
+            raise RuntimeError(f"Policy '{self._default_policy_name}' is missing an optimizer.")
+
         self.experience.reset_importance_sampling_ratios()
 
         for loss in self.losses.values():
@@ -253,7 +285,7 @@ class CoreTrainingLoop:
             stop_update_epoch = False
             for mb_idx in range(self.experience.num_minibatches):
                 if mb_idx % self.accumulate_minibatches == 0:
-                    self.optimizer.zero_grad(set_to_none=True)
+                    optimizer.zero_grad(set_to_none=True)
 
                 total_loss = torch.tensor(0.0, dtype=torch.float32, device=self.device)
                 stop_update_epoch_mb = False
@@ -269,7 +301,7 @@ class CoreTrainingLoop:
                     shared_loss_mb_data["advantages_full"] = NonTensorData(advantages_full)
 
                 policy_td = shared_loss_mb_data["sampled_mb"]
-                policy_td = forward_policy_for_training(self.policy, policy_td, self.policy_spec)
+                policy_td = forward_policy_for_training(policy, policy_td, policy_spec)
                 shared_loss_mb_data["policy_td"] = policy_td
 
                 sampled_mb = shared_loss_mb_data["sampled_mb"]
@@ -353,8 +385,8 @@ class CoreTrainingLoop:
                             actual_max_grad_norm = loss_obj.cfg.max_grad_norm
                             break
 
-                    torch.nn.utils.clip_grad_norm_(self.policy.parameters(), actual_max_grad_norm)
-                    self.optimizer.step()
+                    torch.nn.utils.clip_grad_norm_(policy.parameters(), actual_max_grad_norm)
+                    optimizer.step()
 
                     if self.device.type == "cuda":
                         torch.cuda.synchronize()
@@ -377,6 +409,23 @@ class CoreTrainingLoop:
             losses_stats.update(loss_obj.stats())
 
         return losses_stats, epochs_trained
+
+    def _rollout_without_isolation(self, td: TensorDict, context: ComponentContext) -> None:
+        if self._default_policy is None:
+            raise RuntimeError(
+                "Trajectory isolation has no slices, but multiple trainable policies are configured. "
+                "Add slices or mark policies as non-trainable."
+            )
+
+        for loss in self.losses.values():
+            loss.rollout_preprocess(td, context)
+
+        with torch.no_grad():
+            self._default_policy.reset_memory()
+            self._default_policy.forward(td)
+
+        for loss in self.losses.values():
+            loss.rollout_postprocess(td, context)
 
     def on_epoch_start(self, context: ComponentContext | None = None) -> None:
         """Called at the start of each epoch.

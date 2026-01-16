@@ -4,8 +4,8 @@ from typing import Literal, Mapping
 
 from pydantic import Field, model_validator
 
-from metta.agent.policy import Policy, PolicyArchitecture
 from metta.agent.policies.vit import ViTDefaultConfig
+from metta.agent.policy import Policy, PolicyArchitecture
 from mettagrid.base_config import Config
 
 
@@ -33,7 +33,7 @@ class PolicyAssetConfig(Config):
     """
 
     uri: str | None = None
-    architecture: PolicyArchitecture | None = ViTDefaultConfig
+    architecture: PolicyArchitecture | None = Field(default_factory=ViTDefaultConfig)
 
     # Whether this policy should be checkpointed during training.
     checkpoint: bool = True

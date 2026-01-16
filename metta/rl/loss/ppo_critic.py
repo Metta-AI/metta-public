@@ -15,6 +15,7 @@ from metta.rl.training import ComponentContext, TrainingEnvironment
 
 
 class PPOCriticConfig(LossConfig):
+    policy: str = Field(default="learner0")
     vf_clip_coef: float = Field(default=0.1, ge=0)
     vf_coef: float = Field(default=0.49657103419303894, ge=0)
     # Value loss clipping toggle
@@ -48,6 +49,7 @@ class PPOCritic(Loss):
         cfg: "PPOCriticConfig",
     ):
         super().__init__(policy_assets, trainer_cfg, env, device, instance_name, cfg)
+        self.policy = policy_assets.get(cfg.policy)
 
     def get_experience_spec(self) -> Composite:
         act_space = self.env.single_action_space

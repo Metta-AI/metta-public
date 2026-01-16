@@ -7,9 +7,9 @@ from tensordict import TensorDict
 from torch import Tensor
 from torchrl.data import Composite, UnboundedContinuous
 
-from metta.agent.policy import Policy
 from metta.rl.advantage import normalize_advantage_distributed
 from metta.rl.loss.loss import Loss, LossConfig
+from metta.rl.policy_assets import PolicyAssetRegistry
 from metta.rl.training import ComponentContext, TrainingEnvironment
 
 
@@ -27,14 +27,13 @@ class PPOActorConfig(LossConfig):
 
     def create(
         self,
-        policy_assets: Any,
+        policy_assets: PolicyAssetRegistry,
         trainer_cfg: Any,
         env: TrainingEnvironment,
         device: torch.device,
         instance_name: str,
     ) -> "PPOActor":
-        policy = policy_assets.get(self.policy)
-        return PPOActor(policy, trainer_cfg, env, device, instance_name, self)
+        return PPOActor(policy_assets, trainer_cfg, env, device, instance_name, self)
 
 
 class PPOActor(Loss):
@@ -44,14 +43,14 @@ class PPOActor(Loss):
 
     def __init__(
         self,
-        policy: Policy,
+        policy_assets: PolicyAssetRegistry,
         trainer_cfg: Any,
         env: TrainingEnvironment,
         device: torch.device,
         instance_name: str,
         cfg: "PPOActorConfig",
     ):
-        super().__init__(policy, trainer_cfg, env, device, instance_name, cfg)
+        super().__init__(policy_assets, trainer_cfg, env, device, instance_name, cfg)
 
     def get_experience_spec(self) -> Composite:
         return Composite(act_log_prob=UnboundedContinuous(shape=torch.Size([]), dtype=torch.float32))

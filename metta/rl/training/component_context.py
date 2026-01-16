@@ -66,6 +66,7 @@ class ComponentContext:
         *,
         state: TrainerState,
         policy: Policy,
+        device: torch.device,
         env: TrainingEnvironment,
         experience: Experience,
         config: Any,
@@ -78,6 +79,7 @@ class ComponentContext:
     ) -> None:
         self.state = state
         self.policy = policy
+        self.device = device
         self.env = env
         self.experience = experience
         self.config = config

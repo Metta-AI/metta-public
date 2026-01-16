@@ -9,7 +9,7 @@ import torch
 from pydantic import Field, model_validator
 from tensordict import NonTensorData, TensorDict
 
-from metta.rl.advantage import compute_advantage
+from metta.rl.advantage import compute_advantage, compute_delta_lambda
 from metta.rl.training.batch import calculate_prioritized_sampling_params
 from metta.rl.training.component import TrainerComponent
 from metta.rl.training.scheduler import ScheduleRule
@@ -20,6 +20,12 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from metta.rl.training import Experience
+
+
+def _set_sequence_metadata(td: TensorDict, *, batch_size: int, time_steps: int = 1) -> None:
+    total = batch_size * time_steps
+    td.set("batch", torch.full((total,), batch_size, dtype=torch.long, device=td.device))
+    td.set("bptt", torch.full((total,), time_steps, dtype=torch.long, device=td.device))
 
 
 class SamplingConfig(Config):
@@ -40,6 +46,7 @@ class TrajectoryIsolationSliceConfig(Config):
     name: str = Field(min_length=1)
     env_ratio: float = Field(gt=0.0, le=1.0)  # can be updated by the scheduler from epoch to epoch
     policies: list[str] = Field(min_length=1)
+    primary_policy: str | None = None
     losses: list[str] = Field(default_factory=list)
     sampling: SamplingConfig = Field(default_factory=SamplingConfig)
 
@@ -48,6 +55,14 @@ class TrajectoryIsolationSliceConfig(Config):
         # policy refs should be unique (within the slice)
         if len(set(self.policies)) != len(self.policies):
             raise ValueError(f"Duplicate policy reference(s) in slice '{self.name}': {self.policies}")
+
+        # ensure the primary policy is set and in the slice
+        if self.primary_policy is None:
+            self.primary_policy = self.policies[0]
+        elif self.primary_policy not in self.policies:
+            raise ValueError(
+                f"Primary policy '{self.primary_policy}' is not listed in slice '{self.name}' policies: {self.policies}"
+            )
 
         # loss refs should be unique (within the slice)
         if len(set(self.losses)) != len(self.losses):
@@ -144,7 +159,6 @@ class TrajectoryIsolationSliceRuntime:
     """
 
     cfg: TrajectoryIsolationSliceConfig
-    primary_policy: str
     lower: float
     upper: float
     env_mask: torch.Tensor  # bool tensor aligned with env batch dimension
@@ -171,6 +185,7 @@ class TrajectoryIsolationSliceRuntime:
             return None, None
 
         base_td = td[slice_mask]
+        _set_sequence_metadata(base_td, batch_size=base_td.batch_size.numel(), time_steps=1)
         slice_td = TensorDict({}, batch_size=base_td.batch_size, device=base_td.device)
         for policy_name in self.cfg.policies:
             slice_td.set(policy_name, base_td.clone())
@@ -259,7 +274,7 @@ class TrajectoryIsolator(TrainerComponent):
         # Only valid after register().
         # keep rand_assignments around: as we update every epoch, we want to try to keep the same trajectories
         # assigned to the same policy as much as possible to support state tracking for policy memory units.
-        batch_size = int(self.context.env.batch_info.batch_size)
+        batch_size = int(self.context.experience.total_agents)
         device = self.context.device
         if self._rand_assignments is None:
             self._rand_assignments = torch.rand(batch_size, device=device)
@@ -293,7 +308,6 @@ class TrajectoryIsolator(TrainerComponent):
             plan.append(
                 TrajectoryIsolationSliceRuntime(
                     cfg=slice_cfg,
-                    primary_policy=slice_cfg.policies[0],
                     lower=float(lower),
                     upper=float(upper),
                     env_mask=env_mask,
@@ -351,6 +365,7 @@ class TrajectoryIsolator(TrainerComponent):
                 continue
 
             stitched_td = torch.cat(tds_with_policy, dim=0)
+            _set_sequence_metadata(stitched_td, batch_size=stitched_td.batch_size.numel(), time_steps=1)
             with torch.no_grad():
                 self.context.policy_assets.get(policy_name).reset_memory()
                 self.context.policy_assets.get(policy_name).forward(stitched_td)
@@ -360,10 +375,13 @@ class TrajectoryIsolator(TrainerComponent):
             split_tds = stitched_td.split(split_sizes, dim=0)
 
             for runtime_slice, updated_td in zip(slices_with_policy, split_tds, strict=True):
+                _set_sequence_metadata(updated_td, batch_size=updated_td.batch_size.numel(), time_steps=1)
                 self._slice_tds_rollout_step[runtime_slice.name].set(policy_name, updated_td)
 
         # ==== take the policy output, split it back out to the slices, and run the losses' postprocess methods ====
         for runtime_slice in self._slice_plan:
+            if runtime_slice.name not in self._slice_tds_rollout_step:
+                continue
             # The environment consumes actions read from the outer td. losses can override this behavior in their
             # rollout postprocess method.
             rollout_slice_td = self._slice_tds_rollout_step[runtime_slice.name]
@@ -372,7 +390,7 @@ class TrajectoryIsolator(TrainerComponent):
             runtime_slice._run_loss_rollout_postprocesses(slice_td=rollout_slice_td, context=self.context)
 
             # move the primary policy's td to the outer td. we pass only this back, discarding secondary policy outputs.
-            primary_policy_output_td = rollout_slice_td[runtime_slice.primary_policy]
+            primary_policy_output_td = rollout_slice_td[runtime_slice.cfg.primary_policy]
             self._slice_tds_rollout_step[runtime_slice.name] = primary_policy_output_td
 
         # ==== write back to td and give back to the core training loop ====
@@ -507,7 +525,7 @@ class TrajectoryIsolator(TrainerComponent):
         }
         policy_to_slices: dict[str, list[TrajectoryIsolationSliceRuntime]] = {}
         for runtime_slice in self._slice_plan:
-            policy_to_slices.setdefault(runtime_slice.primary_policy, []).append(runtime_slice)
+            policy_to_slices.setdefault(runtime_slice.cfg.primary_policy, []).append(runtime_slice)
 
         policy_slice_counts = {
             policy: self._allocate_slice_counts(policy_to_slices[policy], experience.minibatch_segments)
@@ -543,7 +561,7 @@ class TrajectoryIsolator(TrainerComponent):
                         optimizer = getattr(policy, "optimizer", None)
                         if optimizer is None:
                             continue
-                        optimizer.zero_grad()
+                        optimizer.zero_grad(set_to_none=True)
 
                 for policy_name in policy_to_slices:
                     policy = context.policy_assets.get(policy_name)
@@ -588,6 +606,57 @@ class TrajectoryIsolator(TrainerComponent):
 
                     for (runtime_slice, mb_data), policy_split_td in zip(slice_mb_data, split_policy_tds, strict=True):
                         mb_data["policy_td"] = policy_split_td
+                        sampled_mb = mb_data["sampled_mb"]
+
+                        use_delta_lambda = False
+                        for loss_key in runtime_slice.cfg.losses:
+                            loss_obj = context.losses[loss_key]
+                            critic_update = getattr(getattr(loss_obj, "cfg", None), "critic_update", None)
+                            if critic_update == "gtd_lambda" and loss_obj._loss_gate_allows("train", context):
+                                use_delta_lambda = True
+                                break
+
+                        if use_delta_lambda:
+                            if "values" not in sampled_mb.keys():
+                                raise RuntimeError("delta_lambda advantages require minibatch['values']")
+                            new_values = policy_split_td["values"]
+                            if new_values.dim() == 3 and new_values.shape[-1] == 1:
+                                new_values = new_values.squeeze(-1)
+                            new_values = new_values.reshape(sampled_mb["values"].shape)
+
+                            centered_rewards = sampled_mb["rewards"] - sampled_mb["reward_baseline"]
+                            mb_data["advantages_pg"] = compute_delta_lambda(
+                                values=new_values,
+                                rewards=centered_rewards,
+                                dones=sampled_mb["dones"],
+                                gamma=float(context.config.advantage.gamma),
+                                gae_lambda=float(context.config.advantage.gae_lambda),
+                            )
+                        else:
+                            values_for_adv = sampled_mb["values"] if "values" in sampled_mb.keys() else None
+                            if values_for_adv is not None:
+                                if values_for_adv.dim() > 2:
+                                    values_for_adv = values_for_adv.mean(dim=-1)
+                                importance_sampling_ratio = mb_data.get("importance_sampling_ratio", None)
+                                if importance_sampling_ratio is None:
+                                    importance_sampling_ratio = torch.ones_like(values_for_adv)
+                                with torch.no_grad():
+                                    centered_rewards = sampled_mb["rewards"] - sampled_mb["reward_baseline"]
+                                    mb_data["advantages_pg"] = compute_advantage(
+                                        values_for_adv,
+                                        centered_rewards,
+                                        sampled_mb["dones"],
+                                        importance_sampling_ratio,
+                                        mb_data["advantages"].clone(),
+                                        context.config.advantage.gamma,
+                                        context.config.advantage.gae_lambda,
+                                        device,
+                                        context.config.advantage.vtrace_rho_clip,
+                                        context.config.advantage.vtrace_c_clip,
+                                    )
+                            else:
+                                mb_data["advantages_pg"] = mb_data["advantages"]
+
                         for loss_key in runtime_slice.cfg.losses:
                             loss_obj = context.losses[loss_key]
                             if loss_obj._loss_gate_allows("train", context):

@@ -175,8 +175,18 @@ class Trainer:
 
         self._train_epoch_callable: Callable[[], None] = self._run_epoch
 
+        primary_policy_name = next(
+            (name for name, cfg in policy_assets.configs.items() if cfg.trainable),
+            None,
+        )
+        if primary_policy_name is None:
+            primary_policy_name = next(iter(policy_assets.policies))
+        primary_policy = policy_assets.get(primary_policy_name)
+
         self._context = ComponentContext(
             state=self._state,
+            policy=primary_policy,
+            device=self._device,
             env=self._env,
             experience=self._experience,
             config=self._cfg,

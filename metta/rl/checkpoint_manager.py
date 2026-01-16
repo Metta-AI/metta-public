@@ -108,8 +108,9 @@ class CheckpointManager:
         child._remote_prefix = f"{self._remote_prefix}/{policy_name}" if self._remote_prefix else None
         return child
 
-    def _setup_remote_prefix(self) -> None:
-        storage_decision = auto_policy_storage_decision(self.run_name)
+    def _setup_remote_prefix(self, storage_decision: PolicyStorageDecision | None = None) -> None:
+        if storage_decision is None:
+            storage_decision = auto_policy_storage_decision(self.run_name)
         if storage_decision.remote_prefix:
             self._remote_prefix = storage_decision.remote_prefix
             if storage_decision.reason == "env_override":

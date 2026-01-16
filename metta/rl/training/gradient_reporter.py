@@ -29,22 +29,32 @@ class GradientReporter(TrainerComponent):
         self._enabled = enabled
 
     def on_epoch_end(self, epoch: int) -> None:
-        """Compute gradient statistics and stash on trainer."""
+        """Compute gradient statistics for all trainable policies and stash on trainer."""
         if not self._enabled:
             return
 
         context = self.context
-        policy = context.policy
-        gradients = [param.grad.view(-1) for param in policy.parameters() if param.grad is not None]
-        if not gradients:
-            return
+        policy_assets = context.policy_assets
 
-        grad_tensor = torch.cat(gradients).to(torch.float32)
-        grad_stats = {
-            "grad/mean": grad_tensor.mean().item(),
-            "grad/variance": grad_tensor.var().item(),
-            "grad/norm": grad_tensor.norm(2).item(),
-        }
+        grad_stats = {}
+        for policy_name, policy in policy_assets.policies.items():
+            # Only process trainable policies
+            if not policy_assets.get_config(policy_name).trainable:
+                continue
+
+            # Collect gradients for this policy
+            gradients = [param.grad.view(-1) for param in policy.parameters() if param.grad is not None]
+            if not gradients:
+                continue
+
+            # Compute statistics for this policy
+            grad_tensor = torch.cat(gradients).to(torch.float32)
+            grad_stats[f"grad/{policy_name}/mean"] = grad_tensor.mean().item()
+            grad_stats[f"grad/{policy_name}/variance"] = grad_tensor.var().item()
+            grad_stats[f"grad/{policy_name}/norm"] = grad_tensor.norm(2).item()
+
+        if not grad_stats:
+            return
 
         self.context.update_gradient_stats(grad_stats)
 

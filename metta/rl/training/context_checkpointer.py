@@ -190,8 +190,8 @@ class ContextCheckpointer(TrainerComponent):
 
         self._checkpoint_manager.save_trainer_state(
             context.state.optimizer_state,
-            current_epoch,
-            agent_step,
+            context.epoch,
+            context.agent_step,
             avg_reward=context.state.avg_reward,
             stopwatch_state=context.state.stopwatch_state,
             curriculum_state=context.state.curriculum_state,
