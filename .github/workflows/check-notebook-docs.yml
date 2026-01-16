@@ -1,0 +1,42 @@
+name: "Check cogames docs are up-to-date"
+# Verifies that notebook documentation (.py, .ipynb, .md) is in sync.
+# This catches cases where someone edited a notebook but forgot to run the export script.
+
+on:
+  pull_request:
+    paths:
+      - "packages/cogames/**/*.py"
+      - "packages/cogames/**/*.ipynb"
+      - "packages/cogames/**/*.md"
+      - "packages/cogames/scripts/export_docs.py"
+  push:
+    branches: [main]
+    paths:
+      - "packages/cogames/**/*.py"
+      - "packages/cogames/**/*.ipynb"
+      - "packages/cogames/**/*.md"
+      - "packages/cogames/scripts/export_docs.py"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-cogames-docs:
+    name: "Check cogames docs are up-to-date"
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    # Since we're running arbitrary code in the notebooks, it's good to have a timeout.
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup-environment
+        with:
+          # Don't need pytest, ruff, etc. as directly running the check.
+          install-mode: "runtime"
+
+      - name: Check notebook documentation is in sync
+        run: |
+          uv run python packages/cogames/scripts/export_docs.py check
