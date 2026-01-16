@@ -19,7 +19,6 @@ from opentelemetry import trace as otel_trace
 from metta.app_backend.clients.stats_client import StatsClient
 from metta.app_backend.health_server import start_health_server, update_heartbeat
 from metta.app_backend.job_runner.config import (
-    JOB_NAMESPACE,
     LABEL_APP,
     LABEL_APP_VALUE,
     LABEL_JOB_ID,
@@ -68,7 +67,7 @@ def run_watcher():
 
     stats_client = StatsClient(backend_url=cfg.STATS_SERVER_URI, machine_token=cfg.MACHINE_TOKEN)
     stats_client._validate_authenticated()
-    logger.info(f"Watcher started: stats_server_uri={cfg.STATS_SERVER_URI}, namespace={JOB_NAMESPACE}")
+    logger.info(f"Watcher started: stats_server_uri={cfg.STATS_SERVER_URI}, namespace={cfg.JOB_NAMESPACE}")
 
     last_reconcile = 0.0
 
@@ -89,10 +88,11 @@ def run_watcher():
 
 
 def _watch_pods(stats_client: StatsClient):
+    cfg = get_dispatch_config()
     label_selector = f"{LABEL_APP}={LABEL_APP_VALUE}"
     core_v1, _ = _get_k8s_clients()
 
-    pod_list = core_v1.list_namespaced_pod(namespace=JOB_NAMESPACE, label_selector=label_selector)
+    pod_list = core_v1.list_namespaced_pod(namespace=cfg.JOB_NAMESPACE, label_selector=label_selector)
     if not pod_list.metadata or not pod_list.metadata.resource_version:
         logger.error(f"Invalid pod list: {pod_list}")
         return
@@ -108,7 +108,7 @@ def _watch_pods(stats_client: StatsClient):
     event: K8sPodWatchEvent
     for event in w.stream(  # type: ignore[assignment]
         core_v1.list_namespaced_pod,
-        namespace=JOB_NAMESPACE,
+        namespace=cfg.JOB_NAMESPACE,
         label_selector=label_selector,
         resource_version=resource_version,
         timeout_seconds=WATCH_TIMEOUT_SECONDS,
@@ -124,11 +124,12 @@ def _watch_pods(stats_client: StatsClient):
 @trace("tournament.job.reconcile")
 def _reconcile_stale_jobs(stats_client: StatsClient):
     """Check for jobs marked running/dispatched that have no corresponding pod."""
+    cfg = get_dispatch_config()
     core_v1, _ = _get_k8s_clients()
     label_selector = f"{LABEL_APP}={LABEL_APP_VALUE}"
 
     try:
-        pods = core_v1.list_namespaced_pod(namespace=JOB_NAMESPACE, label_selector=label_selector)
+        pods = core_v1.list_namespaced_pod(namespace=cfg.JOB_NAMESPACE, label_selector=label_selector)
     except Exception as e:
         logger.error(f"Failed to list pods for reconciliation: {e}")
         return
@@ -276,8 +277,9 @@ def _delete_k8s_job_for_pod(pod: client.V1Pod):
     if not job_name:
         return
     try:
+        cfg = get_dispatch_config()
         _, batch_v1 = _get_k8s_clients()
-        batch_v1.delete_namespaced_job(name=job_name, namespace=JOB_NAMESPACE, propagation_policy="Background")
+        batch_v1.delete_namespaced_job(name=job_name, namespace=cfg.JOB_NAMESPACE, propagation_policy="Background")
     except ApiException as e:
         if e.status == 404:
             logger.debug(f"K8s job {job_name} already deleted")

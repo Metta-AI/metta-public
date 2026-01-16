@@ -26,6 +26,9 @@ POSTGRES_PASSWORD = "password"
 POSTGRES_DB = "metta"
 SERVER_PORT = 8000
 PROCESS_COMPOSE_PORT = 8090
+LOCALSTACK_PORT = 4566
+LOCALSTACK_ENDPOINT = f"http://{LOCALHOST}:{LOCALSTACK_PORT}"
+LOCAL_EVAL_BUCKET = "eval-bucket"
 
 LOCAL_DB_URI = f"postgres://{POSTGRES_USER}:{POSTGRES_PASSWORD}@{LOCALHOST}:{POSTGRES_PORT}/{POSTGRES_DB}"
 LOCAL_BACKEND_URL = f"http://{LOCALHOST}:{SERVER_PORT}"
@@ -67,9 +70,16 @@ Observatory local development.
 [bold]Individual services:[/bold]
   metta observatory postgres up -d   # Backgrounded postgres for api server
   metta observatory server           # API server
+  metta observatory server --s3      # API server with S3 presigned URL mode (uses LocalStack)
   metta observatory frontend         # Observatory frontend
   metta observatory watcher          # Watches k8s jobs and updates status via api server
+  metta observatory watcher --s3     # Watcher with S3 result reading (uses LocalStack)
   metta observatory tournament       # Tournament commissioner (creates matches, updates scores)
+
+[bold]S3 presigned URL mode:[/bold]
+  Start LocalStack first: docker run --rm -p 4566:4566 -e SERVICES=s3 localstack/localstack
+  Create bucket: aws --endpoint-url=http://localhost:4566 s3 mb s3://eval-bucket
+  Then run server and watcher with --s3 flag. Jobs will use eval-jobs namespace.
 
 [bold]Upload policy:[/bold]
   uv run cogames submit -p class=scripted_baseline --server {LOCAL_BACKEND_URL} --skip-validation -n <your-policy-name>
@@ -80,6 +90,7 @@ Observatory local development.
 [bold]Monitor:[/bold]
   kubectl --context orbstack get pods -n jobs -w
   kubectl --context orbstack logs -n jobs -l app=episode-runner -f
+  kubectl --context orbstack get pods -n eval-jobs -w  # For S3 mode
 
 [bold]Teardown:[/bold]
   metta observatory postgres down
@@ -121,6 +132,16 @@ def _local_dev_env() -> dict[str, str]:
         f"{repo_root}/common:/workspace/metta/common",
     ]
     env["LOCAL_DEV_MOUNTS"] = ",".join(source_mounts)
+    return env
+
+
+def _local_dev_env_with_s3() -> dict[str, str]:
+    env = _local_dev_env()
+    env["AWS_ENDPOINT_URL"] = LOCALSTACK_ENDPOINT
+    env["EVAL_S3_BUCKET"] = LOCAL_EVAL_BUCKET
+    env["POLICY_S3_BUCKET"] = LOCAL_EVAL_BUCKET
+    env["RESULTS_S3_BUCKET"] = LOCAL_EVAL_BUCKET
+    env["JOB_NAMESPACE"] = "eval-jobs"
     return env
 
 
@@ -170,13 +191,18 @@ def postgres(ctx: typer.Context):
 
 @app.command(name="server", help="Run the backend server on host")
 @handle_errors
-def server():
-    env = _local_dev_env()
+def server(
+    s3: Annotated[bool, typer.Option("--s3", help="Enable S3 presigned URL mode with LocalStack")] = False,
+):
+    env = _local_dev_env_with_s3() if s3 else _local_dev_env()
     env["HOST"] = "0.0.0.0"
     env["PORT"] = str(SERVER_PORT)
     env["STATS_SERVER_URI"] = LOCAL_BACKEND_URL_FROM_K8S
 
-    info("Starting backend server...")
+    if s3:
+        info(f"Starting backend server with S3 mode (LocalStack at {LOCALSTACK_ENDPOINT})...")
+    else:
+        info("Starting backend server...")
     subprocess.run(
         ["uv", "run", "python", str(repo_root / "app_backend/src/metta/app_backend/server.py")],
         env=env,
@@ -186,11 +212,16 @@ def server():
 
 @app.command(name="watcher", help="Run the job watcher on host")
 @handle_errors
-def watcher():
-    env = _local_dev_env()
+def watcher(
+    s3: Annotated[bool, typer.Option("--s3", help="Enable S3 result reading mode with LocalStack")] = False,
+):
+    env = _local_dev_env_with_s3() if s3 else _local_dev_env()
     env["STATS_SERVER_URI"] = LOCAL_BACKEND_URL
 
-    info("Starting watcher...")
+    if s3:
+        info(f"Starting watcher with S3 mode (LocalStack at {LOCALSTACK_ENDPOINT})...")
+    else:
+        info("Starting watcher...")
     subprocess.run(
         ["uv", "run", "python", "-m", "metta.app_backend.job_runner.watcher"],
         env=env,
