@@ -2,7 +2,7 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings
 
-JOB_NAMESPACE = "jobs"
+DEFAULT_JOB_NAMESPACE = "jobs"
 
 LABEL_APP = "app"
 LABEL_APP_VALUE = "episode-runner"
@@ -31,6 +31,9 @@ class JobDispatchConfig(BaseSettings):
     PRESIGNED_URL_EXPIRATION: int = 7200
 
     RESULTS_S3_BUCKET: str = ""
+
+    # Namespace for k8s jobs (default: "jobs", use "eval-jobs" for S3 mode testing)
+    JOB_NAMESPACE: str = DEFAULT_JOB_NAMESPACE
 
 
 @lru_cache

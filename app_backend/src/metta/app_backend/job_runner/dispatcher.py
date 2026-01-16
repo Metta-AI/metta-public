@@ -8,7 +8,6 @@ from kubernetes.config.incluster_config import load_incluster_config
 from kubernetes.config.kube_config import load_kube_config
 
 from metta.app_backend.job_runner.config import (
-    JOB_NAMESPACE,
     LABEL_APP,
     LABEL_APP_VALUE,
     LABEL_JOB_ID,
@@ -131,7 +130,7 @@ def create_episode_job(job: JobRequest) -> str:
     k8s_job = client.V1Job(
         metadata=client.V1ObjectMeta(
             name=job_name,
-            namespace=JOB_NAMESPACE,
+            namespace=cfg.JOB_NAMESPACE,
             labels=labels,
         ),
         spec=client.V1JobSpec(
@@ -178,7 +177,7 @@ def create_episode_job(job: JobRequest) -> str:
         ),
     )
 
-    batch_v1.create_namespaced_job(namespace=JOB_NAMESPACE, body=k8s_job)
+    batch_v1.create_namespaced_job(namespace=cfg.JOB_NAMESPACE, body=k8s_job)
     logger.info(f"Created k8s Job {job_name} for job {job.id}")
     return job_name
 

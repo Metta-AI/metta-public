@@ -11,6 +11,7 @@ repo_root = get_repo_root()
 
 CONTEXT = "orbstack"
 NAMESPACE = "jobs"
+EVAL_NAMESPACE = "eval-jobs"
 IMAGE = "metta-policy-evaluator-local:latest"
 
 
@@ -61,29 +62,35 @@ def _build_image() -> None:
 local_k8s_app = typer.Typer(help="Manage local Kubernetes (OrbStack)", rich_markup_mode="rich", no_args_is_help=True)
 
 
+def _create_namespace(namespace: str) -> None:
+    result = subprocess.run(
+        ["kubectl", "--context", CONTEXT, "create", "namespace", namespace],
+        capture_output=True,
+    )
+    if result.returncode != 0 and b"already exists" not in result.stderr:
+        error(f"Failed to create namespace {namespace}")
+        raise typer.Exit(1)
+    success(f"{namespace} namespace ready")
+
+
 @local_k8s_app.command(name="setup")
 def cmd_setup():
-    """Build image and create jobs namespace."""
+    """Build image and create jobs namespaces."""
     _check_orbstack()
 
     _build_image()
     success("Image built (OrbStack shares Docker images with k8s automatically)")
 
-    result = subprocess.run(
-        ["kubectl", "--context", CONTEXT, "create", "namespace", NAMESPACE],
-        capture_output=True,
-    )
-    if result.returncode != 0 and b"already exists" not in result.stderr:
-        error(f"Failed to create namespace {NAMESPACE}")
-        raise typer.Exit(1)
-    success(f"{NAMESPACE} namespace ready")
+    _create_namespace(NAMESPACE)
+    _create_namespace(EVAL_NAMESPACE)
 
 
 @local_k8s_app.command(name="clean")
 def cmd_clean():
-    """Delete jobs namespace."""
+    """Delete jobs namespaces."""
     _kubectl("delete", "namespace", NAMESPACE, "--ignore-not-found=true")
-    success("Namespace deleted")
+    _kubectl("delete", "namespace", EVAL_NAMESPACE, "--ignore-not-found=true")
+    success("Namespaces deleted")
 
 
 @local_k8s_app.command(name="get-pods")

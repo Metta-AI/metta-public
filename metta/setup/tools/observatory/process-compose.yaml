@@ -1,6 +1,22 @@
 version: "0.5"
 
 processes:
+  localstack:
+    command: docker run --rm --name localstack -p 4566:4566 -e SERVICES=s3 localstack/localstack:latest
+    readiness_probe:
+      exec:
+        command: curl -s http://localhost:4566/_localstack/health | grep -q '"s3": "running"'
+      initial_delay_seconds: 2
+      period_seconds: 2
+
+  localstack-init:
+    command: |
+      aws --endpoint-url=http://localhost:4566 s3 mb s3://eval-bucket 2>/dev/null || true
+      echo "LocalStack S3 bucket ready"
+    depends_on:
+      localstack:
+        condition: process_healthy
+
   orbstack:
     command: orbctl start && echo "OrbStack is running" && tail -f /dev/null
     readiness_probe:
