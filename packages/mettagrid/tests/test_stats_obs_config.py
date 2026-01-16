@@ -1,8 +1,10 @@
 """Tests for StatsValue config."""
 
 from mettagrid.config.mettagrid_c_config import convert_to_cpp_game_config
-from mettagrid.config.mettagrid_config import GameConfig
+from mettagrid.config.mettagrid_config import GameConfig, MettaGridConfig
 from mettagrid.config.obs_config import GlobalObsConfig, ObsConfig, StatsSource, StatsValue
+from mettagrid.simulator.simulator import Simulation, Simulator
+from mettagrid.test_support.map_builders import ObjectNameMapBuilder
 
 
 def test_stats_source_enum():
@@ -111,10 +113,6 @@ def test_cpp_conversion_stats_obs():
 
 def test_stats_obs_in_observation():
     """Test that stats observations appear in agent observations."""
-    from mettagrid.config.mettagrid_config import MettaGridConfig
-    from mettagrid.simulator.simulator import Simulation
-    from mettagrid.test_support.map_builders import ObjectNameMapBuilder
-
     game_config = GameConfig(
         num_agents=1,
         max_steps=10,
@@ -150,9 +148,6 @@ def test_stats_obs_in_observation():
 
 def test_config_invariants_include_stats_obs():
     """Test that stats_obs is included in config invariants."""
-    from mettagrid.config.mettagrid_config import MettaGridConfig
-    from mettagrid.simulator.simulator import Simulator
-
     config = MettaGridConfig(
         game=GameConfig(
             num_agents=1,
@@ -171,3 +166,52 @@ def test_config_invariants_include_stats_obs():
 
     assert "stats_obs" in invariants
     assert invariants["stats_obs"] == [("carbon.gained", "own", False)]
+
+
+def test_stats_obs_tokens_present_after_step():
+    """Test that stats observation tokens are present after a simulation step."""
+    game_config = GameConfig(
+        num_agents=1,
+        max_steps=100,
+        obs=ObsConfig(
+            global_obs=GlobalObsConfig(
+                stats_obs=[
+                    StatsValue(name="carbon.gained", source=StatsSource.OWN),
+                    StatsValue(name="carbon.gained", source=StatsSource.OWN, delta=True),
+                ]
+            )
+        ),
+    )
+
+    game_map = [
+        ["agent.agent"],
+    ]
+
+    cfg = MettaGridConfig(game=game_config)
+    cfg.game.map_builder = ObjectNameMapBuilder.Config(map_data=game_map)
+
+    sim = Simulation(cfg, seed=42)
+    agent = sim.agent(0)
+
+    # Initial observation - stats should be 0
+    obs1 = agent.observation
+    stat_tokens = [t for t in obs1.tokens if t.feature.name == "stat:own:carbon.gained"]
+    assert len(stat_tokens) >= 1
+    assert stat_tokens[0].value == 0  # No carbon gained yet
+
+    # Step the simulation (no action needed for first step)
+    agent.set_action("noop")
+    sim.step()
+
+    # Verify we can get observation again
+    obs2 = agent.observation
+    cumulative_tokens = [t for t in obs2.tokens if t.feature.name == "stat:own:carbon.gained"]
+    delta_tokens = [t for t in obs2.tokens if t.feature.name == "stat:own:carbon.gained:delta"]
+
+    # Both should exist
+    assert len(cumulative_tokens) >= 1, (
+        f"Expected cumulative stat tokens, got features: {[t.feature.name for t in obs2.tokens]}"
+    )
+    assert len(delta_tokens) >= 1, f"Expected delta stat tokens, got features: {[t.feature.name for t in obs2.tokens]}"
+
+    sim.close()
