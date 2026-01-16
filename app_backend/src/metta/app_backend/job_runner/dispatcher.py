@@ -45,11 +45,47 @@ def create_episode_job(job: JobRequest) -> str:
     batch_v1 = get_k8s_client()
     job_name = f"job-{job.id.hex[:8]}"
 
+    env_vars: list[client.V1EnvVar] = []
+
+    if cfg.EVAL_S3_BUCKET:
+        job_spec = job.job
+        policy_s3_paths: list[str] = []
+
+        urls = generate_job_presigned_urls(
+            job_id=job.id,
+            policy_s3_paths=policy_s3_paths,
+            eval_bucket=cfg.EVAL_S3_BUCKET,
+            policy_bucket=cfg.POLICY_S3_BUCKET,
+            expiration=cfg.PRESIGNED_URL_EXPIRATION,
+        )
+
+        import requests
+
+        spec_to_write = {**job_spec, "policy_uris": urls["policy_uris"]}
+        response = requests.put(
+            urls["spec_put_uri"],
+            json=spec_to_write,
+            headers={"Content-Type": "application/json"},
+        )
+        response.raise_for_status()
+
+        env_vars = [
+            client.V1EnvVar(name="JOB_SPEC_URI", value=urls["spec_get_uri"]),
+            client.V1EnvVar(name="RESULTS_URI", value=urls["results_uri"]),
+            client.V1EnvVar(name="REPLAY_URI", value=urls["replay_uri"]),
+        ]
+    else:
+        env_vars = [
+            client.V1EnvVar(name="STATS_SERVER_URI", value=cfg.STATS_SERVER_URI),
+            client.V1EnvVar(name="MACHINE_TOKEN", value=cfg.MACHINE_TOKEN),
+        ]
+
+    if cfg.LOCAL_DEV and cfg.LOCAL_DEV_AWS_PROFILE:
+        env_vars.append(client.V1EnvVar(name="AWS_PROFILE", value=cfg.LOCAL_DEV_AWS_PROFILE))
+
     labels = {
         LABEL_APP: LABEL_APP_VALUE,
         LABEL_JOB_ID: str(job.id),
-        # TODO(Nishad): Create EKS Fargate Profile with selector (namespace=jobs, compute=fargate)
-        # "compute": "fargate",
     }
 
     volumes: list[client.V1Volume] = []
@@ -99,12 +135,8 @@ def create_episode_job(job: JobRequest) -> str:
             labels=labels,
         ),
         spec=client.V1JobSpec(
-            # No retries for now
             backoff_limit=0,
-            # Kill job if it runs longer than 1 hour
             active_deadline_seconds=3600,
-            # Auto-delete job 1 hour after completion (backup; watcher deletes immediately)
-            # Longer TTL gives watcher time to catch up if it restarts
             ttl_seconds_after_finished=3600,
             template=client.V1PodTemplateSpec(
                 metadata=client.V1ObjectMeta(
@@ -133,15 +165,7 @@ def create_episode_job(job: JobRequest) -> str:
                                 "metta.sim.single_episode_runner",
                                 str(job.id),
                             ],
-                            env=[
-                                client.V1EnvVar(name="STATS_SERVER_URI", value=cfg.STATS_SERVER_URI),
-                                client.V1EnvVar(name="MACHINE_TOKEN", value=cfg.MACHINE_TOKEN),
-                            ]
-                            + (
-                                [client.V1EnvVar(name="AWS_PROFILE", value=cfg.LOCAL_DEV_AWS_PROFILE)]
-                                if cfg.LOCAL_DEV and cfg.LOCAL_DEV_AWS_PROFILE
-                                else []
-                            ),
+                            env=env_vars,
                             volume_mounts=volume_mounts,
                             resources=client.V1ResourceRequirements(
                                 requests={"cpu": "3", "memory": ("8Gi" if cfg.LOCAL_DEV else "16Gi")},
