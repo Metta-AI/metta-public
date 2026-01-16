@@ -20,11 +20,11 @@ from .mettagrid_config import (
     AssemblerConfig,
     ClipperConfig,
     GameConfig,
-    GlobalObsConfig,
     MettaGridConfig,
     ProtocolConfig,
     WallConfig,
 )
+from .obs_config import GlobalObsConfig
 
 __all__ = [
     "ActionConfig",
