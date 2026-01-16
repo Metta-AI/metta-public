@@ -82,6 +82,22 @@ class Experience:
                 f"Please adjust trainer.minibatch_size in your configuration to ensure divisibility."
             )
 
+        print(f"num_minibatches: {num_minibatches}")
+        print(f"self.num_minibatches: {self.num_minibatches}")
+        print(f"self.segments: {self.segments}")
+        print(f"self.minibatch_segments: {self.minibatch_segments}")
+        print(f"self.minibatch_size: {self.minibatch_size}")
+        print(f"self.bptt_horizon: {self.bptt_horizon}")
+        print(f"self.batch_size: {self.batch_size}")
+        print(f"self.total_agents: {self.total_agents}")
+        print("--------------------------------")
+        print("--------------------------------")
+        print("--------------------------------")
+        print("--------------------------------")
+        print("--------------------------------")
+        print("--------------------------------")
+        print("--------------------------------")
+
         num_minibatches = max(self.num_minibatches, 1)
         sequential_idx_cache: List[Tensor] = []
         for mb_idx in range(num_minibatches):
