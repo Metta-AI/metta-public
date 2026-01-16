@@ -49,6 +49,15 @@ def load_job_spec_from_url(url: str) -> dict:
     return response.json()
 
 
+def upload_results_to_url(url: str, results: dict) -> None:
+    response = requests.put(
+        url,
+        data=json.dumps(results),
+        headers={"Content-Type": "application/json"},
+    )
+    response.raise_for_status()
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: python -m metta.sim.single_episode_runner <job_id>")
