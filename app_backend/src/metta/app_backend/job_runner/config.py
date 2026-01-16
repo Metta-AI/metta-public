@@ -25,6 +25,11 @@ class JobDispatchConfig(BaseSettings):
     LOCAL_DEV_MOUNTS: str = ""
     LOCAL_DEV_AWS_PROFILE: str = ""
 
+    EVAL_S3_BUCKET: str = ""
+    EVAL_ROLE_ARN: str = ""
+    POLICY_S3_BUCKET: str = ""
+    PRESIGNED_URL_EXPIRATION: int = 7200
+
 
 @lru_cache
 def get_dispatch_config() -> JobDispatchConfig:
