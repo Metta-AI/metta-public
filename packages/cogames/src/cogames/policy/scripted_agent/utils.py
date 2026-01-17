@@ -6,7 +6,7 @@ Pure/stateless helper functions that can be reused across different agents.
 
 from __future__ import annotations
 
-from typing import Union
+from typing import Any, cast
 
 from mettagrid.simulator import Action
 from mettagrid.simulator.interface import AgentObservation
@@ -93,7 +93,7 @@ def position_to_direction(from_pos: tuple[int, int], to_pos: tuple[int, int]) ->
 
 
 def process_feature_at_position(
-    position_features: dict[tuple[int, int], dict[str, Union[int, list[int], dict[str, int]]]],
+    position_features: dict[tuple[int, int], dict[str, Any]],
     pos: tuple[int, int],
     feature_name: str,
     value: int,
@@ -106,38 +106,50 @@ def process_feature_at_position(
     """Process a single observation feature and add it to position_features."""
     if pos not in position_features:
         position_features[pos] = {}
+    position_entry = position_features[pos]
 
     # Handle spatial features (tag, cooldown, etc.)
     if feature_name in spatial_feature_names:
         # Tag: collect all tags as a list (objects can have multiple tags)
         if feature_name == "tag":
-            tags = position_features[pos].setdefault("tags", [])
-            tags.append(value)
+            tags_value = position_entry.get("tags")
+            if not isinstance(tags_value, list):
+                tags_value = []
+                position_entry["tags"] = tags_value
+            cast(list[int], tags_value).append(value)
             return
         # Other spatial features are single values
-        position_features[pos][feature_name] = value
+        position_entry[feature_name] = value
         return
 
     # Handle agent features (agent:group -> agent_group, etc.)
     agent_feature_key = agent_feature_key_by_name.get(feature_name)
     if agent_feature_key is not None:
-        position_features[pos][agent_feature_key] = value
+        position_entry[agent_feature_key] = value
         return
 
     # Handle protocol features (recipes)
     if feature_name.startswith(protocol_input_prefix):
         resource = feature_name[len(protocol_input_prefix) :]
-        position_features[pos].setdefault("protocol_inputs", {})[resource] = value
+        inputs_value = position_entry.get("protocol_inputs")
+        if not isinstance(inputs_value, dict):
+            inputs_value = {}
+            position_entry["protocol_inputs"] = inputs_value
+        cast(dict[str, int], inputs_value)[resource] = value
         return
 
     if feature_name.startswith(protocol_output_prefix):
         resource = feature_name[len(protocol_output_prefix) :]
-        position_features[pos].setdefault("protocol_outputs", {})[resource] = value
+        outputs_value = position_entry.get("protocol_outputs")
+        if not isinstance(outputs_value, dict):
+            outputs_value = {}
+            position_entry["protocol_outputs"] = outputs_value
+        cast(dict[str, int], outputs_value)[resource] = value
         return
 
 
 def create_object_state(
-    features: dict[str, Union[int, list[int], dict[str, int]]],
+    features: dict[str, Any],
     *,
     tag_names: dict[int, str],
 ) -> ObjectState:
@@ -239,7 +251,7 @@ def parse_observation(
     Agent position (agent_row, agent_col) comes from simulation.grid_objects().
     """
     # First pass: collect all spatial features by position
-    position_features: dict[tuple[int, int], dict[str, Union[int, list[int], dict[str, int]]]] = {}
+    position_features: dict[tuple[int, int], dict[str, Any]] = {}
     token_value_base = None
 
     for tok in obs.tokens:
@@ -260,8 +272,17 @@ def parse_observation(
                 if feature_name.startswith("inv:"):
                     if token_value_base is None:
                         token_value_base = int(tok.feature.normalization)
-                    inventory = position_features.setdefault((r, c), {}).setdefault("inventory", {})
-                    add_inventory_token(inventory, feature_name, value, token_value_base=token_value_base)
+                    position_entry = position_features.setdefault((r, c), {})
+                    inventory_value = position_entry.get("inventory")
+                    if not isinstance(inventory_value, dict):
+                        inventory_value = {}
+                        position_entry["inventory"] = inventory_value
+                    add_inventory_token(
+                        cast(dict[str, int], inventory_value),
+                        feature_name,
+                        value,
+                        token_value_base=token_value_base,
+                    )
                     continue
                 process_feature_at_position(
                     position_features,
