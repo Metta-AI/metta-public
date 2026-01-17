@@ -184,7 +184,7 @@ def read_inventory_from_obs(
     center_r, center_c = obs_hr, obs_wr
 
     for tok in obs.tokens:
-        if tok.location == (center_r, center_c):
+        if tok.location == (center_c, center_r):
             feature_name = tok.feature.name
             if feature_name.startswith("inv:"):
                 resource_name = feature_name[4:]  # Remove "inv:" prefix

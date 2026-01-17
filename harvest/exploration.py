@@ -259,7 +259,7 @@ class ExplorationManager:
             return True  # Optimistic default
 
         dr, dc = DIRECTION_DELTAS[direction]
-        target_obs_pos = (self._obs_hr + dr, self._obs_wr + dc)
+        target_obs_pos = (self._obs_wr + dc, self._obs_hr + dr)
 
         # Check all tokens at target position
         for tok in state.current_obs.tokens:

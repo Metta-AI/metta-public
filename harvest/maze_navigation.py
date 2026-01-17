@@ -409,7 +409,7 @@ class MazeNavigator:
                 obs_wr = 3
 
         dr, dc = DIRECTION_DELTAS[direction]
-        target_obs_pos = (obs_hr + dr, obs_wr + dc)
+        target_obs_pos = (obs_wr + dc, obs_hr + dr)
 
         # Check all tokens at target position
         for tok in state.current_obs.tokens:
