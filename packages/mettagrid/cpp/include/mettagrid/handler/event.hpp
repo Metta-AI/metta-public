@@ -1,0 +1,60 @@
+#ifndef PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_EVENT_HPP_
+#define PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_EVENT_HPP_
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "handler/filters/filter.hpp"
+#include "handler/handler_config.hpp"
+#include "handler/handler_context.hpp"
+#include "handler/mutations/mutation.hpp"
+
+namespace mettagrid {
+
+/**
+ * Event processes timestep-based effects through configurable filter and mutation chains.
+ *
+ * Events fire at specific timesteps and apply mutations to all objects that pass
+ * the configured filters. Unlike handlers which are triggered by actions,
+ * events are triggered by the game clock.
+ *
+ * Events are managed by EventScheduler which handles efficient timestep-based scheduling.
+ * The Event class itself only handles filter evaluation and mutation application.
+ *
+ * Usage:
+ *   1. Create EventScheduler with event configs
+ *   2. Each timestep, call scheduler.process_timestep() with a target provider
+ *   3. EventScheduler applies events directly to matching targets
+ */
+class Event {
+public:
+  explicit Event(const EventConfig& config);
+
+  // Get event name
+  const std::string& name() const {
+    return _name;
+  }
+
+  // Try to apply this event to the given target (no actor for events)
+  // Returns true if all filters passed and mutations were applied
+  bool try_apply(HasInventory* target);
+
+  // Check if all filters pass without applying mutations
+  bool check_filters(HasInventory* target) const;
+
+private:
+  // Create a filter from its config
+  static std::unique_ptr<Filter> create_filter(const FilterConfig& config);
+
+  // Create a mutation from its config
+  static std::unique_ptr<Mutation> create_mutation(const MutationConfig& config);
+
+  std::string _name;
+  std::vector<std::unique_ptr<Filter>> _filters;
+  std::vector<std::unique_ptr<Mutation>> _mutations;
+};
+
+}  // namespace mettagrid
+
+#endif  // PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_EVENT_HPP_

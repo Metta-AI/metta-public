@@ -127,6 +127,20 @@ struct HandlerConfig {
   explicit HandlerConfig(const std::string& handler_name) : name(handler_name) {}
 };
 
+// ============================================================================
+// Event Config - Timestep-based events
+// ============================================================================
+
+struct EventConfig {
+  std::string name;                       // Unique name for this event
+  std::vector<int> timesteps;             // Timesteps when this event fires
+  std::vector<FilterConfig> filters;      // All must pass for event to affect object
+  std::vector<MutationConfig> mutations;  // Applied to matching objects
+
+  EventConfig() = default;
+  explicit EventConfig(const std::string& event_name) : name(event_name) {}
+};
+
 }  // namespace mettagrid
 
 #endif  // PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_HANDLER_CONFIG_HPP_
