@@ -132,6 +132,104 @@ private:
   TagFilterConfig _config;
 };
 
+/**
+ * ObjectTypeFilter: Check if entity has a specific tag
+ * Used by events to select objects by their type (tag).
+ */
+class ObjectTypeFilter : public Filter {
+public:
+  explicit ObjectTypeFilter(const ObjectTypeFilterConfig& config) : _config(config) {}
+
+  bool passes(const HandlerContext& ctx) const override {
+    // Get GridObject to access tag_ids
+    GridObject* grid_obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
+    if (grid_obj == nullptr) {
+      return false;
+    }
+
+    // Check if entity has the required tag
+    for (int entity_tag : grid_obj->tag_ids) {
+      if (entity_tag == _config.tag_id) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+private:
+  ObjectTypeFilterConfig _config;
+};
+
+/**
+ * CollectiveFilter: Check if entity belongs to a specific collective
+ * Used by events to select objects by collective membership.
+ */
+class CollectiveFilter : public Filter {
+public:
+  explicit CollectiveFilter(const CollectiveFilterConfig& config) : _config(config) {}
+
+  bool passes(const HandlerContext& ctx) const override {
+    // Get GridObject to access collective
+    GridObject* grid_obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
+    if (grid_obj == nullptr) {
+      return false;
+    }
+
+    Collective* collective = grid_obj->getCollective();
+    if (collective == nullptr) {
+      return false;
+    }
+
+    return collective->name == _config.collective_name;
+  }
+
+private:
+  CollectiveFilterConfig _config;
+};
+
+/**
+ * BoundaryFilter: Check if entity is at boundary between two collectives
+ * The filter passes if the target object:
+ * - Belongs to collective_a, AND
+ * - Is adjacent to an object belonging to collective_b
+ *
+ * Note: This requires adjacency information to be tracked by the grid system.
+ * For now, this is a placeholder that checks collective membership only.
+ */
+class BoundaryFilter : public Filter {
+public:
+  explicit BoundaryFilter(const BoundaryFilterConfig& config) : _config(config) {}
+
+  bool passes(const HandlerContext& ctx) const override {
+    // Get GridObject to access collective
+    GridObject* grid_obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
+    if (grid_obj == nullptr) {
+      return false;
+    }
+
+    Collective* collective = grid_obj->getCollective();
+    if (collective == nullptr) {
+      return false;
+    }
+
+    // First check: target must belong to collective_a
+    if (collective->name != _config.collective_a) {
+      return false;
+    }
+
+    // TODO: Second check - target must be adjacent to collective_b
+    // This requires the grid system to track adjacency information.
+    // For now, we only check collective_a membership.
+    // The adjacency check will be implemented when the grid provides neighbor iteration.
+
+    return true;  // Partial implementation: passes if in collective_a
+  }
+
+private:
+  BoundaryFilterConfig _config;
+};
+
 }  // namespace mettagrid
 
 #endif  // PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_FILTERS_FILTER_HPP_

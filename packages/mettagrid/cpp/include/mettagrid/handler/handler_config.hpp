@@ -62,8 +62,30 @@ struct TagFilterConfig {
   std::vector<int> required_tag_ids;  // Target must have at least one of these
 };
 
+struct ObjectTypeFilterConfig {
+  EntityRef entity = EntityRef::target;
+  int tag_id = 0;  // Single tag ID that must be present on the object
+};
+
+struct CollectiveFilterConfig {
+  EntityRef entity = EntityRef::target;
+  std::string collective_name;  // Name of collective the object must belong to
+};
+
+struct BoundaryFilterConfig {
+  EntityRef entity = EntityRef::target;
+  std::string collective_a;  // Collective the target must belong to
+  std::string collective_b;  // Collective the target must be adjacent to
+};
+
 // Variant type for all filter configs
-using FilterConfig = std::variant<VibeFilterConfig, ResourceFilterConfig, AlignmentFilterConfig, TagFilterConfig>;
+using FilterConfig = std::variant<VibeFilterConfig,
+                                  ResourceFilterConfig,
+                                  AlignmentFilterConfig,
+                                  TagFilterConfig,
+                                  ObjectTypeFilterConfig,
+                                  CollectiveFilterConfig,
+                                  BoundaryFilterConfig>;
 
 // ============================================================================
 // Mutation Configs
@@ -103,13 +125,24 @@ struct AttackMutationConfig {
   float damage_multiplier = 1.0f;
 };
 
+struct AlignToCollectiveMutationConfig {
+  std::string collective_name;  // Name of collective to align target to
+};
+
+struct StatsMutationConfig {
+  std::string stat_name;  // Name of the stat to log
+  int delta = 1;          // Delta to add to the stat
+};
+
 // Variant type for all mutation configs
 using MutationConfig = std::variant<ResourceDeltaMutationConfig,
                                     ResourceTransferMutationConfig,
                                     AlignmentMutationConfig,
                                     FreezeMutationConfig,
                                     ClearInventoryMutationConfig,
-                                    AttackMutationConfig>;
+                                    AttackMutationConfig,
+                                    AlignToCollectiveMutationConfig,
+                                    StatsMutationConfig>;
 
 // ============================================================================
 // Handler Config

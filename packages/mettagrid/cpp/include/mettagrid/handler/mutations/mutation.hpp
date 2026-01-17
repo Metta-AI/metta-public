@@ -195,6 +195,59 @@ private:
   AttackMutationConfig _config;
 };
 
+/**
+ * AlignToCollectiveMutation: Align target to a specific collective by name
+ * Unlike AlignmentMutation (which aligns to actor's collective), this allows
+ * direct alignment to any named collective.
+ */
+class AlignToCollectiveMutation : public Mutation {
+public:
+  explicit AlignToCollectiveMutation(const AlignToCollectiveMutationConfig& config,
+                                     std::unordered_map<std::string, Collective*>* collectives)
+      : _config(config), _collectives(collectives) {}
+
+  void apply(HandlerContext& ctx) override {
+    GridObject* target_obj = dynamic_cast<GridObject*>(ctx.target);
+    if (target_obj == nullptr) {
+      return;
+    }
+
+    if (_collectives == nullptr) {
+      return;
+    }
+
+    auto it = _collectives->find(_config.collective_name);
+    if (it != _collectives->end()) {
+      target_obj->setCollective(it->second);
+    }
+  }
+
+private:
+  AlignToCollectiveMutationConfig _config;
+  std::unordered_map<std::string, Collective*>* _collectives;
+};
+
+/**
+ * StatsMutation: Log a stat with a specified delta
+ * Useful for events to track when they fire or record custom metrics.
+ */
+class StatsMutation : public Mutation {
+public:
+  explicit StatsMutation(const StatsMutationConfig& config, StatsTracker* stats_tracker)
+      : _config(config), _stats_tracker(stats_tracker) {}
+
+  void apply(HandlerContext& ctx) override {
+    (void)ctx;  // Stats mutation doesn't need context
+    if (_stats_tracker != nullptr) {
+      _stats_tracker->add(_config.stat_name, static_cast<float>(_config.delta));
+    }
+  }
+
+private:
+  StatsMutationConfig _config;
+  StatsTracker* _stats_tracker;
+};
+
 }  // namespace mettagrid
 
 #endif  // PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_MUTATIONS_MUTATION_HPP_
