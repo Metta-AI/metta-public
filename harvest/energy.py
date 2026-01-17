@@ -121,9 +121,7 @@ class EnergyManager:
             state: Current agent state (will be modified)
             charger_pos: Position of charger being approached
         """
-        DiscoveryStateManager.record_charger_approach(
-            state.discovery, charger_pos, state.step_count, ChargerInfo
-        )
+        DiscoveryStateManager.record_charger_approach(state.discovery, charger_pos, state.step_count, ChargerInfo)
 
     def track_charger_success(self, state: HarvestState, charger_pos: tuple[int, int]):
         """Record successful charger use.

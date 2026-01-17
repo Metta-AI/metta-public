@@ -276,3 +276,85 @@ class DeadEndThresholds:
 
     # Dead-end clear interval (steps)
     CLEAR_INTERVAL: Final[int] = 100
+
+
+# =============================================================================
+# POSITION VALIDATION
+# =============================================================================
+
+
+class PositionValidationThresholds:
+    """Thresholds for validating believed position against observation reality."""
+
+    # Mismatch ratios for position confidence adjustment
+    MISMATCH_RATIO_SEVERE: Final[float] = 0.5  # >= 50% walls don't match
+    MISMATCH_RATIO_CONCERNING: Final[float] = 0.25  # >= 25% walls don't match
+
+    # Confidence adjustments when mismatches detected
+    CONFIDENCE_PENALTY_SEVERE: Final[float] = 0.1  # Multiply by 0.1
+    CONFIDENCE_PENALTY_MODERATE: Final[float] = 0.5  # Multiply by 0.5
+    CONFIDENCE_BOOST: Final[float] = 1.05  # Multiply by 1.05 when matches
+
+    # Out-of-bounds penalty for wall checking
+    OUT_OF_BOUNDS_PENALTY: Final[int] = 10
+
+    # Minimum walls to check before validating
+    MIN_WALLS_TO_CHECK: Final[int] = 3
+
+
+# =============================================================================
+# FEATURE NAMES (Observation Parsing)
+# =============================================================================
+
+
+class FeatureNames:
+    """Standard feature names used in observation tokens."""
+
+    # Tag feature
+    TAG: Final[str] = "tag"
+
+    # Inventory features
+    INV_CARBON: Final[str] = "inv:carbon"
+    INV_OXYGEN: Final[str] = "inv:oxygen"
+    INV_GERMANIUM: Final[str] = "inv:germanium"
+    INV_SILICON: Final[str] = "inv:silicon"
+    INV_HEART: Final[str] = "inv:heart"
+    INV_DECODER: Final[str] = "inv:decoder"
+    INV_MODULATOR: Final[str] = "inv:modulator"
+    INV_RESONATOR: Final[str] = "inv:resonator"
+    INV_SCRAMBLER: Final[str] = "inv:scrambler"
+
+    # Extractor/station state features
+    COOLDOWN_REMAINING: Final[str] = "cooldown_remaining"
+    CLIPPED: Final[str] = "clipped"
+    REMAINING_USES: Final[str] = "remaining_uses"
+
+    # Agent features
+    AGENT_GROUP: Final[str] = "agent:group"
+    AGENT_FROZEN: Final[str] = "agent:frozen"
+    AGENT_ENERGY: Final[str] = "agent:energy"
+
+    # Protocol features (for recipes)
+    PROTOCOL_INPUT_PREFIX: Final[str] = "protocol_input:"
+    PROTOCOL_OUTPUT_PREFIX: Final[str] = "protocol_output:"
+
+
+# =============================================================================
+# CONFIGURATION DEFAULTS
+# =============================================================================
+
+
+class ConfigurationDefaults:
+    """Default configuration values for harvest policy."""
+
+    # Map dimensions
+    DEFAULT_MAP_SIZE: Final[int] = 500
+
+    # Logging configuration
+    LOG_FILE_NAME: Final[str] = "harvest_detailed.log"
+    LOG_FILE_MODE: Final[str] = "w"
+    LOG_EVERY_N_STEPS: Final[int] = 100
+
+    # Observation grid dimensions
+    OBS_HEIGHT: Final[int] = 11
+    OBS_WIDTH: Final[int] = 11

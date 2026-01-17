@@ -474,9 +474,7 @@ class MapManager:
         This is much faster than iterating and setting each cell individually.
         """
         # Batch allocation - much faster than nested loops
-        self.grid = [
-            [MapCellType.UNKNOWN for _ in range(self.map_width)] for _ in range(self.map_height)
-        ]
+        self.grid = [[MapCellType.UNKNOWN for _ in range(self.map_width)] for _ in range(self.map_height)]
 
         # Reset all tracking
         self.chargers.clear()

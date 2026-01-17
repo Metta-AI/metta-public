@@ -430,8 +430,8 @@ class DeadEndEscapeManager:
         Returns:
             Direction name, or None
         """
-        for direction, (delta_r, delta_c) in self._move_deltas.items():
-            if dr == delta_r and dc == delta_c:
+        for direction, (delta_row, delta_col) in self._move_deltas.items():
+            if dr == delta_row and dc == delta_col:
                 return direction
         return None
 

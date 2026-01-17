@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .constants import FeatureNames
 from .discovery_state_manager import DiscoveryStateManager
 from .state import ChargerInfo
 from .types import ExtractorInfo
@@ -214,8 +215,7 @@ class ObjectDiscovery:
         if belief_conf >= 0.5 and state.assembler_area_position is None:
             state.assembler_area_position = (state.row, state.col)
             self._logger.warning(
-                f"  📍 ANCHOR: Stored assembler area position {state.assembler_area_position} "
-                f"(conf={belief_conf:.2f})"
+                f"  📍 ANCHOR: Stored assembler area position {state.assembler_area_position} (conf={belief_conf:.2f})"
             )
         elif belief_conf >= 0.7:
             # Update anchor if we get even better confidence
@@ -240,9 +240,7 @@ class ObjectDiscovery:
                 # multiple times (self-correction when original was wrong).
                 if distance > 2:
                     # Track consecutive observations at this alternate position
-                    obs_count = DiscoveryStateManager.add_alternate_observation(
-                        state.discovery, "assembler", pos
-                    )
+                    obs_count = DiscoveryStateManager.add_alternate_observation(state.discovery, "assembler", pos)
 
                     # If we keep seeing it at this position, update (original was likely wrong)
                     if obs_count >= 3:
@@ -285,9 +283,7 @@ class ObjectDiscovery:
                 # OR if we've seen the new position multiple times (self-correction)
                 if distance > 2:
                     # Track consecutive observations at this alternate position
-                    obs_count = DiscoveryStateManager.add_alternate_observation(
-                        state.discovery, "chest", pos
-                    )
+                    obs_count = DiscoveryStateManager.add_alternate_observation(state.discovery, "chest", pos)
 
                     # If we keep seeing it at this position, update (original was likely wrong)
                     if obs_count >= 3:
@@ -505,12 +501,12 @@ class ObjectDiscovery:
             feature_name = feature_value.feature.name
 
             # Protocol outputs tell us what it produces
-            if feature_name.startswith("protocol_output:"):
-                resource = feature_name.replace("protocol_output:", "")
+            if feature_name.startswith(FeatureNames.PROTOCOL_OUTPUT_PREFIX):
+                resource = feature_name.replace(FeatureNames.PROTOCOL_OUTPUT_PREFIX, "")
                 amount = feature_value.value
                 if amount > 0:
                     recipe[resource] = amount
-                    self._logger.info(f"  RECIPE: protocol_output:{resource} = {amount}")
+                    self._logger.info(f"  RECIPE: {FeatureNames.PROTOCOL_OUTPUT_PREFIX}{resource} = {amount}")
 
         return recipe
 

@@ -14,19 +14,18 @@ def main():
     print("Testing seed 242 with extended episode...")
 
     # Run seed 242 with default config (should use mission's max_steps)
-    result = evaluate_single_seed(
-        mission_name="machina_1.open_world",
-        seed=242,
-        verbose=True
-    )
+    result = evaluate_single_seed(mission_name="machina_1.open_world", seed=242, verbose=True)
 
     if result:
         print("\n✓ Seed 242 completed!")
         print(f"Hearts gained: {result.get('hearts.gained', 0)}")
-        print(f"Final inventory: C:{result.get('carbon.amount', 0)} O:{result.get('oxygen.amount', 0)} "
-              f"G:{result.get('germanium.amount', 0)} Si:{result.get('silicon.amount', 0)}")
+        print(
+            f"Final inventory: C:{result.get('carbon.amount', 0)} O:{result.get('oxygen.amount', 0)} "
+            f"G:{result.get('germanium.amount', 0)} Si:{result.get('silicon.amount', 0)}"
+        )
     else:
         print("\n✗ Seed 242 failed")
+
 
 if __name__ == "__main__":
     main()

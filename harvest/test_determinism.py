@@ -55,11 +55,13 @@ def test_seed_determinism():
         print(f"  Hearts Crafted: {hearts_crafted}")
         print(f"  Hearts Delivered: {hearts_delivered}")
 
-        results.append({
-            'failed_moves': failed_moves,
-            'hearts_crafted': hearts_crafted,
-            'hearts_delivered': hearts_delivered,
-        })
+        results.append(
+            {
+                "failed_moves": failed_moves,
+                "hearts_crafted": hearts_crafted,
+                "hearts_delivered": hearts_delivered,
+            }
+        )
 
     # Check determinism
     print(f"\n{'=' * 80}")
@@ -67,9 +69,9 @@ def test_seed_determinism():
     print(f"{'=' * 80}")
 
     all_same = all(
-        r['failed_moves'] == results[0]['failed_moves'] and
-        r['hearts_crafted'] == results[0]['hearts_crafted'] and
-        r['hearts_delivered'] == results[0]['hearts_delivered']
+        r["failed_moves"] == results[0]["failed_moves"]
+        and r["hearts_crafted"] == results[0]["hearts_crafted"]
+        and r["hearts_delivered"] == results[0]["hearts_delivered"]
         for r in results
     )
 
@@ -82,7 +84,7 @@ def test_seed_determinism():
         print("❌ DETERMINISM FAILED: Runs produced different results!")
         for i, r in enumerate(results):
             print(
-                f"   Run {i+1}: {r['failed_moves']} failed, "
+                f"   Run {i + 1}: {r['failed_moves']} failed, "
                 f"{r['hearts_crafted']} crafted, {r['hearts_delivered']} delivered"
             )
 

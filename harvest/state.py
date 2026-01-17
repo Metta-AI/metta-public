@@ -429,6 +429,7 @@ class NavigationState:
 def _make_belief_state() -> "BeliefState":
     """Factory function to create BeliefState, avoiding circular imports."""
     from .belief.belief_state import BeliefState
+
     return BeliefState()
 
 

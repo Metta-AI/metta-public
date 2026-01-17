@@ -318,11 +318,7 @@ class BeliefState:
         if resource_type not in self.extractors:
             return []
 
-        return [
-            belief.position
-            for belief in self.extractors[resource_type]
-            if belief.confidence >= min_confidence
-        ]
+        return [belief.position for belief in self.extractors[resource_type] if belief.confidence >= min_confidence]
 
     def reset_on_drift(self) -> None:
         """Reset beliefs when severe drift is detected.
@@ -348,8 +344,4 @@ class BeliefState:
         self.consecutive_position_stable_steps = 0
 
     def __repr__(self) -> str:
-        return (
-            f"BeliefState(pos={self.position}, "
-            f"step={self.step_count}, "
-            f"can_update_map={self.can_update_map()})"
-        )
+        return f"BeliefState(pos={self.position}, step={self.step_count}, can_update_map={self.can_update_map()})"

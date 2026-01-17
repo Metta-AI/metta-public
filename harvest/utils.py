@@ -217,30 +217,6 @@ def read_inventory_from_obs(
         state.resonator = inv.get("resonator", state.resonator)
         state.scrambler = inv.get("scrambler", state.scrambler)
 
-    # DEBUG: Log every time inventory is updated from observation
-    try:
-        step = state.step_count
-        phase = getattr(state, "phase", "UNKNOWN")
-        import logging
-
-        logger = logging.getLogger("HarvestPolicy.Agent0")
-
-        # Log inventory updates
-        inv_token_count = len([t for t in obs.tokens if "inv:" in t.feature.name])
-        logger.debug(
-            f"  📦 INV_READ (step {step}, phase={phase}): found_inv={bool(inv)}, "
-            f"tokens_count={inv_token_count}, C:{state.carbon} O:{state.oxygen} "
-            f"G:{state.germanium} Si:{state.silicon} H:{state.hearts}"
-        )
-
-        if state.carbon > 0 or state.oxygen > 0 or state.germanium > 0 or state.silicon > 0 or state.hearts > 0:
-            logger.warning(
-                f"  📦 INVENTORY UPDATE (step {step}, phase={phase}): "
-                f"C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon} H:{state.hearts}"
-            )
-    except (AttributeError, KeyError, TypeError):
-        pass
-
 
 def parse_observation(
     state: Union[SimpleAgentState, "HarvestState"],
@@ -253,7 +229,6 @@ def parse_observation(
     protocol_input_prefix: str,
     protocol_output_prefix: str,
     tag_names: dict[int, str],
-    debug: bool = False,
 ) -> ParsedObservation:
     """Parse token-based observation into structured format.
 
@@ -365,16 +340,12 @@ def update_agent_position(
 def use_object_at(
     state: SimpleAgentState,
     target_pos: tuple[int, int],
-    *,
-    move_deltas: dict[str, tuple[int, int]],
-    using_for: str = "",
 ) -> Action:
     """Use an object by moving into its cell. Sets a flag so position tracking knows not to update.
 
     This is the generic "move into to use" action for extractors, assemblers, chests, chargers, etc.
-    The 'using_for' parameter is used for tracking what we're using (e.g., 'extractor', 'assembler').
     """
-    action = move_into_cell(state, target_pos, move_deltas=move_deltas)
+    action = move_into_cell(state, target_pos)
 
     # Mark that we're using an object so position tracking doesn't update
     state.using_object_this_step = True
@@ -385,8 +356,6 @@ def use_object_at(
 def move_into_cell(
     state: "SimpleAgentState | HarvestState",
     target: tuple[int, int],
-    *,
-    move_deltas: dict[str, tuple[int, int]],
 ) -> Action:
     """Return the action that attempts to step into the target cell.
 

@@ -82,9 +82,7 @@ class BeliefUpdater:
         # Note: The main harvest_policy.py handles triangulation directly
         # and calls belief.position.update_from_triangulation()
         # This method is kept for completeness but triangulation is handled externally
-        _triangulation_succeeded = self._update_position_from_triangulation(
-            belief, obs, state, tag_names
-        )
+        _triangulation_succeeded = self._update_position_from_triangulation(belief, obs, state, tag_names)
 
         # Step 3: Particle filter is handled separately in harvest_policy.py
         # The belief.position.confidence will decay naturally without updates
@@ -94,10 +92,7 @@ class BeliefUpdater:
 
         # Step 5: Drift detection
         if belief.position.detect_drift():
-            self._logger.warning(
-                f"  BELIEF: Drift detected at step {state.step_count}! "
-                f"Resetting beliefs."
-            )
+            self._logger.warning(f"  BELIEF: Drift detected at step {state.step_count}! Resetting beliefs.")
             belief.reset_on_drift()
 
         # Step 6: Object discovery (only if position confidence is reasonable)
@@ -174,10 +169,7 @@ class BeliefUpdater:
                     implied_pos = (implied_r, implied_c)
 
                     # Distance from current belief
-                    distance = (
-                        abs(implied_r - current_pos[0]) +
-                        abs(implied_c - current_pos[1])
-                    )
+                    distance = abs(implied_r - current_pos[0]) + abs(implied_c - current_pos[1])
 
                     # Only accept if within reasonable range
                     if distance < 100:
@@ -198,9 +190,7 @@ class BeliefUpdater:
         # Observation variance depends on number of landmarks
         obs_variance = 4.0 / len(position_votes)  # More landmarks = less variance
 
-        accepted = belief.position.update_from_triangulation(
-            median_r, median_c, obs_variance, state.step_count
-        )
+        accepted = belief.position.update_from_triangulation(median_r, median_c, obs_variance, state.step_count)
 
         if accepted and len(position_votes) >= 2:
             self._logger.debug(

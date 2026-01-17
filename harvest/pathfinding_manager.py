@@ -241,8 +241,8 @@ class PathfindingManager:
         Returns:
             Direction name, or None
         """
-        for direction, (delta_r, delta_c) in self._move_deltas.items():
-            if dr == delta_r and dc == delta_c:
+        for direction, (delta_row, delta_col) in self._move_deltas.items():
+            if dr == delta_row and dc == delta_col:
                 return direction
 
         return None
@@ -630,10 +630,10 @@ class PathfindingManager:
 
                             # Find matching direction
                             for direction, (
-                                delta_r,
-                                delta_c,
+                                delta_row,
+                                delta_col,
                             ) in self._move_deltas.items():
-                                if delta_r == dr and delta_c == dc:
+                                if delta_row == dr and delta_col == dc:
                                     # Check if we can actually move there
                                     if map_manager.is_traversable(prev_pos[0], prev_pos[1]):
                                         best_direction = direction

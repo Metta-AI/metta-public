@@ -14,13 +14,15 @@ and avoiding collisions with teammates.
 """
 
 import logging
+import random
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
 from .constants import RecoveryThresholds
+from .deadend_escape import DeadEndEscapeManager
 from .discovery_state_manager import DiscoveryStateManager
 from .map import MapCellType
 from .pathfinding_manager import PathfindingManager
-from .recovery import NavigationRecoveryManager
 from .state import ExtractorRevisit, HarvestPhase, HarvestState
 from .station_finder import StationFinder
 from .team_coordinator import TeamCoordinator
@@ -32,6 +34,26 @@ if TYPE_CHECKING:
 
     from .exploration import ExplorationManager
     from .map import MapManager
+
+
+@dataclass
+class PhaseExecutorConfig:
+    """Configuration for PhaseExecutor to reduce parameter count.
+
+    Encapsulates all manager dependencies and configuration needed
+    by the phase executor.
+    """
+
+    station_finder: StationFinder
+    pathfinding_manager: PathfindingManager
+    team_coordinator: TeamCoordinator
+    tag_names: dict[int, str]
+    map_manager: "MapManager"
+    exploration_manager: "ExplorationManager"
+    deadend_manager: DeadEndEscapeManager
+    move_deltas: dict[str, tuple[int, int]]
+    rng: random.Random
+    logger: Optional[logging.Logger] = None
 
 
 class PhaseExecutor:
@@ -48,52 +70,22 @@ class PhaseExecutor:
     All methods are stateless - state lives in HarvestState.
     """
 
-    def __init__(
-        self,
-        station_finder: StationFinder,
-        pathfinding_manager: PathfindingManager,
-        team_coordinator: TeamCoordinator,
-        tag_names: dict[int, str],
-        map_manager: "MapManager",
-        exploration_manager: "ExplorationManager",
-        deadend_manager,  # DeadEndEscapeManager
-        move_deltas: dict[str, tuple[int, int]],
-        rng,  # random.Random instance for determinism
-        logger=None,  # Logger instance (optional)
-    ):
-        """Initialize the phase executor with manager dependencies.
+    def __init__(self, config: PhaseExecutorConfig):
+        """Initialize the phase executor with configuration.
 
         Args:
-            station_finder: For locating stations and extractors
-            pathfinding_manager: For navigation and exploration
-            team_coordinator: For multi-agent coordination
-            tag_names: Mapping of tag IDs to names for observation parsing
-            map_manager: Map knowledge manager
-            exploration_manager: Exploration strategy manager
-            deadend_manager: Comprehensive dead-end escape manager
-            move_deltas: Direction to (row, col) delta mapping
-            rng: Random number generator for deterministic behavior
-            logger: Logger instance for warnings/info
+            config: PhaseExecutorConfig containing all manager dependencies
         """
-        self.station_finder = station_finder
-        self.pathfinding_manager = pathfinding_manager
-        self.team_coordinator = team_coordinator
-        self.tag_names = tag_names
-        self.map_manager = map_manager
-        self.exploration_manager = exploration_manager
-        self.deadend_manager = deadend_manager
-        self.move_deltas = move_deltas
-        self._rng = rng
-        self._logger = logger if logger is not None else logging.getLogger("PhaseExecutor")
-
-        # Create recovery manager for centralized nav failure handling
-        self.recovery_manager = NavigationRecoveryManager(
-            logger=self._logger,
-            pathfinding_manager=pathfinding_manager,
-            map_manager=map_manager,
-            deadend_manager=deadend_manager,
-            rng=self._rng,
-        )
+        self.station_finder = config.station_finder
+        self.pathfinding_manager = config.pathfinding_manager
+        self.team_coordinator = config.team_coordinator
+        self.tag_names = config.tag_names
+        self.map_manager = config.map_manager
+        self.exploration_manager = config.exploration_manager
+        self.deadend_manager = config.deadend_manager
+        self.move_deltas = config.move_deltas
+        self._rng = config.rng
+        self._logger = config.logger if config.logger is not None else logging.getLogger("PhaseExecutor")
 
     def _make_move(self, state: HarvestState, obs: "AgentObservation", direction: str, reason: str) -> tuple[str, str]:
         """Create a validated move action that prevents walking into obstacles.
@@ -302,53 +294,60 @@ class PhaseExecutor:
 
         return False
 
-    def _observation_driven_navigation(self, state: HarvestState, obs: "AgentObservation") -> Optional[tuple[str, str]]:
-        """Navigate using ONLY observation when position tracking is lost.
+    def _try_unstuck_navigation(self, state: HarvestState, obs: "AgentObservation") -> Optional[tuple[str, str]]:
+        """Try all 4 directions when stuck for 3+ steps.
 
-        When belief_conf is very low, world coordinates are meaningless.
-        Instead, look at what's VISIBLE in the observation and move toward useful objects.
-
-        Strategy:
-        1. Check what's visible in observation (extractors, chargers, assembler, chest)
-        2. Move toward useful objects based on current phase/needs
-        3. If nothing useful visible, explore (move in clear direction)
+        When the agent hasn't moved for multiple steps, the normal target-seeking is failing.
+        This tries ALL four directions to find one that's actually clear.
 
         Args:
             state: Current state
-            obs: Current observation (ground truth, centered on agent's TRUE position)
+            obs: Current observation
 
         Returns:
-            Tuple of (action_name, reason) or None if no action determined
+            Tuple of (action_name, reason) if a clear direction found, None otherwise
         """
-        if not obs.tokens:
+        if state.nav.consecutive_failed_moves < 3:
             return None
 
-        # Observation is 11x11 centered on agent
         obs_center = 5
+        self._logger.warning(
+            f"  👁️  OBS NAV: Stuck for {state.nav.consecutive_failed_moves} steps, trying all directions"
+        )
 
-        # CRITICAL: If we haven't moved for 3+ steps, the normal target-seeking is failing
-        # Try ALL four directions to find one that's actually clear
-        if state.nav.consecutive_failed_moves >= 3:
-            self._logger.warning(
-                f"  👁️  OBS NAV: Stuck for {state.nav.consecutive_failed_moves} steps, trying all directions"
-            )
+        # Try each direction and check if it's blocked
+        directions = ["north", "south", "east", "west"]
+        self._rng.shuffle(directions)
 
-            # Try each direction and check if it's blocked
-            directions = ["north", "south", "east", "west"]
-            self._rng.shuffle(directions)
+        for direction in directions:
+            check_r = obs_center + (1 if direction == "south" else (-1 if direction == "north" else 0))
+            check_c = obs_center + (1 if direction == "east" else (-1 if direction == "west" else 0))
 
-            for direction in directions:
-                check_r = obs_center + (1 if direction == "south" else (-1 if direction == "north" else 0))
-                check_c = obs_center + (1 if direction == "east" else (-1 if direction == "west" else 0))
+            # Check if blocked by ANY impassable object (walls, extractors, stations)
+            if not self._is_obs_cell_impassable(obs, check_r, check_c):
+                self._logger.info(f"  👁️  OBS NAV: Found clear direction: {direction}")
+                return self._make_move(state, obs, direction, "obs_nav_unstuck")
 
-                # Check if blocked by ANY impassable object (walls, extractors, stations)
-                if not self._is_obs_cell_impassable(obs, check_r, check_c):
-                    self._logger.info(f"  👁️  OBS NAV: Found clear direction: {direction}")
-                    return self._make_move(state, obs, direction, "obs_nav_unstuck")
+        # All directions blocked - return None to fallback to random
+        self._logger.warning("  👁️  OBS NAV: All directions blocked, using random fallback")
+        return None
 
-            # All directions blocked - return None to fallback to random
-            self._logger.warning("  👁️  OBS NAV: All directions blocked, using random fallback")
-            return None
+    def _find_visible_objects(
+        self, state: HarvestState, obs: "AgentObservation"
+    ) -> tuple[
+        dict[str, tuple[int, int]], Optional[tuple[int, int]], Optional[tuple[int, int]], Optional[tuple[int, int]]
+    ]:
+        """Find all visible extractors, chargers, assembler, and chest in observation.
+
+        Args:
+            state: Current state
+            obs: Current observation
+
+        Returns:
+            Tuple of (visible_extractors, visible_charger, visible_assembler, visible_chest)
+            where visible_extractors is dict[resource_type -> (obs_row, obs_col)]
+        """
+        obs_center = 5
 
         # Find useful objects in observation
         # CRITICAL: Keep ALL visible extractors, not just last one - prevents oscillation!
@@ -393,7 +392,28 @@ class PhaseExecutor:
                 closest = min(positions, key=lambda pos: abs(pos[0] - obs_center) + abs(pos[1] - obs_center))
                 visible_extractors[resource] = closest
 
-        # Decide what to move toward based on phase and needs
+        return visible_extractors, visible_charger, visible_assembler, visible_chest
+
+    def _select_observation_target(
+        self,
+        state: HarvestState,
+        visible_extractors: dict[str, tuple[int, int]],
+        visible_charger: Optional[tuple[int, int]],
+        visible_assembler: Optional[tuple[int, int]],
+        visible_chest: Optional[tuple[int, int]],
+    ) -> tuple[Optional[tuple[int, int]], Optional[str]]:
+        """Pick what to move toward based on phase and needs.
+
+        Args:
+            state: Current state
+            visible_extractors: Dict of resource_type -> (obs_row, obs_col)
+            visible_charger: Charger position if visible
+            visible_assembler: Assembler position if visible
+            visible_chest: Chest position if visible
+
+        Returns:
+            Tuple of (target_position, target_name) or (None, None) if no target found
+        """
         target = None
         target_name = None
 
@@ -492,7 +512,9 @@ class PhaseExecutor:
                     # Ask pathfinding to navigate there (reach_adjacent=True to get close enough to use)
                     nav_action = self.pathfinding_manager.navigate_to_position(state, closest_pos, True)
                     if nav_action:
-                        return nav_action.name, f"pathfind_to_discovered_{target_resource_not_visible}_extractor"
+                        # Return a special marker to signal pathfinding action
+                        # We'll return this via a different path
+                        return (None, f"pathfind_to_discovered_{target_resource_not_visible}_extractor")
                     # If pathfinding returns None, fall through to exploration
 
         elif state.phase == HarvestPhase.ASSEMBLE:
@@ -522,75 +544,147 @@ class PhaseExecutor:
                 target = visible_charger
                 target_name = "charger"
 
-        # If we found a useful target, move toward it
-        if target:
-            target_r, target_c = target
-            dr = target_r - obs_center
-            dc = target_c - obs_center
-            manhattan_dist = abs(dr) + abs(dc)
+        return target, target_name
 
-            # CRITICAL: If target is ADJACENT (distance 1), MOVE INTO IT to interact!
-            # The assembler/chest/extractor onUse() is triggered when agent moves INTO the cell.
-            if manhattan_dist == 1:
-                # Determine direction to move into target
-                if dr == -1:
-                    direction = "north"
-                elif dr == 1:
-                    direction = "south"
-                elif dc == -1:
-                    direction = "west"
-                else:
-                    direction = "east"
-                self._logger.info(
-                    f"  👁️  OBS NAV: ADJACENT to {target_name} at obs{target}, moving {direction} INTO it to interact"
-                )
-                return self._make_move(state, obs, direction, f"obs_nav_interact_{target_name}")
+    def _navigate_toward_visible_object(
+        self, state: HarvestState, obs: "AgentObservation", target: tuple[int, int], target_name: str
+    ) -> Optional[tuple[str, str]]:
+        """Navigate to a visible object in observation.
 
-            # If target is at same position (distance 0), move off to re-approach
-            if manhattan_dist == 0:
-                self._logger.info(
-                    f"  👁️  OBS NAV: ON {target_name} at obs{target}, moving north to step off and re-approach"
-                )
-                return self._make_move(state, obs, "north", f"obs_nav_step_off_{target_name}")
+        Args:
+            state: Current state
+            obs: Current observation
+            target: Target position in observation coordinates (obs_row, obs_col)
+            target_name: Name of target for logging
 
-            # Target is far away - move toward it
-            # Try both directions in order of priority (vertical vs horizontal)
-            # But check if each direction is blocked using observation tokens
-            directions_to_try = []
-            if abs(dr) > abs(dc):
-                # Prioritize vertical, then horizontal
-                directions_to_try = [
-                    ("south" if dr > 0 else "north", dr, 0),
-                    ("east" if dc > 0 else "west", 0, dc),
-                ]
+        Returns:
+            Tuple of (action_name, reason) if navigation successful, None if blocked
+        """
+        obs_center = 5
+        target_r, target_c = target
+        dr = target_r - obs_center
+        dc = target_c - obs_center
+        manhattan_dist = abs(dr) + abs(dc)
+
+        # CRITICAL: If target is ADJACENT (distance 1), MOVE INTO IT to interact!
+        # The assembler/chest/extractor onUse() is triggered when agent moves INTO the cell.
+        if manhattan_dist == 1:
+            # Determine direction to move into target
+            if dr == -1:
+                direction = "north"
+            elif dr == 1:
+                direction = "south"
+            elif dc == -1:
+                direction = "west"
             else:
-                # Prioritize horizontal, then vertical
-                directions_to_try = [
-                    ("east" if dc > 0 else "west", 0, dc),
-                    ("south" if dr > 0 else "north", dr, 0),
-                ]
-
-            # Try each direction and check if it's blocked
-            for direction, delta_r, delta_c in directions_to_try:
-                if delta_r == 0 and delta_c == 0:
-                    continue  # Skip if no movement in this direction
-
-                # Check if target direction is blocked by ANY impassable object
-                check_r = obs_center + (1 if "south" in direction else (-1 if "north" in direction else 0))
-                check_c = obs_center + (1 if "east" in direction else (-1 if "west" in direction else 0))
-
-                if not self._is_obs_cell_impassable(obs, check_r, check_c):
-                    self._logger.info(
-                        f"  👁️  OBS NAV: Moving {direction} toward visible {target_name} at obs{target} "
-                        f"(distance={manhattan_dist})"
-                    )
-                    return self._make_move(state, obs, direction, f"obs_nav_to_{target_name}")
-
-            # Both directions blocked - try random
-            self._logger.warning(
-                f"  👁️  OBS NAV: Target {target_name} visible at obs{target} but all paths blocked, "
-                "using random movement"
+                direction = "east"
+            self._logger.info(
+                f"  👁️  OBS NAV: ADJACENT to {target_name} at obs{target}, moving {direction} INTO it to interact"
             )
+            return self._make_move(state, obs, direction, f"obs_nav_interact_{target_name}")
+
+        # If target is at same position (distance 0), move off to re-approach
+        if manhattan_dist == 0:
+            self._logger.info(
+                f"  👁️  OBS NAV: ON {target_name} at obs{target}, moving north to step off and re-approach"
+            )
+            return self._make_move(state, obs, "north", f"obs_nav_step_off_{target_name}")
+
+        # Target is far away - move toward it
+        # Try both directions in order of priority (vertical vs horizontal)
+        # But check if each direction is blocked using observation tokens
+        directions_to_try = []
+        if abs(dr) > abs(dc):
+            # Prioritize vertical, then horizontal
+            directions_to_try = [
+                ("south" if dr > 0 else "north", dr, 0),
+                ("east" if dc > 0 else "west", 0, dc),
+            ]
+        else:
+            # Prioritize horizontal, then vertical
+            directions_to_try = [
+                ("east" if dc > 0 else "west", 0, dc),
+                ("south" if dr > 0 else "north", dr, 0),
+            ]
+
+        # Try each direction and check if it's blocked
+        for direction, delta_row, delta_col in directions_to_try:
+            if delta_row == 0 and delta_col == 0:
+                continue  # Skip if no movement in this direction
+
+            # Check if target direction is blocked by ANY impassable object
+            check_r = obs_center + (1 if "south" in direction else (-1 if "north" in direction else 0))
+            check_c = obs_center + (1 if "east" in direction else (-1 if "west" in direction else 0))
+
+            if not self._is_obs_cell_impassable(obs, check_r, check_c):
+                self._logger.info(
+                    f"  👁️  OBS NAV: Moving {direction} toward visible {target_name} at obs{target} "
+                    f"(distance={manhattan_dist})"
+                )
+                return self._make_move(state, obs, direction, f"obs_nav_to_{target_name}")
+
+        # Both directions blocked - return None
+        self._logger.warning(
+            f"  👁️  OBS NAV: Target {target_name} visible at obs{target} but all paths blocked, using random movement"
+        )
+        return None
+
+    def _observation_driven_navigation(self, state: HarvestState, obs: "AgentObservation") -> Optional[tuple[str, str]]:
+        """Navigate using ONLY observation when position tracking is lost.
+
+        When belief_conf is very low, world coordinates are meaningless.
+        Instead, look at what's VISIBLE in the observation and move toward useful objects.
+
+        Strategy:
+        1. Check what's visible in observation (extractors, chargers, assembler, chest)
+        2. Move toward useful objects based on current phase/needs
+        3. If nothing useful visible, explore (move in clear direction)
+
+        Args:
+            state: Current state
+            obs: Current observation (ground truth, centered on agent's TRUE position)
+
+        Returns:
+            Tuple of (action_name, reason) or None if no action determined
+        """
+        if not obs.tokens:
+            return None
+
+        # Step 1: Try unstuck navigation if agent is stuck
+        unstuck_action = self._try_unstuck_navigation(state, obs)
+        if unstuck_action:
+            return unstuck_action
+
+        # Step 2: Find all visible objects
+        visible_extractors, visible_charger, visible_assembler, visible_chest = self._find_visible_objects(state, obs)
+
+        # Step 3: Select target based on phase and needs
+        target, target_name = self._select_observation_target(
+            state, visible_extractors, visible_charger, visible_assembler, visible_chest
+        )
+
+        # Handle special case: pathfinding action returned via target_name
+        if target is None and target_name and target_name.startswith("pathfind_to_discovered_"):
+            # Extract the resource type and get the pathfinding action
+            resource = target_name.replace("pathfind_to_discovered_", "").replace("_extractor", "")
+            if resource == "carbon":
+                extractors = self.map_manager.carbon_extractors
+            elif resource == "oxygen":
+                extractors = self.map_manager.oxygen_extractors
+            elif resource == "germanium":
+                extractors = self.map_manager.germanium_extractors
+            else:  # silicon
+                extractors = self.map_manager.silicon_extractors
+
+            if extractors:
+                closest_pos = min(extractors, key=lambda pos: abs(pos[0] - state.row) + abs(pos[1] - state.col))
+                nav_action = self.pathfinding_manager.navigate_to_position(state, closest_pos, True)
+                if nav_action:
+                    return nav_action.name, target_name
+
+        # Step 4: Navigate toward the selected target
+        if target is not None and target_name is not None:
+            return self._navigate_toward_visible_object(state, obs, target, target_name)
 
         return None
 
@@ -1193,14 +1287,6 @@ class PhaseExecutor:
                 if smart_action:
                     return smart_action
 
-            # Fall back to generic recovery
-            recovery_action = self.recovery_manager.try_recovery_action(state)
-            if recovery_action:
-                return recovery_action
-
-            # Log long recovery warnings
-            self.recovery_manager.check_and_log_long_recovery(state)
-
         # Dispatch to phase-specific handler
         # Execute phase-specific logic
         if state.phase == HarvestPhase.GATHER:
@@ -1230,22 +1316,12 @@ class PhaseExecutor:
 
         return action, reason
 
-    def do_gather(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
-        """Execute GATHER phase: collect all resources (carbon, oxygen, germanium, silicon) from extractors.
-
-        Strategy:
-        1. Check if we have unclaimed extractors for needed resources
-        2. Claim the closest unclaimed extractor for the highest priority needed resource
-        3. Navigate ADJACENT to claimed extractor
-        4. Use NOOP while adjacent to extract resource
-        5. Coordinate with teammates to avoid claiming same extractor
+    def _check_extraction_success(self, state: HarvestState, obs: "AgentObservation") -> None:
+        """Check if extraction succeeded and record it by comparing inventory snapshots.
 
         Args:
             state: Current harvest state
             obs: Current observation
-
-        Returns:
-            Tuple of (action_name, reason)
         """
         # INTELLIGENT EXTRACTION: Detect if last extraction succeeded
         # Compare current inventory to snapshot from previous step
@@ -1279,31 +1355,66 @@ class PhaseExecutor:
             },
         )
 
+    def _get_needed_resources(self, state: HarvestState) -> dict[str, bool]:
+        """Determine which resources we still need based on recipe.
+
+        Args:
+            state: Current harvest state
+
+        Returns:
+            Dict mapping resource name to whether it's needed
+        """
         # Determine which resources we need (check ALL 4 resources)
         recipe_carbon = state.discovery.heart_recipe.get("carbon", 1) if state.discovery.heart_recipe else 1
         recipe_oxygen = state.discovery.heart_recipe.get("oxygen", 1) if state.discovery.heart_recipe else 1
         recipe_germanium = state.discovery.heart_recipe.get("germanium", 1) if state.discovery.heart_recipe else 1
         recipe_silicon = state.discovery.heart_recipe.get("silicon", 1) if state.discovery.heart_recipe else 1
 
-        carbon_needed = state.carbon < recipe_carbon
-        oxygen_needed = state.oxygen < recipe_oxygen
-        germanium_needed = state.germanium < recipe_germanium
-        silicon_needed = state.silicon < recipe_silicon
+        return {
+            "carbon": state.carbon < recipe_carbon,
+            "oxygen": state.oxygen < recipe_oxygen,
+            "germanium": state.germanium < recipe_germanium,
+            "silicon": state.silicon < recipe_silicon,
+        }
 
-        # CRITICAL FIX FOR LARGE MAPS: If we're missing ANY resource but have collected others,
-        # PRIORITIZE searching for the MISSING ones instead of over-gathering what we found.
-        # This prevents getting stuck with imbalanced inventory (e.g., G:12 Si:15 C:0 O:0)
-        missing_resources = []
-        if carbon_needed:
-            missing_resources.append("carbon")
-        if oxygen_needed:
-            missing_resources.append("oxygen")
-        if germanium_needed:
-            missing_resources.append("germanium")
-        if silicon_needed:
-            missing_resources.append("silicon")
+    def _has_imbalanced_inventory(self, state: HarvestState, needed_resources: dict[str, bool]) -> bool:
+        """Check if we have some but not all resources (imbalanced inventory).
 
-        # Count how many resources we've COLLECTED (have some of)
+        Args:
+            state: Current harvest state
+            needed_resources: Dict of which resources are still needed
+
+        Returns:
+            True if we have imbalanced inventory (some resources but missing others)
+        """
+        # Count missing resources and resources we've collected
+        missing_resources = [name for name, needed in needed_resources.items() if needed]
+        resources_with_inventory = sum(
+            [
+                state.carbon > 0,
+                state.oxygen > 0,
+                state.germanium > 0,
+                state.silicon > 0,
+            ]
+        )
+
+        # If we have SOME resources but are MISSING others, we're imbalanced
+        return len(missing_resources) > 0 and resources_with_inventory > 0
+
+    def _search_for_missing_resources(
+        self, state: HarvestState, obs: "AgentObservation", needed_resources: dict[str, bool]
+    ) -> tuple[str, str] | None:
+        """Force search when we have imbalanced inventory.
+
+        Args:
+            state: Current harvest state
+            obs: Current observation
+            needed_resources: Dict of which resources are still needed
+
+        Returns:
+            Tuple of (action_name, reason) or None if not applicable
+        """
+        missing_resources = [name for name, needed in needed_resources.items() if needed]
         resources_with_inventory = sum(
             [
                 state.carbon > 0,
@@ -1335,9 +1446,345 @@ class PhaseExecutor:
                 state, obs, f"force_search_missing_{','.join(missing_resources)}"
             )
             return action_name, reason
+        return None
+
+    def _select_target_extractor(
+        self, state: HarvestState, needed_resources: dict[str, bool]
+    ) -> tuple[list, list[str]]:
+        """Pick which extractor to target based on intelligent prioritization.
+
+        Args:
+            state: Current harvest state
+            needed_resources: Dict of which resources are still needed
+
+        Returns:
+            Tuple of (target_extractors, resource_priority)
+        """
+        # Get recipe requirements
+        recipe_carbon = state.discovery.heart_recipe.get("carbon", 1) if state.discovery.heart_recipe else 1
+        recipe_oxygen = state.discovery.heart_recipe.get("oxygen", 1) if state.discovery.heart_recipe else 1
+        recipe_germanium = state.discovery.heart_recipe.get("germanium", 1) if state.discovery.heart_recipe else 1
+        recipe_silicon = state.discovery.heart_recipe.get("silicon", 1) if state.discovery.heart_recipe else 1
+
+        # Calculate deficit for each resource
+        resource_deficits = []
+        if needed_resources["carbon"]:
+            deficit = recipe_carbon - state.carbon
+            resource_deficits.append(("carbon", deficit, state.carbon))
+        if needed_resources["oxygen"]:
+            deficit = recipe_oxygen - state.oxygen
+            resource_deficits.append(("oxygen", deficit, state.oxygen))
+        if needed_resources["germanium"]:
+            deficit = recipe_germanium - state.germanium
+            resource_deficits.append(("germanium", deficit, state.germanium))
+        if needed_resources["silicon"]:
+            deficit = recipe_silicon - state.silicon
+            resource_deficits.append(("silicon", deficit, state.silicon))
+
+        # SMART PRIORITY (with exploration awareness):
+        # 1. HIGHEST: Resources with 0 discovered extractors - MUST explore first!
+        # 2. Resources partially gathered (have >0 but <needed) - finish these
+        # 3. Resources we have ZERO of with known extractors - by deficit
+        undiscovered_resources = []  # No extractors found yet - need to explore!
+        partial_inventory = []  # Have some but not enough - finish these first!
+        zero_inventory = []  # Have 0 with known extractors
+
+        # Get extractor counts for each resource type
+        extractor_counts = {
+            "carbon": len(self.map_manager.carbon_extractors),
+            "oxygen": len(self.map_manager.oxygen_extractors),
+            "germanium": len(self.map_manager.germanium_extractors),
+            "silicon": len(self.map_manager.silicon_extractors),
+        }
+
+        for resource_type, deficit, current in resource_deficits:
+            has_extractors = extractor_counts.get(resource_type, 0) > 0
+
+            if not has_extractors:
+                # NO extractors discovered - MUST explore first!
+                undiscovered_resources.append((resource_type, deficit, current))
+            elif current > 0:
+                # Already started gathering this resource - prioritize finishing it
+                partial_inventory.append((resource_type, deficit, current))
+            else:
+                # Haven't started yet but have extractors
+                zero_inventory.append((resource_type, deficit, current))
+
+        # Sort each category:
+        # - Undiscovered: smallest deficit first (easier to complete after discovery)
+        undiscovered_resources.sort(key=lambda x: x[1])
+        # - Partial: smallest deficit first (finish what we started)
+        partial_inventory.sort(key=lambda x: x[1])
+        # - Zero with known extractors: largest deficit first
+        zero_inventory.sort(key=lambda x: x[1], reverse=True)
+
+        # Build final priority: explore for undiscovered first, then partials, then zeros
+        resource_priority = (
+            [r[0] for r in undiscovered_resources] + [r[0] for r in partial_inventory] + [r[0] for r in zero_inventory]
+        )
+
+        if undiscovered_resources:
+            self._logger.warning(
+                f"  ⚠️  UNDISCOVERED RESOURCES: {[r[0] for r in undiscovered_resources]} - exploration needed!"
+            )
+
+        self._logger.debug(
+            f"  🎯 RESOURCE PRIORITY: {resource_priority} "
+            f"(inventory: C:{state.carbon}/{recipe_carbon} O:{state.oxygen}/{recipe_oxygen} "
+            f"G:{state.germanium}/{recipe_germanium} Si:{state.silicon}/{recipe_silicon})"
+        )
+
+        # Find unclaimed extractors for ALL needed resource types
+        target_extractors = []
+        for resource_type in resource_priority:
+            unclaimed = self.team_coordinator.get_unclaimed_extractors(state, resource_type)
+            for extractor in unclaimed:
+                if extractor.resource_type in (resource_type, f"{resource_type}_a"):
+                    # INTELLIGENT EXTRACTION: Check if extractor can be revisited
+                    if extractor.position in state.discovery.used_extractors:
+                        # Check if this extractor is scheduled for revisit and ready
+                        if extractor.position in state.discovery.extractors_to_revisit:
+                            revisit_info = state.discovery.extractors_to_revisit[extractor.position]
+                            if state.step_count >= revisit_info.revisit_after_step:
+                                # Ready to revisit! Remove from used list
+                                state.discovery.used_extractors.discard(extractor.position)
+                                del state.discovery.extractors_to_revisit[extractor.position]
+                                self._logger.info(
+                                    f"  ♻️  REVISIT: Extractor at {extractor.position} ({resource_type}) "
+                                    f"ready after {state.step_count - revisit_info.revisit_after_step + 500} "
+                                    f"step cooldown"
+                                )
+                            else:
+                                # Not ready yet - skip for now
+                                continue
+                        else:
+                            # Marked as used but no revisit scheduled - skip permanently
+                            continue
+
+                    # Skip if this extractor was recently blocked
+                    if extractor.position in state.discovery.blocked_extractors:
+                        blocked_step = state.discovery.blocked_extractors[extractor.position]
+                        if state.step_count - blocked_step < 100:
+                            continue  # Skip recently blocked extractors
+                        else:
+                            # Unblock after 100 steps
+                            DiscoveryStateManager.unblock_extractor(state.discovery, extractor.position)
+
+                    # CRITICAL FIX: Don't skip extractors with cooldown!
+                    # On machina_1, all extractors show cooldown=255 (likely initialization issue)
+                    if extractor.cooldown_remaining > 100:
+                        self._logger.debug(
+                            f"  ⚠️  Extractor at {extractor.position} shows high "
+                            f"cooldown={extractor.cooldown_remaining}, will try anyway"
+                        )
+
+                    target_extractors.append(extractor)
+
+        return target_extractors, resource_priority
+
+    def _navigate_to_extractor(self, state: HarvestState, obs: "AgentObservation", my_claim) -> tuple[str, str]:
+        """Navigate to a claimed extractor.
+
+        Args:
+            state: Current harvest state
+            obs: Current observation
+            my_claim: The resource claim object
+
+        Returns:
+            Tuple of (action_name, reason)
+        """
+        extractor_pos = my_claim.extractor_position
+        current_pos = (state.row, state.col)
+
+        # Calculate Manhattan distance to extractor
+        distance = abs(current_pos[0] - extractor_pos[0]) + abs(current_pos[1] - extractor_pos[1])
+
+        if distance == 0:
+            # We're ON the extractor - handled by _handle_extraction_at_position
+            return self._handle_extraction_at_position(state, obs, extractor_pos, my_claim.resource_type)
+        elif distance == 1:
+            # We're ADJACENT to the extractor - MOVE INTO it to extract
+            action = move_into_cell(state, extractor_pos)
+            state.using_object_this_step = True  # Prevent position update
+            return (
+                action.name,
+                f"moving_into_extractor_{extractor_pos}_to_extract_{my_claim.resource_type}",
+            )
+        else:
+            # Navigate ADJACENT to the extractor
+            action_obj = self.pathfinding_manager.navigate_to_position(state, extractor_pos, reach_adjacent=True)
+            if action_obj:
+                action_name = action_obj.name
+                # Check for teammate collision
+                target_pos = self._get_target_pos(current_pos, action_name)
+                if target_pos and self.team_coordinator.will_collide_with_teammate(state, target_pos, 1):
+                    # Try alternative direction
+                    alt_action = self._get_alternative_direction(state, extractor_pos, action_name)
+                    if alt_action:
+                        return (
+                            alt_action,
+                            "navigate_to_claimed_extractor_avoiding_teammate",
+                        )
+                # Navigation succeeding - reset failure counter
+                state.nav.current_claim_nav_failures = 0
+                state.nav.last_claim_position = extractor_pos
+                return action_name, f"navigate_to_claimed_extractor_{extractor_pos}"
+            else:
+                # Path blocked - TRY OBSERVATION-BASED NAVIGATION FIRST!
+                self._logger.warning(f"  🔍 PATHFINDING FAILED to {extractor_pos}: trying observation-based navigation")
+
+                # Try to find this type of extractor in the current observation
+                obs_action, obs_reason = self._immediate_observation_move(
+                    state, obs, f"obs_search_for_{my_claim.resource_type}_extractor"
+                )
+                if obs_action and obs_action != "noop":
+                    # Found a valid move using observation - use it instead of giving up
+                    self._logger.info(f"  ✅ OBS NAV: {obs_reason}")
+                    return obs_action, obs_reason
+
+                # Path blocked - track failures for THIS specific claim
+                import logging
+
+                logger = logging.getLogger("HarvestPolicy")
+                logger.info(
+                    f"  ⚠️  PATH BLOCKED to {extractor_pos} from {current_pos}, "
+                    f"distance={abs(extractor_pos[0] - current_pos[0]) + abs(extractor_pos[1] - current_pos[1])}"
+                )
+
+                if state.nav.last_claim_position != extractor_pos:
+                    # New claim - reset counter
+                    state.nav.current_claim_nav_failures = 0
+                    state.nav.last_claim_position = extractor_pos
+
+                state.nav.current_claim_nav_failures += 1
+
+                # Only release claim after consecutive failures
+                if state.nav.current_claim_nav_failures >= RecoveryThresholds.FAILED_MOVES_CONCERN:
+                    # Multiple failures - release claim and mark blocked
+                    failure_count = state.nav.current_claim_nav_failures
+                    if extractor_pos in state.resource_claims:
+                        del state.resource_claims[extractor_pos]
+
+                    # Track how many times this extractor has been blocked
+                    block_count = state.discovery.extractor_block_count.get(extractor_pos, 0) + 1
+                    state.discovery.extractor_block_count[extractor_pos] = block_count
+
+                    if block_count >= 3:
+                        # Extractor has been blocked 3+ times - permanently mark as inaccessible
+                        DiscoveryStateManager.mark_extractor_used(state.discovery, extractor_pos)
+                        self._logger.warning(
+                            f"  🚫 PERMANENTLY BLOCKED: Extractor at {extractor_pos} blocked {block_count} times, "
+                            f"marking as permanently inaccessible"
+                        )
+                    else:
+                        # Temporarily block (will unblock after 100 steps)
+                        DiscoveryStateManager.mark_extractor_blocked(state.discovery, extractor_pos, state.step_count)
+                        self._logger.warning(
+                            f"  ⏸️  TEMP BLOCKED: Extractor at {extractor_pos} blocked (attempt {block_count}/3)"
+                        )
+
+                    state.nav.current_claim_nav_failures = 0
+                    state.nav.last_claim_position = None
+                    # Don't sit still - move using observation
+                    action_name, reason = self._immediate_observation_move(
+                        state, obs, f"released_claim_after_{failure_count}_failures"
+                    )
+                    return action_name, reason
+                else:
+                    # Pathfinding failed - don't sit still, move using observation
+                    action_name, reason = self._immediate_observation_move(
+                        state, obs, f"claimed_extractor_path_blocked_{state.nav.current_claim_nav_failures}"
+                    )
+                    return action_name, reason
+
+    def _handle_extraction_at_position(
+        self, state: HarvestState, obs: "AgentObservation", extractor_pos: tuple[int, int], resource_type: str
+    ) -> tuple[str, str]:
+        """Handle being at or near an extractor position.
+
+        Args:
+            state: Current harvest state
+            obs: Current observation
+            extractor_pos: Position of the extractor
+            resource_type: Type of resource being extracted
+
+        Returns:
+            Tuple of (action_name, reason)
+        """
+        # We're ON the extractor - NOOP to continue extraction cycle
+        # INTELLIGENT EXTRACTION: Track attempts to detect exhausted extractors
+        attempts = state.discovery.extraction_attempts.get(extractor_pos, 0)
+
+        # IMPROVED: Be more patient with extractors - they have cooldowns between uses
+        if attempts >= 20:
+            # Extractor has long cooldown or is temporarily exhausted
+            # Schedule for revisit after 500 steps instead of marking permanently used
+            resource_type_clean = resource_type.replace("_a", "")
+            revisit_step = state.step_count + 500
+            DiscoveryStateManager.add_extractor_to_revisit(
+                state.discovery,
+                extractor_pos,
+                ExtractorRevisit(
+                    position=extractor_pos,
+                    resource_type=resource_type_clean,
+                    revisit_after_step=revisit_step,
+                ),
+            )
+            DiscoveryStateManager.mark_extractor_used(state.discovery, extractor_pos)
+            if extractor_pos in state.resource_claims:
+                del state.resource_claims[extractor_pos]
+            DiscoveryStateManager.clear_extraction_attempts(state.discovery, extractor_pos)
+            self._logger.warning(
+                f"  ⏰ COOLDOWN: Extractor at {extractor_pos} ({resource_type_clean}) has long cooldown, "
+                f"scheduled for revisit in 500 steps (step {revisit_step})"
+            )
+            return "noop", f"released_exhausted_extractor_{extractor_pos}"
+
+        # Increment attempt counter (will be reset on successful extraction)
+        DiscoveryStateManager.record_extraction_attempt(state.discovery, extractor_pos)
+
+        return (
+            "noop",
+            f"extracting_{resource_type}_from_{extractor_pos}_attempt_{attempts + 1}",
+        )
+
+    def do_gather(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
+        """Execute GATHER phase: collect all resources (carbon, oxygen, germanium, silicon) from extractors.
+
+        Strategy:
+        1. Check if we have unclaimed extractors for needed resources
+        2. Claim the closest unclaimed extractor for the highest priority needed resource
+        3. Navigate ADJACENT to claimed extractor
+        4. Use NOOP while adjacent to extract resource
+        5. Coordinate with teammates to avoid claiming same extractor
+
+        Args:
+            state: Current harvest state
+            obs: Current observation
+
+        Returns:
+            Tuple of (action_name, reason)
+        """
+        # Step 1: Check extraction success and update inventory snapshot
+        self._check_extraction_success(state, obs)
+
+        # Step 2: Determine what resources we still need
+        needed_resources = self._get_needed_resources(state)
+
+        # Step 3: Handle imbalanced inventory (have some but not all resources)
+        if self._has_imbalanced_inventory(state, needed_resources):
+            result = self._search_for_missing_resources(state, obs, needed_resources)
+            if result:
+                return result
+
+        # Get recipe requirements for later use
+        recipe_carbon = state.discovery.heart_recipe.get("carbon", 1) if state.discovery.heart_recipe else 1
+        recipe_oxygen = state.discovery.heart_recipe.get("oxygen", 1) if state.discovery.heart_recipe else 1
+        recipe_germanium = state.discovery.heart_recipe.get("germanium", 1) if state.discovery.heart_recipe else 1
+        recipe_silicon = state.discovery.heart_recipe.get("silicon", 1) if state.discovery.heart_recipe else 1
 
         # Check if ALL resources are collected
-        if not carbon_needed and not oxygen_needed and not germanium_needed and not silicon_needed:
+        if not any(needed_resources.values()):
             # Should have already transitioned to ASSEMBLE phase
             self._logger.warning(
                 f"  🎉 ALL RESOURCES GATHERED! C:{state.carbon}/{recipe_carbon} O:{state.oxygen}/{recipe_oxygen} "
@@ -1349,7 +1796,7 @@ class PhaseExecutor:
         # ASSEMBLER TETHERING: If we've discovered extractors for all resources and haven't seen
         # assembler in a while, navigate back toward assembler area to prevent wandering too far.
         # This is critical for ensuring we can find the assembler when gathering is complete.
-        resources_complete = sum([not carbon_needed, not oxygen_needed, not germanium_needed, not silicon_needed])
+        resources_complete = sum([not needed_resources[k] for k in needed_resources])
         total_gathered = state.carbon + state.oxygen + state.germanium + state.silicon
         total_needed = recipe_carbon + recipe_oxygen + recipe_germanium + recipe_silicon
         gathering_progress = total_gathered / max(1, total_needed)
@@ -1363,14 +1810,7 @@ class PhaseExecutor:
             "silicon": len(self.map_manager.silicon_extractors),
         }
         have_all_extractors_discovered = all(
-            extractor_counts.get(r, 0) > 0
-            for r, needed in [
-                ("carbon", carbon_needed),
-                ("oxygen", oxygen_needed),
-                ("germanium", germanium_needed),
-                ("silicon", silicon_needed),
-            ]
-            if needed  # Only check resources we still need
+            extractor_counts.get(r, 0) > 0 for r, needed in needed_resources.items() if needed
         )
 
         # Check if we have a claim we're working on (resource_claims is keyed by position)
@@ -1453,33 +1893,24 @@ class PhaseExecutor:
 
         # STUCK DETECTION: If agent has 3/4 resources but missing one for extended period, force exploration
         # IMPORTANT: Don't trigger if agent is actively working on a partial resource (e.g., Si:15/30)
-        # Note: resources_complete is already calculated above for tethering logic
         if resources_complete >= 3:
             # Check if agent has a valid claim for the incomplete resource
-            # If so, agent is actively working on completion (multi-extraction) - don't interrupt!
             has_valid_claim_for_partial = False
-            if carbon_needed:
-                missing_resource = "carbon"
-            elif oxygen_needed:
-                missing_resource = "oxygen"
-            elif germanium_needed:
-                missing_resource = "germanium"
-            else:  # silicon_needed
-                missing_resource = "silicon"
+            missing_resource = next((k for k, v in needed_resources.items() if v), None)
 
             # Check if agent has a claim on an extractor for the missing resource
-            for claim in state.resource_claims.values():
-                if claim.agent_id == state.agent_id:
-                    claimed_resource = claim.resource_type.replace("_a", "")
-                    if claimed_resource == missing_resource:
-                        has_valid_claim_for_partial = True
-                        break
+            if missing_resource:
+                for claim in state.resource_claims.values():
+                    if claim.agent_id == state.agent_id:
+                        claimed_resource = claim.resource_type.replace("_a", "")
+                        if claimed_resource == missing_resource:
+                            has_valid_claim_for_partial = True
+                            break
 
             if state.partial_resources_since_step == 0:
                 state.partial_resources_since_step = state.step_count
             elif state.step_count - state.partial_resources_since_step > 100 and not has_valid_claim_for_partial:
                 # Only trigger if NO valid claim (agent isn't actively extracting) AND 100+ steps
-                # 100 steps allows for extractor cooldowns and multi-extraction resources
                 steps_stuck = state.step_count - state.partial_resources_since_step
                 self._logger.warning(
                     f"  ⚠️ STUCK: Have 3/4 resources for {steps_stuck} steps without active claim! "
@@ -1495,140 +1926,10 @@ class PhaseExecutor:
         else:
             state.partial_resources_since_step = 0  # Reset when making progress
 
-        # INTELLIGENT RESOURCE PRIORITIZATION:
-        # 1. Resources we have ZERO of (critical - prevents getting stuck with unbalanced inventory)
-        # 2. Resources we need more of (by deficit amount)
-        # 3. Consider scarcity (prefer abundant resources to reduce agent conflicts)
-        target_extractors = []
+        # Step 4: Select target extractor based on intelligent prioritization
+        target_extractors, resource_priority = self._select_target_extractor(state, needed_resources)
 
-        # Calculate deficit for each resource
-        resource_deficits = []
-        if carbon_needed:
-            deficit = recipe_carbon - state.carbon
-            resource_deficits.append(("carbon", deficit, state.carbon))
-        if oxygen_needed:
-            deficit = recipe_oxygen - state.oxygen
-            resource_deficits.append(("oxygen", deficit, state.oxygen))
-        if germanium_needed:
-            deficit = recipe_germanium - state.germanium
-            resource_deficits.append(("germanium", deficit, state.germanium))
-        if silicon_needed:
-            deficit = recipe_silicon - state.silicon
-            resource_deficits.append(("silicon", deficit, state.silicon))
-
-        # SMART PRIORITY (with exploration awareness):
-        # 1. HIGHEST: Resources with 0 discovered extractors - MUST explore first!
-        # 2. Resources partially gathered (have >0 but <needed) - finish these
-        # 3. Resources we have ZERO of with known extractors - by deficit
-        #
-        # CRITICAL: If we don't have extractors for a needed resource, we MUST explore
-        # for it before spending time gathering other resources!
-        undiscovered_resources = []  # No extractors found yet - need to explore!
-        partial_inventory = []  # Have some but not enough - finish these first!
-        zero_inventory = []  # Have 0 with known extractors
-
-        # Get extractor counts for each resource type
-        extractor_counts = {
-            "carbon": len(self.map_manager.carbon_extractors),
-            "oxygen": len(self.map_manager.oxygen_extractors),
-            "germanium": len(self.map_manager.germanium_extractors),
-            "silicon": len(self.map_manager.silicon_extractors),
-        }
-
-        for resource_type, deficit, current in resource_deficits:
-            has_extractors = extractor_counts.get(resource_type, 0) > 0
-
-            if not has_extractors:
-                # NO extractors discovered - MUST explore first!
-                undiscovered_resources.append((resource_type, deficit, current))
-            elif current > 0:
-                # Already started gathering this resource - prioritize finishing it
-                partial_inventory.append((resource_type, deficit, current))
-            else:
-                # Haven't started yet but have extractors
-                zero_inventory.append((resource_type, deficit, current))
-
-        # Sort each category:
-        # - Undiscovered: smallest deficit first (easier to complete after discovery)
-        undiscovered_resources.sort(key=lambda x: x[1])
-        # - Partial: smallest deficit first (finish what we started)
-        partial_inventory.sort(key=lambda x: x[1])
-        # - Zero with known extractors: largest deficit first
-        zero_inventory.sort(key=lambda x: x[1], reverse=True)
-
-        # Build final priority: explore for undiscovered first, then partials, then zeros
-        # This ensures we don't spend all time gathering silicon when we don't know where oxygen is!
-        resource_priority = (
-            [r[0] for r in undiscovered_resources] + [r[0] for r in partial_inventory] + [r[0] for r in zero_inventory]
-        )
-
-        if undiscovered_resources:
-            self._logger.warning(
-                f"  ⚠️  UNDISCOVERED RESOURCES: {[r[0] for r in undiscovered_resources]} - exploration needed!"
-            )
-
-        self._logger.debug(
-            f"  🎯 RESOURCE PRIORITY: {resource_priority} "
-            f"(inventory: C:{state.carbon}/{recipe_carbon} O:{state.oxygen}/{recipe_oxygen} "
-            f"G:{state.germanium}/{recipe_germanium} Si:{state.silicon}/{recipe_silicon})"
-        )
-
-        # Find unclaimed extractors for ALL needed resource types
-        # Filter out recently blocked extractors (blocked within last 100 steps)
-        for resource_type in resource_priority:
-            unclaimed = self.team_coordinator.get_unclaimed_extractors(state, resource_type)
-            for extractor in unclaimed:
-                if extractor.resource_type in (resource_type, f"{resource_type}_a"):
-                    # INTELLIGENT EXTRACTION: Check if extractor can be revisited
-                    if extractor.position in state.discovery.used_extractors:
-                        # Check if this extractor is scheduled for revisit and ready
-                        if extractor.position in state.discovery.extractors_to_revisit:
-                            revisit_info = state.discovery.extractors_to_revisit[extractor.position]
-                            if state.step_count >= revisit_info.revisit_after_step:
-                                # Ready to revisit! Remove from used list
-                                state.discovery.used_extractors.discard(extractor.position)
-                                del state.discovery.extractors_to_revisit[extractor.position]
-                                self._logger.info(
-                                    f"  ♻️  REVISIT: Extractor at {extractor.position} ({resource_type}) "
-                                    f"ready after {state.step_count - revisit_info.revisit_after_step + 500} "
-                                    f"step cooldown"
-                                )
-                            else:
-                                # Not ready yet - skip for now
-                                continue
-                        else:
-                            # Marked as used but no revisit scheduled - skip permanently
-                            continue
-
-                    # Skip if this extractor was recently blocked
-                    if extractor.position in state.discovery.blocked_extractors:
-                        blocked_step = state.discovery.blocked_extractors[extractor.position]
-                        if state.step_count - blocked_step < 100:
-                            continue  # Skip recently blocked extractors
-                        else:
-                            # Unblock after 100 steps
-                            DiscoveryStateManager.unblock_extractor(state.discovery, extractor.position)
-
-                    # CRITICAL FIX: Don't skip extractors with cooldown!
-                    # On machina_1, all extractors show cooldown=255 (likely initialization issue)
-                    # Instead of skipping, just deprioritize them
-                    # The environment will reject the use action if truly on cooldown
-                    # Note: We log cooldown for debugging but still try to use the extractor
-                    if extractor.cooldown_remaining > 100:
-                        self._logger.debug(
-                            f"  ⚠️  Extractor at {extractor.position} shows high "
-                            f"cooldown={extractor.cooldown_remaining}, will try anyway"
-                        )
-
-                    # Extractors are non-traversable - agents use them from ADJACENT cells
-                    # Don't block extractors near walls, they're valid targets
-
-                    target_extractors.append(extractor)
-
-        # If we found extractors for multiple resource types, prioritize by distance
-        # This makes gathering adaptive: claim whatever we find first!
-
-        # If we have a claimed extractor, check if we still need that resource
+        # Step 5: Navigate to claimed extractor if we have one
         my_claim = None
         for claim in state.resource_claims.values():
             if claim.agent_id == state.agent_id:
@@ -1644,7 +1945,6 @@ class PhaseExecutor:
 
             if current_amount >= needed_amount:
                 # MULTI-AGENT COORDINATION: Release claim so teammates can use this extractor
-                # We have enough of this resource - let others claim it
                 if my_claim.extractor_position in state.resource_claims:
                     del state.resource_claims[my_claim.extractor_position]
                 self._logger.info(
@@ -1653,156 +1953,9 @@ class PhaseExecutor:
                 )
                 my_claim = None
 
+        # Step 6: Navigate to extractor or handle extraction
         if my_claim:
-            # Navigate to our claimed extractor
-            extractor_pos = my_claim.extractor_position
-            current_pos = (state.row, state.col)
-
-            # Calculate Manhattan distance to extractor
-            distance = abs(current_pos[0] - extractor_pos[0]) + abs(current_pos[1] - extractor_pos[1])
-
-            if distance == 0:
-                # We're ON the extractor - NOOP to continue extraction cycle
-                # INTELLIGENT EXTRACTION: Track attempts to detect exhausted extractors
-                attempts = state.discovery.extraction_attempts.get(extractor_pos, 0)
-
-                # IMPROVED: Be more patient with extractors - they have cooldowns between uses
-                # Use 20 attempts instead of 5 to allow for cooldown periods
-                # The inventory check at the start of do_gather() will reset this counter on success
-                if attempts >= 20:
-                    # Extractor has long cooldown or is temporarily exhausted
-                    # Schedule for revisit after 500 steps instead of marking permanently used
-                    resource_type = my_claim.resource_type.replace("_a", "") if my_claim else "unknown"
-                    revisit_step = state.step_count + 500
-                    DiscoveryStateManager.add_extractor_to_revisit(
-                        state.discovery,
-                        extractor_pos,
-                        ExtractorRevisit(
-                            position=extractor_pos,
-                            resource_type=resource_type,
-                            revisit_after_step=revisit_step,
-                        ),
-                    )
-                    DiscoveryStateManager.mark_extractor_used(state.discovery, extractor_pos)
-                    if extractor_pos in state.resource_claims:
-                        del state.resource_claims[extractor_pos]
-                    DiscoveryStateManager.clear_extraction_attempts(state.discovery, extractor_pos)
-                    self._logger.warning(
-                        f"  ⏰ COOLDOWN: Extractor at {extractor_pos} ({resource_type}) has long cooldown, "
-                        f"scheduled for revisit in 500 steps (step {revisit_step})"
-                    )
-                    return "noop", f"released_exhausted_extractor_{extractor_pos}"
-
-                # Increment attempt counter (will be reset on successful extraction)
-                DiscoveryStateManager.record_extraction_attempt(state.discovery, extractor_pos)
-
-                return (
-                    "noop",
-                    f"extracting_{my_claim.resource_type}_from_{extractor_pos}_attempt_{attempts + 1}",
-                )
-            elif distance == 1:
-                # We're ADJACENT to the extractor - MOVE INTO it to extract
-                # In cogames, you extract by walking into the extractor cell
-                action = move_into_cell(state, extractor_pos, move_deltas=self.move_deltas)
-                state.using_object_this_step = True  # Prevent position update
-                return (
-                    action.name,
-                    f"moving_into_extractor_{extractor_pos}_to_extract_{my_claim.resource_type}",
-                )
-            else:
-                # Navigate ADJACENT to the extractor (agents use extractors from adjacent cells)
-                action_obj = self.pathfinding_manager.navigate_to_position(state, extractor_pos, reach_adjacent=True)
-                if action_obj:
-                    action_name = action_obj.name
-                    # Check for teammate collision
-                    target_pos = self._get_target_pos(current_pos, action_name)
-                    if target_pos and self.team_coordinator.will_collide_with_teammate(state, target_pos, 1):
-                        # Try alternative direction
-                        alt_action = self._get_alternative_direction(state, extractor_pos, action_name)
-                        if alt_action:
-                            return (
-                                alt_action,
-                                "navigate_to_claimed_extractor_avoiding_teammate",
-                            )
-                    # Navigation succeeding - reset failure counter
-                    state.nav.current_claim_nav_failures = 0
-                    state.nav.last_claim_position = extractor_pos
-                    return action_name, f"navigate_to_claimed_extractor_{extractor_pos}"
-                else:
-                    # Path blocked - TRY OBSERVATION-BASED NAVIGATION FIRST!
-                    # On large maps with position drift, the stored extractor coordinates might be wrong
-                    # Use observation to search for the extractor visually
-                    self._logger.warning(
-                        f"  🔍 PATHFINDING FAILED to {extractor_pos}: trying observation-based navigation"
-                    )
-
-                    # Try to find this type of extractor in the current observation
-                    obs_action, obs_reason = self._immediate_observation_move(
-                        state, obs, f"obs_search_for_{my_claim.resource_type}_extractor"
-                    )
-                    if obs_action and obs_action != "noop":
-                        # Found a valid move using observation - use it instead of giving up
-                        self._logger.info(f"  ✅ OBS NAV: {obs_reason}")
-                        return obs_action, obs_reason
-
-                    # Path blocked - track failures for THIS specific claim if obs nav didn't help
-                    # DEBUG: Log why pathfinding failed
-                    import logging
-
-                    logger = logging.getLogger("HarvestPolicy")
-                    logger.info(
-                        f"  ⚠️  PATH BLOCKED to {extractor_pos} from {current_pos}, "
-                        f"distance={abs(extractor_pos[0] - current_pos[0]) + abs(extractor_pos[1] - current_pos[1])}"
-                    )
-
-                    if state.nav.last_claim_position != extractor_pos:
-                        # New claim - reset counter
-                        state.nav.current_claim_nav_failures = 0
-                        state.nav.last_claim_position = extractor_pos
-
-                    state.nav.current_claim_nav_failures += 1
-
-                    # Only release claim after consecutive failures to avoid vibe thrashing
-                    if state.nav.current_claim_nav_failures >= RecoveryThresholds.FAILED_MOVES_CONCERN:
-                        # Multiple failures - release claim and mark blocked
-                        failure_count = state.nav.current_claim_nav_failures
-                        if extractor_pos in state.resource_claims:
-                            del state.resource_claims[extractor_pos]
-
-                        # Track how many times this extractor has been blocked
-                        block_count = state.discovery.extractor_block_count.get(extractor_pos, 0) + 1
-                        state.discovery.extractor_block_count[extractor_pos] = block_count
-
-                        if block_count >= 3:
-                            # Extractor has been blocked 3+ times - permanently mark as inaccessible
-                            DiscoveryStateManager.mark_extractor_used(state.discovery, extractor_pos)
-                            self._logger.warning(
-                                f"  🚫 PERMANENTLY BLOCKED: Extractor at {extractor_pos} blocked {block_count} times, "
-                                f"marking as permanently inaccessible"
-                            )
-                        else:
-                            # Temporarily block (will unblock after 100 steps)
-                            DiscoveryStateManager.mark_extractor_blocked(
-                                state.discovery, extractor_pos, state.step_count
-                            )
-                            self._logger.warning(
-                                f"  ⏸️  TEMP BLOCKED: Extractor at {extractor_pos} blocked (attempt {block_count}/3)"
-                            )
-
-                        state.nav.current_claim_nav_failures = 0
-                        state.nav.last_claim_position = None
-                        # Don't sit still - move using observation
-                        action_name, reason = self._immediate_observation_move(
-                            state, obs, f"released_claim_after_{failure_count}_failures"
-                        )
-                        return action_name, reason
-                    else:
-                        # Pathfinding failed - don't sit still, move using observation
-                        # The agent can ALWAYS move - don't wait for counters
-                        action_name, reason = self._immediate_observation_move(
-                            state, obs, f"claimed_extractor_path_blocked_{state.nav.current_claim_nav_failures}"
-                        )
-                        return action_name, reason
+            return self._navigate_to_extractor(state, obs, my_claim)
 
         # No current claim - use intelligent selector to find best extractor
         if target_extractors:
@@ -2037,19 +2190,24 @@ class PhaseExecutor:
 
         # 3. No active commitment - choose a NEW strategy and commit to it
         # CRITICAL FIX: When we have undiscovered resources, use SYSTEMATIC SEARCH instead of frontier exploration
-        # Frontier exploration keeps returning to the same boundary cells, never expanding outward effectively
-        # Systematic search (expanding spiral) guarantees coverage of larger area to find extractors
-        # BUT: If energy is low, prioritize gathering discovered resources over exploring for undiscovered ones
+        # Check which resources have no discovered extractors
+        undiscovered_resources = []
+        for resource_name, needed in needed_resources.items():
+            if needed:
+                extractor_count = len(getattr(self.map_manager, f"{resource_name}_extractors", []))
+                if extractor_count == 0:
+                    undiscovered_resources.append(resource_name)
+
         energy_threshold = 70  # Don't explore below this energy level
         if undiscovered_resources and state.energy > energy_threshold:
-            resource_names = [r[0] for r in undiscovered_resources]
-            self._logger.info(f"  🔍 SYSTEMATIC SEARCH: Using expanding spiral to find extractors for {resource_names}")
+            self._logger.info(
+                f"  🔍 SYSTEMATIC SEARCH: Using expanding spiral to find extractors for {undiscovered_resources}"
+            )
             return self._systematic_search_pattern(state, obs, "exploring_for_undiscovered_extractors")
         elif undiscovered_resources:
             # Energy is low - skip exploring for undiscovered and focus on gathering discovered resources
-            resource_names = [r[0] for r in undiscovered_resources]
             self._logger.warning(
-                f"  ⚠️ LOW ENERGY ({state.energy}): Skipping search for undiscovered resources {resource_names} "
+                f"  ⚠️ LOW ENERGY ({state.energy}): Skipping search for undiscovered resources {undiscovered_resources} "
                 f"to focus on gathering discovered resources"
             )
 
@@ -2072,7 +2230,7 @@ class PhaseExecutor:
 
         # 5. Last resort: try random exploration if we need resources
         # This helps escape dead-ends when pathfinding fails
-        if carbon_needed or oxygen_needed or germanium_needed or silicon_needed:
+        if any(needed_resources.values()):
             # Try each direction to find one that works
             directions = ["north", "south", "east", "west"]
             self._rng.shuffle(directions)

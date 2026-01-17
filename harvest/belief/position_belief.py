@@ -122,7 +122,7 @@ class PositionBelief:
         self.mean_col += dc
 
         # Add motion uncertainty (variance grows)
-        motion_variance = motion_noise ** 2
+        motion_variance = motion_noise**2
         self.variance_row += motion_variance
         self.variance_col += motion_variance
 
@@ -158,7 +158,7 @@ class PositionBelief:
         # Compute innovation (difference between observation and prediction)
         innovation_row = observed_row - self.mean_row
         innovation_col = observed_col - self.mean_col
-        innovation_distance = math.sqrt(innovation_row ** 2 + innovation_col ** 2)
+        innovation_distance = math.sqrt(innovation_row**2 + innovation_col**2)
 
         # Outlier rejection: reject observations too far from current belief
         # Use 3-sigma rule: reject if innovation > 3 * sqrt(prior_var + obs_var)
@@ -227,7 +227,7 @@ class PositionBelief:
             pf_uncertainty: Particle filter uncertainty (std dev in cells)
         """
         # Particle filter is less reliable, use higher observation variance
-        pf_variance = max(pf_uncertainty ** 2, 4.0)  # At least 2 cells std
+        pf_variance = max(pf_uncertainty**2, 4.0)  # At least 2 cells std
 
         # Compute Kalman update (same as triangulation but with less trust)
         kalman_gain_row = self.variance_row / (self.variance_row + pf_variance)

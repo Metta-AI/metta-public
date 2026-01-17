@@ -29,13 +29,15 @@ from mettagrid.simulator.interface import AgentObservation
 from mettagrid.simulator.simulator import Simulation
 
 from .adaptation import AdaptiveThresholds, MissionAdapter
-from .belief import BeliefUpdater
 from .constants import (
     DIRECTION_DELTAS,
+    ConfigurationDefaults,
     DeadEndThresholds,
+    FeatureNames,
     ParticleFilterParams,
     PhaseTimeouts,
     PositionTrackingThresholds,
+    PositionValidationThresholds,
     RecoveryThresholds,
 )
 from .coordination import VibeProtocol
@@ -54,13 +56,13 @@ from .oscillation_detector import OscillationDetector
 from .particle_filter import LandmarkObservation, ParticleFilterLocalizer, Position
 from .pathfinding_fast import PathCache
 from .pathfinding_manager import PathfindingManager
-from .phase_executor import PhaseExecutor
+from .phase_executor import PhaseExecutor, PhaseExecutorConfig
 from .phase_manager import PhaseManager
 from .planning import HTNPlanner
 
 # Import newly refactored managers
 from .position_tracker import PositionTracker
-from .recovery_unified import RecoveryController
+from .recovery import RecoveryController
 from .resources import ResourceManager
 
 # Import state definitions (separate module to avoid circular imports)
@@ -110,12 +112,12 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             "agent:group": "agent_group",
             "agent:frozen": "agent_frozen",
         }
-        self._protocol_input_prefix = "protocol_input:"
-        self._protocol_output_prefix = "protocol_output:"
+        self._protocol_input_prefix = FeatureNames.PROTOCOL_INPUT_PREFIX
+        self._protocol_output_prefix = FeatureNames.PROTOCOL_OUTPUT_PREFIX
 
         # Logging control - set to False during evaluation to reduce I/O overhead
         self._verbose = True
-        self._log_every_n_steps = 100
+        self._log_every_n_steps = ConfigurationDefaults.LOG_EVERY_N_STEPS
 
         # Set up logging
         self._logger = logging.getLogger(f"HarvestPolicy.Agent{agent_id}")
@@ -123,7 +125,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._logger.handlers.clear()
 
         if self._verbose:
-            fh = logging.FileHandler("harvest_detailed.log", mode="w")
+            fh = logging.FileHandler(ConfigurationDefaults.LOG_FILE_NAME, mode=ConfigurationDefaults.LOG_FILE_MODE)
             fh.setLevel(logging.DEBUG)
             formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
             fh.setFormatter(formatter)
@@ -151,10 +153,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self.station_finder: StationFinder
         self.pathfinding_manager: PathfindingManager
         self.phase_executor: PhaseExecutor
-
-        # Belief system - probabilistic state for uncertain quantities
-        # Tracks position and object locations with confidence levels
-        self.belief_updater = BeliefUpdater(self._obs_hr, self._obs_wr, self._logger)
 
         # Unified recovery controller (Phase 2 refactoring)
         # Runs alongside existing recovery systems for gradual migration
@@ -260,18 +258,19 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         )
 
         # Initialize PhaseExecutor now that we have map_manager
-        self.phase_executor = PhaseExecutor(
-            self.station_finder,
-            self.pathfinding_manager,
-            self.team_coordinator,
-            self._tag_names,
-            self.map_manager,
-            self.exploration,
-            self.deadend_manager,
-            self._move_deltas,
-            self._rng,  # Pass deterministic RNG
-            self._logger,
+        executor_config = PhaseExecutorConfig(
+            station_finder=self.station_finder,
+            pathfinding_manager=self.pathfinding_manager,
+            team_coordinator=self.team_coordinator,
+            tag_names=self._tag_names,
+            map_manager=self.map_manager,
+            exploration_manager=self.exploration,
+            deadend_manager=self.deadend_manager,
+            move_deltas=self._move_deltas,
+            rng=self._rng,
+            logger=self._logger,
         )
+        self.phase_executor = PhaseExecutor(executor_config)
 
         self._logger.info(f"  MAP: Initialized {map_size}x{map_size} map")
 
@@ -346,31 +345,39 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 # Map says FREE/STATION but observation shows WALL - mismatch!
                 mismatches += 1
 
-        # If we checked at least 3 walls and have significant mismatches, position is wrong
-        if total_walls_checked >= 3:
+        # If we checked at least MIN_WALLS_TO_CHECK and have significant mismatches, position is wrong
+        if total_walls_checked >= PositionValidationThresholds.MIN_WALLS_TO_CHECK:
             mismatch_ratio = mismatches / total_walls_checked if total_walls_checked > 0 else 0.0
 
-            if mismatch_ratio > 0.5:
+            if mismatch_ratio >= PositionValidationThresholds.MISMATCH_RATIO_SEVERE:
                 # More than 50% of walls don't match - position is definitely wrong!
                 old_conf = state.belief.position.confidence
-                state.belief.position.confidence = max(0.0, state.belief.position.confidence * 0.1)
+                state.belief.position.confidence = max(
+                    0.0,
+                    state.belief.position.confidence * PositionValidationThresholds.CONFIDENCE_PENALTY_SEVERE,
+                )
                 self._logger.warning(
                     f"  🚨 POSITION VALIDATION FAILED: {mismatches}/{total_walls_checked} walls mismatch "
                     f"at believed pos ({believed_r}, {believed_c}). "
                     f"Confidence {old_conf:.2f} -> {state.belief.position.confidence:.2f}"
                 )
-            elif mismatch_ratio > 0.25:
+            elif mismatch_ratio >= PositionValidationThresholds.MISMATCH_RATIO_CONCERNING:
                 # 25-50% mismatch - position may be slightly off
                 old_conf = state.belief.position.confidence
-                state.belief.position.confidence = max(0.0, state.belief.position.confidence * 0.5)
+                state.belief.position.confidence = max(
+                    0.0,
+                    state.belief.position.confidence * PositionValidationThresholds.CONFIDENCE_PENALTY_MODERATE,
+                )
                 self._logger.debug(
                     f"  ⚠️  Position validation uncertain: {mismatches}/{total_walls_checked} walls mismatch. "
                     f"Confidence {old_conf:.2f} -> {state.belief.position.confidence:.2f}"
                 )
             else:
                 # Good match - position seems correct, maintain or slightly boost confidence
-                if matches >= 3:
-                    state.belief.position.confidence = min(1.0, state.belief.position.confidence * 1.05)
+                if matches >= PositionValidationThresholds.MIN_WALLS_TO_CHECK:
+                    state.belief.position.confidence = min(
+                        1.0, state.belief.position.confidence * PositionValidationThresholds.CONFIDENCE_BOOST
+                    )
                     self._logger.debug(
                         f"  ✅ Position validated: {matches}/{total_walls_checked} walls match, "
                         f"conf={state.belief.position.confidence:.2f}"
@@ -902,71 +909,252 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         NavigationStateManager.end_recovery(state.nav)
         NavigationStateManager.clear_cached_path(state.nav)
 
-    def _detect_and_handle_nav_failures(
-        self, state: HarvestState, current_pos: tuple[int, int]
-    ) -> Optional[tuple[Action, HarvestState]]:
-        """Detect navigation failures and handle recovery.
+    def _detect_oscillation(self, state: HarvestState) -> bool:
+        """Detect oscillation patterns in navigation.
 
-        Detects:
-        - Oscillation loops
-        - Stuck in small area
-        - Stationary for too long
+        Returns True if agent is oscillating (loop, small area, or stationary).
+        Only detects if not already in recovery and not intentionally using objects.
 
-        If desperate recovery (random walk) is needed, returns an action.
-        Otherwise returns None and the caller continues normal processing.
+        Args:
+            state: Agent state
+
+        Returns:
+            True if oscillation detected, False otherwise
+        """
+        # Skip detection if already in recovery mode OR if intentionally stationary
+        if state.nav.nav_failure_recovery_active or state.using_object_this_step:
+            return False
+
+        # Check all oscillation patterns
+        return (
+            self.oscillation_detector.detect_nav_failure_loop(state)
+            or self.oscillation_detector.detect_nav_failure_small_area(state)
+            or self.oscillation_detector.detect_nav_failure_stationary(state)
+        )
+
+    def _detect_stationary(self, state: HarvestState, current_pos: tuple[int, int]) -> int:
+        """Detect if agent isn't moving (same position repeatedly).
 
         Args:
             state: Agent state
             current_pos: Current agent position
 
         Returns:
-            Optional action/state tuple if desperate recovery triggered, else None
+            Count of how many times current position appears in position history
         """
-        # Periodically clear dead-end positions (they can become valid when new areas explored)
-        if state.step_count % DeadEndThresholds.CLEAR_INTERVAL == 0 and len(state.nav.dead_end_positions) > 0:
-            cleared_count = len(state.nav.dead_end_positions)
-            state.nav.dead_end_positions.clear()
-            self._logger.info(f"  ♻️  CLEARED {cleared_count} dead-end positions at step {state.step_count}")
+        return sum(1 for pos in state.nav.position_history if pos == current_pos)
 
-        # Detect and handle navigation failures (oscillation, small area, stationary)
-        # Skip detection if already in recovery mode OR if intentionally stationary
-        if not state.nav.nav_failure_recovery_active and not state.using_object_this_step:
-            nav_failing = (
-                self.oscillation_detector.detect_nav_failure_loop(state)
-                or self.oscillation_detector.detect_nav_failure_small_area(state)
-                or self.oscillation_detector.detect_nav_failure_stationary(state)
+    def _detect_stuck_in_small_area(self, state: HarvestState) -> bool:
+        """Detect if agent is stuck without making progress.
+
+        Checks if agent has been stuck for 100+ steps in GATHER phase without
+        inventory changes and not waiting at an extractor.
+
+        Args:
+            state: Agent state
+
+        Returns:
+            True if stuck in small area without progress, False otherwise
+        """
+        if state.nav.total_steps_without_motion <= 100:
+            return False
+
+        if state.phase != HarvestPhase.GATHER:
+            return False
+
+        # Check if inventory changed recently (successful extraction)
+        total_inventory = state.carbon + state.oxygen + state.germanium + state.silicon
+        inventory_changed = total_inventory != state._last_total_inventory
+        state._last_total_inventory = total_inventory
+
+        # Check if agent is on an extractor position waiting for extraction
+        agent_pos = (state.row, state.col)
+        on_claimed_extractor = False
+        for claim in state.resource_claims.values():
+            if claim.agent_id == state.agent_id and claim.extractor_position == agent_pos:
+                on_claimed_extractor = True
+                break
+
+        # Stuck if no inventory change AND not at an extractor
+        if not inventory_changed and not on_claimed_extractor:
+            return True
+
+        # Not stuck - agent is legitimately waiting at extractor
+        if on_claimed_extractor and state.nav.total_steps_without_motion % 50 == 1:
+            self._logger.debug(
+                f"  ⏳ WAITING: At extractor {agent_pos} for {state.nav.total_steps_without_motion} steps, "
+                f"inventory={total_inventory} (waiting for extraction)"
             )
-            if nav_failing:
-                if not state.nav.nav_failure_recovery_active:
-                    # First time detecting navigation failure - start the recovery timer
-                    self._logger.warning(f"  ⚠️ NAV FAILURE/OSCILLATION DETECTED at step {state.step_count}")
-                    NavigationStateManager.start_recovery(state.nav, state.step_count)
-                # Clear cached paths and resource claims to force fresh navigation
-                NavigationStateManager.clear_cached_path(state.nav)
-                # Blacklist claimed extractors before clearing to avoid reclaiming unreachable ones
-                all_known_extractors = (
-                    len(self.map_manager.carbon_extractors)
-                    + len(self.map_manager.oxygen_extractors)
-                    + len(self.map_manager.germanium_extractors)
-                    + len(self.map_manager.silicon_extractors)
-                )
-                # Only blacklist if we have at least 2 extractors
-                if all_known_extractors >= 2:
-                    for pos in list(state.resource_claims.keys()):
-                        # SHORT BLACKLIST: 20 steps to try alternatives before retrying
-                        DiscoveryStateManager.blacklist_extractor(state.discovery, pos, state.step_count)
-                        self._logger.warning(f"  🚫 BLACKLISTED: Extractor at {pos} (blacklisted for 20 steps)")
-                else:
-                    self._logger.warning(
-                        f"  ⚠️ NOT BLACKLISTING: Only {all_known_extractors} extractor(s) known, need to explore more"
-                    )
-                # Release all resource claims to allow trying different extractors
-                state.resource_claims.clear()
-                if self._should_log_this_step(state):
-                    self._logger.debug("  NAV FAILURE: Cleared cached paths and resource claims")
 
-        # Position-based navigation failure detection - be less aggressive
-        same_position_count = sum(1 for pos in state.nav.position_history if pos == current_pos)
+        return False
+
+    def _handle_oscillation_recovery(self, state: HarvestState) -> None:
+        """Handle oscillation recovery by clearing paths and blacklisting extractors.
+
+        Args:
+            state: Agent state
+        """
+        if not state.nav.nav_failure_recovery_active:
+            # First time detecting navigation failure - start the recovery timer
+            self._logger.warning(f"  ⚠️ NAV FAILURE/OSCILLATION DETECTED at step {state.step_count}")
+            NavigationStateManager.start_recovery(state.nav, state.step_count)
+
+        # Clear cached paths and resource claims to force fresh navigation
+        NavigationStateManager.clear_cached_path(state.nav)
+
+        # Blacklist claimed extractors before clearing to avoid reclaiming unreachable ones
+        all_known_extractors = (
+            len(self.map_manager.carbon_extractors)
+            + len(self.map_manager.oxygen_extractors)
+            + len(self.map_manager.germanium_extractors)
+            + len(self.map_manager.silicon_extractors)
+        )
+
+        # Only blacklist if we have at least 2 extractors
+        if all_known_extractors >= 2:
+            for pos in list(state.resource_claims.keys()):
+                # SHORT BLACKLIST: 20 steps to try alternatives before retrying
+                DiscoveryStateManager.blacklist_extractor(state.discovery, pos, state.step_count)
+                self._logger.warning(f"  🚫 BLACKLISTED: Extractor at {pos} (blacklisted for 20 steps)")
+        else:
+            self._logger.warning(
+                f"  ⚠️ NOT BLACKLISTING: Only {all_known_extractors} extractor(s) known, need to explore more"
+            )
+
+        # Release all resource claims to allow trying different extractors
+        state.resource_claims.clear()
+        if self._should_log_this_step(state):
+            self._logger.debug("  NAV FAILURE: Cleared cached paths and resource claims")
+
+    def _handle_stationary_recovery(self, state: HarvestState) -> Optional[tuple[Action, HarvestState]]:
+        """Handle stationary recovery (agent not moving for extended period).
+
+        This includes nuclear recovery for severe cases and random walk for desperate cases.
+
+        Args:
+            state: Agent state
+
+        Returns:
+            Optional action/state tuple if immediate action needed, else None
+        """
+        # Activate recovery after LEVEL_1 steps without motion
+        if not state.nav.nav_failure_recovery_active:
+            self._logger.warning(
+                f"  ⚠️ NAV FAILURE: {state.nav.total_steps_without_motion} steps without motion, activating recovery"
+            )
+            NavigationStateManager.start_recovery(state.nav, state.step_count)
+
+        # NUCLEAR RECOVERY: If stuck for 50+ steps, force abandon current goal
+        # Don't trigger if agent is at an extractor (legitimately waiting for extraction)
+        if state.nav.total_steps_without_motion > 50:
+            agent_pos = (state.row, state.col)
+            on_claimed_extractor = False
+            for claim in state.resource_claims.values():
+                if claim.agent_id == state.agent_id and claim.extractor_position == agent_pos:
+                    on_claimed_extractor = True
+                    break
+
+            if not on_claimed_extractor:
+                # Agent is truly stuck (not legitimately waiting at extractor)
+                # Permanently block any claimed extractors - they're unreachable
+                for claim in list(state.resource_claims.values()):
+                    if claim.agent_id == state.agent_id:
+                        extractor_pos = claim.extractor_position
+                        # Permanently mark as inaccessible
+                        DiscoveryStateManager.mark_extractor_used(state.discovery, extractor_pos)
+                        self._logger.warning(
+                            f"  🚫 NUCLEAR: Stuck {state.nav.total_steps_without_motion} steps! "
+                            f"Permanently blocking unreachable extractor at {extractor_pos}"
+                        )
+
+                # Clear local map around agent to force re-exploration
+                agent_row, agent_col = state.row, state.col
+                clear_radius = 10
+                cleared_count = 0
+                for dr in range(-clear_radius, clear_radius + 1):
+                    for dc in range(-clear_radius, clear_radius + 1):
+                        check_r, check_c = agent_row + dr, agent_col + dc
+                        if 0 <= check_r < state.map_height and 0 <= check_c < state.map_width:
+                            # Reset cell to unknown (will be re-explored)
+                            if self.map_manager.grid[check_r][check_c] == MapCellType.WALL:
+                                self.map_manager.grid[check_r][check_c] = MapCellType.UNKNOWN
+                                cleared_count += 1
+
+                self._logger.warning(
+                    f"  🗺️  NUCLEAR: Cleared {cleared_count} cells in {clear_radius}-cell radius to force re-exploration"
+                )
+
+                # Clear all claims and paths
+                state.resource_claims.clear()
+                NavigationStateManager.clear_cached_path(state.nav)
+
+                # Clear dead-end markers
+                state.nav.dead_end_positions.clear()
+
+                # Force exploration for next 50 steps
+                state.exploration_forced_until_step = state.step_count + 50
+
+                # Reset stuck counter to avoid immediate re-trigger
+                state.nav.total_steps_without_motion = 0
+                NavigationStateManager.reset_failure_counters(state.nav)
+
+                # Force immediate movement using observation ground truth
+                directions: list[Literal["north", "south", "east", "west"]] = [
+                    "north",
+                    "south",
+                    "east",
+                    "west",
+                ]
+                self._rng.shuffle(directions)
+                for direction in directions:
+                    dr, dc = self._move_deltas.get(direction, (0, 0))
+                    test_r, test_c = state.row + dr, state.col + dc
+                    # Use OBSERVATION (state.occupancy), not corrupted map
+                    if (
+                        0 <= test_r < state.map_height
+                        and 0 <= test_c < state.map_width
+                        and state.occupancy[test_r][test_c] != CellType.OBSTACLE.value
+                    ):
+                        self._logger.warning(f"  🚀 NUCLEAR MOVE: Moving {direction} using observation (map corrupted)")
+                        action = Action(name=f"move_{direction}")
+                        state.last_action = action
+                        return action, state
+
+        # After LEVEL_3 steps, try random walk as desperate recovery
+        if state.nav.total_steps_without_motion > RecoveryThresholds.LEVEL_3_STEPS:
+            random_directions: list[Literal["north", "south", "east", "west"]] = [
+                "north",
+                "south",
+                "east",
+                "west",
+            ]
+            random_dir = self._rng.choice(random_directions)
+            dr, dc = self._move_deltas.get(random_dir, (0, 0))
+            test_r, test_c = state.row + dr, state.col + dc
+
+            # Check if random direction is valid (not into wall, in bounds)
+            if (
+                0 <= test_r < state.map_height
+                and 0 <= test_c < state.map_width
+                and state.occupancy[test_r][test_c] != CellType.OBSTACLE.value
+            ):
+                self._logger.warning(
+                    f"  🎲 DESPERATE: Random walk {random_dir} after "
+                    f"{state.nav.total_steps_without_motion} steps without motion"
+                )
+                action = Action(name=f"move_{random_dir}")
+                state.last_action = action
+                return action, state
+
+        return None
+
+    def _update_nav_failure_state(self, state: HarvestState, same_position_count: int) -> None:
+        """Update navigation failure state based on position detection.
+
+        Args:
+            state: Agent state
+            same_position_count: How many times current position appears in history
+        """
         if same_position_count >= RecoveryThresholds.SAME_POSITION_THRESHOLD:
             # Don't count recharging as navigation failure - agent intentionally stays at charger
             is_recharging = state.phase == HarvestPhase.RECHARGE
@@ -1000,150 +1188,57 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 else:
                     state.nav.forced_exploration_direction = None
 
-        # EXTREME STUCK RECOVERY: If stuck for 100+ steps WITHOUT making inventory progress
-        # Don't trigger if agent is waiting at extractor during cooldown (inventory will change soon)
-        if state.nav.total_steps_without_motion > 100 and state.phase == HarvestPhase.GATHER:
-            # Check if inventory changed recently (successful extraction)
-            total_inventory = state.carbon + state.oxygen + state.germanium + state.silicon
-            inventory_changed = total_inventory != state._last_total_inventory
-            state._last_total_inventory = total_inventory
+    def _detect_and_handle_nav_failures(
+        self, state: HarvestState, current_pos: tuple[int, int]
+    ) -> Optional[tuple[Action, HarvestState]]:
+        """Detect navigation failures and handle recovery.
 
-            # Check if agent is on an extractor position waiting for extraction
-            agent_pos = (state.row, state.col)
-            on_claimed_extractor = False
-            for claim in state.resource_claims.values():
-                if claim.agent_id == state.agent_id and claim.extractor_position == agent_pos:
-                    on_claimed_extractor = True
-                    break
+        Detects:
+        - Oscillation loops
+        - Stuck in small area
+        - Stationary for too long
 
-            if not inventory_changed and not on_claimed_extractor:
-                # Truly stuck - no progress for 100 steps AND not at an extractor
-                if state.nav.total_steps_without_motion % 100 == 1:
-                    self._logger.warning(
-                        f"  🚨 STUCK: {state.nav.total_steps_without_motion} steps without progress! "
-                        f"Releasing current claim"
-                    )
-                state.resource_claims.clear()
-                NavigationStateManager.clear_cached_path(state.nav)
-            elif on_claimed_extractor and state.nav.total_steps_without_motion % 50 == 1:
-                # Agent is at extractor waiting for extraction - log but don't interrupt
-                self._logger.debug(
-                    f"  ⏳ WAITING: At extractor {agent_pos} for {state.nav.total_steps_without_motion} steps, "
-                    f"inventory={total_inventory} (waiting for extraction)"
-                )
+        If desperate recovery (random walk) is needed, returns an action.
+        Otherwise returns None and the caller continues normal processing.
 
-        # Activate recovery after LEVEL_1 steps without motion, random walk after LEVEL_3
-        elif state.nav.total_steps_without_motion > RecoveryThresholds.LEVEL_1_STEPS:
-            if not state.nav.nav_failure_recovery_active:
+        Args:
+            state: Agent state
+            current_pos: Current agent position
+
+        Returns:
+            Optional action/state tuple if desperate recovery triggered, else None
+        """
+        # Periodically clear dead-end positions (they can become valid when new areas explored)
+        if state.step_count % DeadEndThresholds.CLEAR_INTERVAL == 0 and len(state.nav.dead_end_positions) > 0:
+            cleared_count = len(state.nav.dead_end_positions)
+            state.nav.dead_end_positions.clear()
+            self._logger.info(f"  ♻️  CLEARED {cleared_count} dead-end positions at step {state.step_count}")
+
+        # Detect oscillation patterns
+        oscillation_detected = self._detect_oscillation(state)
+        if oscillation_detected:
+            self._handle_oscillation_recovery(state)
+
+        # Detect position-based failures
+        same_position_count = self._detect_stationary(state, current_pos)
+        self._update_nav_failure_state(state, same_position_count)
+
+        # Detect stuck in small area without progress
+        stuck_in_small_area = self._detect_stuck_in_small_area(state)
+        if stuck_in_small_area:
+            if state.nav.total_steps_without_motion % 100 == 1:
                 self._logger.warning(
-                    f"  ⚠️ NAV FAILURE: {state.nav.total_steps_without_motion} steps without motion, activating recovery"
+                    f"  🚨 STUCK: {state.nav.total_steps_without_motion} steps without progress! "
+                    f"Releasing current claim"
                 )
-                NavigationStateManager.start_recovery(state.nav, state.step_count)
+            state.resource_claims.clear()
+            NavigationStateManager.clear_cached_path(state.nav)
 
-            # NUCLEAR RECOVERY: If stuck for 50+ steps, force abandon current goal
-            # Don't trigger if agent is at an extractor (legitimately waiting for extraction)
-            if state.nav.total_steps_without_motion > 50:
-                agent_pos = (state.row, state.col)
-                on_claimed_extractor = False
-                for claim in state.resource_claims.values():
-                    if claim.agent_id == state.agent_id and claim.extractor_position == agent_pos:
-                        on_claimed_extractor = True
-                        break
-
-                if not on_claimed_extractor:
-                    # Agent is truly stuck (not legitimately waiting at extractor)
-                    # Permanently block any claimed extractors - they're unreachable
-                    for claim in list(state.resource_claims.values()):
-                        if claim.agent_id == state.agent_id:
-                            extractor_pos = claim.extractor_position
-                            # Permanently mark as inaccessible
-                            DiscoveryStateManager.mark_extractor_used(state.discovery, extractor_pos)
-                            self._logger.warning(
-                                f"  🚫 NUCLEAR: Stuck {state.nav.total_steps_without_motion} steps! "
-                                f"Permanently blocking unreachable extractor at {extractor_pos}"
-                            )
-
-                    # Clear local map around agent to force re-exploration
-                    agent_row, agent_col = state.row, state.col
-                    clear_radius = 10
-                    cleared_count = 0
-                    for dr in range(-clear_radius, clear_radius + 1):
-                        for dc in range(-clear_radius, clear_radius + 1):
-                            check_r, check_c = agent_row + dr, agent_col + dc
-                            if 0 <= check_r < state.map_height and 0 <= check_c < state.map_width:
-                                # Reset cell to unknown (will be re-explored)
-                                if self.map_manager.grid[check_r][check_c] == MapCellType.WALL:
-                                    self.map_manager.grid[check_r][check_c] = MapCellType.UNKNOWN
-                                    cleared_count += 1
-
-                    self._logger.warning(
-                        f"  🗺️  NUCLEAR: Cleared {cleared_count} cells in {clear_radius}-cell "
-                        f"radius to force re-exploration"
-                    )
-
-                    # Clear all claims and paths
-                    state.resource_claims.clear()
-                    NavigationStateManager.clear_cached_path(state.nav)
-
-                    # Clear dead-end markers
-                    state.nav.dead_end_positions.clear()
-
-                    # Force exploration for next 50 steps
-                    state.exploration_forced_until_step = state.step_count + 50
-
-                    # Reset stuck counter to avoid immediate re-trigger
-                    state.nav.total_steps_without_motion = 0
-                    NavigationStateManager.reset_failure_counters(state.nav)
-
-                    # Force immediate movement using observation ground truth
-                    directions: list[Literal["north", "south", "east", "west"]] = [
-                        "north",
-                        "south",
-                        "east",
-                        "west",
-                    ]
-                    self._rng.shuffle(directions)
-                    for direction in directions:
-                        dr, dc = self._move_deltas.get(direction, (0, 0))
-                        test_r, test_c = state.row + dr, state.col + dc
-                        # Use OBSERVATION (state.occupancy), not corrupted map
-                        if (
-                            0 <= test_r < state.map_height
-                            and 0 <= test_c < state.map_width
-                            and state.occupancy[test_r][test_c] != CellType.OBSTACLE.value
-                        ):
-                            self._logger.warning(
-                                f"  🚀 NUCLEAR MOVE: Moving {direction} using observation (map corrupted)"
-                            )
-                            action = Action(name=f"move_{direction}")
-                            state.last_action = action
-                            return action, state
-
-            # After LEVEL_3 steps, try random walk as desperate recovery
-            if state.nav.total_steps_without_motion > RecoveryThresholds.LEVEL_3_STEPS:
-                random_directions: list[Literal["north", "south", "east", "west"]] = [
-                    "north",
-                    "south",
-                    "east",
-                    "west",
-                ]
-                random_dir = self._rng.choice(random_directions)
-                dr, dc = self._move_deltas.get(random_dir, (0, 0))
-                test_r, test_c = state.row + dr, state.col + dc
-
-                # Check if random direction is valid (not into wall, in bounds)
-                if (
-                    0 <= test_r < state.map_height
-                    and 0 <= test_c < state.map_width
-                    and state.occupancy[test_r][test_c] != CellType.OBSTACLE.value
-                ):
-                    self._logger.warning(
-                        f"  🎲 DESPERATE: Random walk {random_dir} after "
-                        f"{state.nav.total_steps_without_motion} steps without motion"
-                    )
-                    action = Action(name=f"move_{random_dir}")
-                    state.last_action = action
-                    return action, state
+        # Handle stationary recovery (LEVEL_1+ steps without motion)
+        if state.nav.total_steps_without_motion > RecoveryThresholds.LEVEL_1_STEPS:
+            recovery_action = self._handle_stationary_recovery(state)
+            if recovery_action is not None:
+                return recovery_action
 
         return None
 
