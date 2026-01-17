@@ -94,6 +94,25 @@ class ClearInventoryMutation(Mutation):
     limit_name: str = Field(description="Name of the resource limit group to clear (e.g., 'gear')")
 
 
+class AlignToCollectiveMutation(Mutation):
+    """Align target to a specific collective by name.
+
+    Unlike AlignmentMutation (which aligns to actor's collective), this allows
+    direct alignment to any named collective. This is useful for events that
+    don't have an actor context.
+
+    Example:
+        AlignToCollectiveMutation(collective="cogs")  # align target to "cogs" collective
+    """
+
+    mutation_type: Literal["align_to_collective"] = "align_to_collective"
+    target: Literal["target"] = Field(
+        default="target",
+        description="Entity to align (only 'target' supported)",
+    )
+    collective: str = Field(description="Name of collective to align target to")
+
+
 class AttackMutation(Mutation):
     """Combat mutation with weapon/armor/defense mechanics.
 
@@ -135,6 +154,7 @@ AnyMutation = Annotated[
         Annotated[ResourceDeltaMutation, Tag("resource_delta")],
         Annotated[ResourceTransferMutation, Tag("resource_transfer")],
         Annotated[AlignmentMutation, Tag("alignment")],
+        Annotated[AlignToCollectiveMutation, Tag("align_to_collective")],
         Annotated[FreezeMutation, Tag("freeze")],
         Annotated[ClearInventoryMutation, Tag("clear_inventory")],
         Annotated[AttackMutation, Tag("attack")],
@@ -234,3 +254,12 @@ def ActorCollectiveUpdate(deltas: dict[str, int]) -> ResourceDeltaMutation:
         deltas: Map of resource name to delta (positive = gain, negative = lose).
     """
     return ResourceDeltaMutation(target=EntityTarget.ACTOR_COLLECTIVE, deltas=deltas)
+
+
+def AlignToCollective(collective: str) -> AlignToCollectiveMutation:
+    """Mutation: align target to a specific collective by name.
+
+    Args:
+        collective: Name of the collective to align target to.
+    """
+    return AlignToCollectiveMutation(collective=collective)
