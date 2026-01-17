@@ -15,9 +15,13 @@ from typing import TYPE_CHECKING, Optional
 
 from cogames.policy.scripted_agent.pathfinding import (
     compute_goal_cells,
-    is_traversable as path_is_traversable,
-    is_within_bounds as path_is_within_bounds,
     shortest_path,
+)
+from cogames.policy.scripted_agent.pathfinding import (
+    is_traversable as path_is_traversable,
+)
+from cogames.policy.scripted_agent.pathfinding import (
+    is_within_bounds as path_is_within_bounds,
 )
 from cogames.policy.scripted_agent.types import CellType, ObjectState, ParsedObservation
 from cogames.policy.scripted_agent.utils import (
@@ -26,6 +30,8 @@ from cogames.policy.scripted_agent.utils import (
     is_adjacent,
     is_station,
     is_wall,
+)
+from cogames.policy.scripted_agent.utils import (
     parse_observation as utils_parse_observation,
 )
 from mettagrid.config.mettagrid_config import CardinalDirection
