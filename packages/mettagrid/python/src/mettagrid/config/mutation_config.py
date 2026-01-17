@@ -113,6 +113,21 @@ class AlignToCollectiveMutation(Mutation):
     collective: str = Field(description="Name of collective to align target to")
 
 
+class StatsMutation(Mutation):
+    """Log a stat with a specified delta.
+
+    This mutation records a stat value that can be tracked in metrics.
+    Useful for events to track when they fire or record custom metrics.
+
+    Example:
+        StatsMutation(stat="event.boundary_crossed", delta=1)
+    """
+
+    mutation_type: Literal["stats"] = "stats"
+    stat: str = Field(description="Name of the stat to log")
+    delta: int = Field(default=1, description="Delta to add to the stat")
+
+
 class AttackMutation(Mutation):
     """Combat mutation with weapon/armor/defense mechanics.
 
@@ -155,6 +170,7 @@ AnyMutation = Annotated[
         Annotated[ResourceTransferMutation, Tag("resource_transfer")],
         Annotated[AlignmentMutation, Tag("alignment")],
         Annotated[AlignToCollectiveMutation, Tag("align_to_collective")],
+        Annotated[StatsMutation, Tag("stats")],
         Annotated[FreezeMutation, Tag("freeze")],
         Annotated[ClearInventoryMutation, Tag("clear_inventory")],
         Annotated[AttackMutation, Tag("attack")],
@@ -263,3 +279,13 @@ def AlignToCollective(collective: str) -> AlignToCollectiveMutation:
         collective: Name of the collective to align target to.
     """
     return AlignToCollectiveMutation(collective=collective)
+
+
+def LogStat(stat: str, delta: int = 1) -> StatsMutation:
+    """Mutation: log a stat with a specified delta.
+
+    Args:
+        stat: Name of the stat to log.
+        delta: Delta to add to the stat (default 1).
+    """
+    return StatsMutation(stat=stat, delta=delta)
