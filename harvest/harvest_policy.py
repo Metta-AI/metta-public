@@ -88,8 +88,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._agent_id = agent_id
         self._policy_env_info = policy_env_info
 
-        # DETERMINISM: Create seeded random generator for this agent
-        # Use agent_id as seed to ensure different agents have different but deterministic behavior
+        # Seeded random generator for deterministic behavior per agent
         self._rng = random.Random(agent_id)
 
         # Observation grid dimensions
@@ -114,11 +113,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._protocol_input_prefix = "protocol_input:"
         self._protocol_output_prefix = "protocol_output:"
 
-        # Logging control
-        # PERFORMANCE: Disable verbose logging during evaluation to avoid file I/O overhead
-        # Enable it manually (set to True) when debugging specific issues
-        self._verbose = True  # TEMP: Re-enable for debugging
-        self._log_every_n_steps = 100  # Log every 100 steps
+        # Logging control - set to False during evaluation to reduce I/O overhead
+        self._verbose = True
+        self._log_every_n_steps = 100
 
         # Set up logging
         self._logger = logging.getLogger(f"HarvestPolicy.Agent{agent_id}")
@@ -184,8 +181,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             simulation: Optional simulation object containing episode seed
         """
         if simulation is not None:
-            # DETERMINISM: Reseed RNG with episode seed + agent_id
-            # This makes policy deterministic per episode while different agents vary
+            # Reseed RNG for deterministic behavior per episode
             episode_seed = simulation.seed + self._agent_id
             self._rng.seed(episode_seed)
             if self._verbose:
@@ -285,9 +281,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         """Rate limit logging - only log every N steps to reduce spam."""
         return self._verbose or (state.step_count % self._log_every_n_steps == 0)
 
-    def _validate_position_against_observation(
-        self, state: HarvestState, obs: "AgentObservation"
-    ) -> None:
+    def _validate_position_against_observation(self, state: HarvestState, obs: "AgentObservation") -> None:
         """Validate believed position by comparing observation to expected map contents.
 
         The agent has a perfect 11x11 view of reality. If what it sees doesn't match
@@ -418,11 +412,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         return observations
 
     def _parse_tokens(self, state: HarvestState, obs: AgentObservation) -> ParsedTokens:
-        """Parse observation tokens ONCE per step for performance.
+        """Parse observation tokens once per step for efficient access.
 
-        PERFORMANCE OPTIMIZATION: Previously tokens were scanned 25+ times per step
-        with redundant string operations. This parses once into a structured format
-        with O(1) position lookup and pre-categorized tokens.
+        Parses tokens into a structured format with O(1) position lookup and
+        pre-categorized token lists, eliminating redundant iterations.
 
         Args:
             state: Agent state (for position to compute world coords)
@@ -494,11 +487,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         """Main step function - delegates to specialized managers."""
         state.step_count += 1
         state.current_obs = obs
-        state.parsed_tokens = self._parse_tokens_fast(state, obs)
         state.agent_occupancy.clear()
 
-        # PERFORMANCE: Parse tokens ONCE per step and share across all systems
-        # This eliminates 25+ redundant token iterations per step
+        # Parse tokens once per step for O(1) lookups across all systems
         state.parsed_tokens = self._parse_tokens(state, obs)
 
         # Update position from last move action (triangulation + particle filter + dead reckoning)
@@ -526,18 +517,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Update inventory from observation
         read_inventory_from_obs(state, obs, obs_hr=self._obs_hr, obs_wr=self._obs_wr)
 
-        # CRITICAL: ALWAYS update map from observation!
-        # The 11x11 observation window is GROUND TRUTH - the agent can see exactly what's around it.
-        # Even if global position is wrong, we can still mark visible cells as FREE/WALL.
-        # This prevents pathfinding from routing through obstacles that are clearly visible.
-        # Previous conditional check caused stale map data when position confidence was low,
-        # leading to 40%+ move failure rates.
+        # Always update map from observation - the 11x11 window is ground truth
+        # This prevents pathfinding from routing through visible obstacles
         self.map_manager.update_from_observation(state)
 
-        # PERFORMANCE OPTIMIZATION: Incremental sync - only update cells that changed
-        # Instead of syncing all 250,000 cells (500x500), only sync the ~100-200 cells
-        # that were updated in the current observation. This reduces sync from O(N²) to O(k)
-        # where k is the observation window size (~121 cells for 11x11 observation).
+        # Incrementally sync only cells that changed in the current observation
         for r, c in self.map_manager.updated_cells:
             map_cell = self.map_manager.grid[r][c]
             if map_cell == MapCellType.FREE:
@@ -555,9 +539,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Clear updated cells set after syncing (ready for next step)
         self.map_manager.updated_cells.clear()
 
-        # CRITICAL: Validate believed position against observation reality
-        # If what we see doesn't match what the map says should be here, position is wrong!
-        # This catches severe position drift where agent thinks it's at map edge but isn't.
+        # Validate believed position against observation to detect drift
         self._validate_position_against_observation(state, obs)
 
         # Detect mission profile early (step 3) for better initial thresholds
@@ -591,9 +573,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 f"G:{state.germanium} Si:{state.silicon} H:{state.hearts}){belief_info}{recovery_info}"
             )
 
-        # DISABLED: Triangulation causes catastrophic drift
-        # self.position_tracker.update_position_from_observation(state, obs, self._tag_names)
-
         # Track position history for navigation failure detection
         current_pos = (state.row, state.col)
 
@@ -620,13 +599,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # clear the local map to allow fresh observations to rebuild accurate map
         self._detect_and_heal_false_wall_traps(state)
 
-        # Only discover when triangulation succeeded to prevent pollution with drifted positions
-        # EXCEPTION: If stuck badly (severe failed moves), FORCE discovery to break deadlock
-        # Even with uncertain position, fresh landmarks are better than none
+        # Discover objects when triangulation succeeds or when severely stuck
         stuck_badly = state.nav.consecutive_failed_moves >= RecoveryThresholds.FAILED_MOVES_SEVERE
         if triangulated or state.nav.consecutive_failed_moves < RecoveryThresholds.FAILED_MOVES_CONCERN or stuck_badly:
             self.object_discovery.discover_objects_from_observation(state, obs, self._tag_names)
-            # Also try to learn heart recipe from assembler if we haven't yet
             self.object_discovery.discover_heart_recipe(state, obs, self._tag_names)
             if stuck_badly and not triangulated:
                 self._logger.warning(
@@ -642,8 +618,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Check for phase timeouts (stuck in ASSEMBLE or RECHARGE)
         self._check_phase_timeouts(state)
 
-        # DELIVERY DETECTION: Check if hearts were delivered (decreased in inventory)
-        # This must happen BEFORE determine_next_phase so the agent knows to stop gathering
+        # Check if hearts were delivered by comparing inventory
         current_hearts = state.inventory.get("heart", 0)
         if current_hearts < state.previous_heart_inventory:
             # Hearts decreased - delivery happened!
@@ -791,71 +766,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         state.intended_target = None  # Clear for next step
 
-    def _parse_tokens_fast(self, state: HarvestState, obs: AgentObservation) -> ParsedTokens:
-        """Parse observation tokens once for O(1) lookups by all systems.
-
-        This is the SINGLE-PASS optimization. Instead of 25+ separate iterations
-        through obs.tokens (one per system), we parse once here and share the result.
-
-        Args:
-            state: Current agent state (for position context)
-            obs: Current observation
-
-        Returns:
-            ParsedTokens with categorized tokens and position index
-        """
-        parsed = ParsedTokens()
-        if not obs or not obs.tokens:
-            return parsed
-
-        for tok in obs.tokens:
-            if tok.feature.name != "tag":
-                continue
-
-            tag_name = self._tag_names.get(tok.value, "").lower()
-            obs_r, obs_c = tok.location
-            world_r = obs_r - self._obs_hr + state.row
-            world_c = obs_c - self._obs_wr + state.col
-
-            token_info = TokenInfo(
-                obs_row=obs_r,
-                obs_col=obs_c,
-                world_row=world_r,
-                world_col=world_c,
-                tag_name=tag_name,
-                raw_value=tok.value,
-            )
-
-            # Build position index for O(1) lookups
-            pos_key = (obs_r, obs_c)
-            if pos_key not in parsed.position_index:
-                parsed.position_index[pos_key] = []
-            parsed.position_index[pos_key].append(token_info)
-
-            # Categorize by type for quick access
-            parsed.all_tags.append(token_info)
-
-            if "wall" in tag_name:
-                parsed.walls.append(token_info)
-            elif "charger" in tag_name:
-                parsed.chargers.append(token_info)
-            elif "assembler" in tag_name:
-                parsed.assemblers.append(token_info)
-            elif "chest" in tag_name:
-                parsed.chests.append(token_info)
-            elif "agent" in tag_name:
-                parsed.agents.append(token_info)
-            elif "carbon_extractor" in tag_name:
-                parsed.carbon_extractors.append(token_info)
-            elif "oxygen_extractor" in tag_name:
-                parsed.oxygen_extractors.append(token_info)
-            elif "germanium_extractor" in tag_name:
-                parsed.germanium_extractors.append(token_info)
-            elif "silicon_extractor" in tag_name:
-                parsed.silicon_extractors.append(token_info)
-
-        return parsed
-
     def _parse_observation(self, state: HarvestState, obs: AgentObservation) -> ParsedObservation:
         """Parse observation into structured format."""
         return parse_observation(
@@ -893,16 +803,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 if tok.feature.name == "tag":
                     tag_name = self._tag_names.get(tok.value, "").lower()
                     if station_type in tag_name:
-                        # Calculate world position from observation
-                        obs_r, obs_c = tok.location
-                        observed_world_r = obs_r - self._obs_hr + state.row
-                        observed_world_c = obs_c - self._obs_wr + state.col
-                        _observed_pos = (observed_world_r, observed_world_c)
-
-                        # DISABLED: This drift fix causes catastrophic position accumulation!
-                        # It moves objects to match wrong agent position, creating a death spiral.
-                        # The correct fix would be to adjust state.row/col, not move objects.
-                        # For now, disable and rely on landmark verification.
+                        # Station found in observation - verification complete
                         break
 
     def _detect_and_heal_false_wall_traps(self, state: HarvestState):
@@ -975,9 +876,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Clear the local map
         self.map_manager.heal_map_around_position(state.row, state.col, radius=5)
 
-        # CRITICAL: Mark station positions as UNCERTAIN instead of clearing
-        # This allows the agent to navigate toward approximate positions and
-        # re-discover them visually, which is essential for large maps.
+        # Mark station positions as uncertain instead of clearing to allow re-discovery
         belief_conf = state.belief.position.confidence if state.belief else 0.0
         if belief_conf >= 0.5:
             # High confidence - positions might be wrong, mark as uncertain for re-verification
@@ -1069,8 +968,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Position-based navigation failure detection - be less aggressive
         same_position_count = sum(1 for pos in state.nav.position_history if pos == current_pos)
         if same_position_count >= RecoveryThresholds.SAME_POSITION_THRESHOLD:
-            # CRITICAL: Don't count recharging as navigation failure
-            # Agent intentionally stays at charger until energy is full
+            # Don't count recharging as navigation failure - agent intentionally stays at charger
             is_recharging = state.phase == HarvestPhase.RECHARGE
 
             if state.using_object_this_step or is_recharging:
@@ -1086,8 +984,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         else:
             # Moving or oscillating - only fully reset if making good progress
             # DON'T reset if agent is actually stuck (high total_steps_without_motion)
-            if (same_position_count <= RecoveryThresholds.GOOD_MOVEMENT_THRESHOLD
-                    and state.nav.total_steps_without_motion < 10):
+            if (
+                same_position_count <= RecoveryThresholds.GOOD_MOVEMENT_THRESHOLD
+                and state.nav.total_steps_without_motion < 10
+            ):
                 NavigationStateManager.record_successful_move(state.nav, state.step_count)
 
                 # Only exit navigation failure recovery if we've been in recovery for a while AND making progress
@@ -1105,11 +1005,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         if state.nav.total_steps_without_motion > 100 and state.phase == HarvestPhase.GATHER:
             # Check if inventory changed recently (successful extraction)
             total_inventory = state.carbon + state.oxygen + state.germanium + state.silicon
-            inventory_changed = (total_inventory != state._last_total_inventory)
+            inventory_changed = total_inventory != state._last_total_inventory
             state._last_total_inventory = total_inventory
 
-            # CRITICAL: Check if agent is physically ON an extractor position
-            # If so, agent is waiting for cooldown/multi-extraction - don't interrupt!
+            # Check if agent is on an extractor position waiting for extraction
             agent_pos = (state.row, state.col)
             on_claimed_extractor = False
             for claim in state.resource_claims.values():
@@ -1164,8 +1063,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                                 f"Permanently blocking unreachable extractor at {extractor_pos}"
                             )
 
-                    # CRITICAL: Clear local map around agent to force re-exploration
-                    # Position drift can corrupt the map, making agent think it's surrounded by walls
+                    # Clear local map around agent to force re-exploration
                     agent_row, agent_col = state.row, state.col
                     clear_radius = 10
                     cleared_count = 0
@@ -1197,8 +1095,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                     state.nav.total_steps_without_motion = 0
                     NavigationStateManager.reset_failure_counters(state.nav)
 
-                    # CRITICAL: Force immediate movement using OBSERVATION (ground truth)
-                    # Don't wait for pathfinding - just move in any valid direction from observation
+                    # Force immediate movement using observation ground truth
                     directions: list[Literal["north", "south", "east", "west"]] = [
                         "north",
                         "south",
@@ -1224,13 +1121,13 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
             # After LEVEL_3 steps, try random walk as desperate recovery
             if state.nav.total_steps_without_motion > RecoveryThresholds.LEVEL_3_STEPS:
-                directions: list[Literal["north", "south", "east", "west"]] = [
+                random_directions: list[Literal["north", "south", "east", "west"]] = [
                     "north",
                     "south",
                     "east",
                     "west",
                 ]
-                random_dir = self._rng.choice(directions)
+                random_dir = self._rng.choice(random_directions)
                 dr, dc = self._move_deltas.get(random_dir, (0, 0))
                 test_r, test_c = state.row + dr, state.col + dc
 

@@ -166,6 +166,7 @@ class ParsedObservation:
 @dataclass
 class TokenInfo:
     """Pre-parsed token info."""
+
     obs_row: int
     obs_col: int
     world_row: int
@@ -177,6 +178,7 @@ class TokenInfo:
 @dataclass
 class ParsedTokens:
     """Single-pass parsed tokens for O(1) lookups."""
+
     position_index: dict[tuple[int, int], list[TokenInfo]] = field(default_factory=dict)
     walls: list[TokenInfo] = field(default_factory=list)
     chargers: list[TokenInfo] = field(default_factory=list)
@@ -188,6 +190,11 @@ class ParsedTokens:
     germanium_extractors: list[TokenInfo] = field(default_factory=list)
     silicon_extractors: list[TokenInfo] = field(default_factory=list)
     all_tags: list[TokenInfo] = field(default_factory=list)
+
+    # Boolean flags for quick existence checks
+    has_charger: bool = False
+    has_assembler: bool = False
+    has_chest: bool = False
 
     def get_tokens_at(self, obs_row: int, obs_col: int) -> list[TokenInfo]:
         return self.position_index.get((obs_row, obs_col), [])

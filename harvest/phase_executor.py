@@ -95,9 +95,7 @@ class PhaseExecutor:
             rng=self._rng,
         )
 
-    def _make_move(
-        self, state: HarvestState, obs: "AgentObservation", direction: str, reason: str
-    ) -> tuple[str, str]:
+    def _make_move(self, state: HarvestState, obs: "AgentObservation", direction: str, reason: str) -> tuple[str, str]:
         """Create a validated move action that prevents walking into obstacles.
 
         This is the ONLY way to create move actions - all move returns must use this function
@@ -227,9 +225,7 @@ class PhaseExecutor:
 
         # All directions blocked by walls
         # Return noop instead of trying to move into a wall
-        self._logger.warning(
-            f"  ⚠️  SURROUNDED BY WALLS: All directions blocked by walls, using noop"
-        )
+        self._logger.warning(f"  ⚠️  SURROUNDED BY WALLS: All directions blocked by walls, using noop")
         return "noop", f"surrounded_by_walls_was_{reason}"
 
     def _find_assembler_obs_relative(self, obs: "AgentObservation") -> Optional[tuple[int, int]]:
@@ -306,9 +302,7 @@ class PhaseExecutor:
 
         return False
 
-    def _observation_driven_navigation(
-        self, state: HarvestState, obs: "AgentObservation"
-    ) -> Optional[tuple[str, str]]:
+    def _observation_driven_navigation(self, state: HarvestState, obs: "AgentObservation") -> Optional[tuple[str, str]]:
         """Navigate using ONLY observation when position tracking is lost.
 
         When belief_conf is very low, world coordinates are meaningless.
@@ -336,8 +330,7 @@ class PhaseExecutor:
         # Try ALL four directions to find one that's actually clear
         if state.nav.consecutive_failed_moves >= 3:
             self._logger.warning(
-                f"  👁️  OBS NAV: Stuck for {state.nav.consecutive_failed_moves} steps, "
-                f"trying all directions"
+                f"  👁️  OBS NAV: Stuck for {state.nav.consecutive_failed_moves} steps, trying all directions"
             )
 
             # Try each direction and check if it's blocked
@@ -490,19 +483,14 @@ class PhaseExecutor:
 
                 if extractors:
                     # Find closest discovered extractor (extractors are tuples (row, col))
-                    closest_pos = min(
-                        extractors,
-                        key=lambda pos: abs(pos[0] - state.row) + abs(pos[1] - state.col)
-                    )
+                    closest_pos = min(extractors, key=lambda pos: abs(pos[0] - state.row) + abs(pos[1] - state.col))
                     # Use pathfinding to navigate to the discovered extractor
                     self._logger.warning(
                         f"  👁️  OBS NAV GATHER: No visible extractor for {target_resource_not_visible}, "
                         f"but discovered at {closest_pos} - using pathfinding to navigate!"
                     )
                     # Ask pathfinding to navigate there (reach_adjacent=True to get close enough to use)
-                    nav_action = self.pathfinding_manager.navigate_to_position(
-                        state, closest_pos, True
-                    )
+                    nav_action = self.pathfinding_manager.navigate_to_position(state, closest_pos, True)
                     if nav_action:
                         return nav_action.name, f"pathfind_to_discovered_{target_resource_not_visible}_extractor"
                     # If pathfinding returns None, fall through to exploration
@@ -639,9 +627,7 @@ class PhaseExecutor:
             if "assembler" in reason and "center" in reason:
                 state.nav.search_pattern_leg_length = 10  # Start big for faster coverage
                 state.nav.search_pattern_legs_completed = 18  # Pretend we already did small circles
-                self._logger.warning(
-                    f"  🔍 SEARCH PATTERN: FAST SEARCH from center, starting with leg_length=10"
-                )
+                self._logger.warning(f"  🔍 SEARCH PATTERN: FAST SEARCH from center, starting with leg_length=10")
             else:
                 state.nav.search_pattern_leg_length = 1
                 state.nav.search_pattern_legs_completed = 0
@@ -683,13 +669,13 @@ class PhaseExecutor:
 
         # If blocked, try alternative directions
         if is_blocked:
-            self._logger.warning(
-                f"  🔍 SEARCH PATTERN: {direction_name} blocked, trying alternatives"
-            )
+            self._logger.warning(f"  🔍 SEARCH PATTERN: {direction_name} blocked, trying alternatives")
             # Try other directions in order
-            for alt_idx in [(state.nav.search_pattern_direction_idx + 1) % 4,
-                           (state.nav.search_pattern_direction_idx + 3) % 4,
-                           (state.nav.search_pattern_direction_idx + 2) % 4]:
+            for alt_idx in [
+                (state.nav.search_pattern_direction_idx + 1) % 4,
+                (state.nav.search_pattern_direction_idx + 3) % 4,
+                (state.nav.search_pattern_direction_idx + 2) % 4,
+            ]:
                 alt_name = direction_names[alt_idx]
                 alt_dr, alt_dc = direction_deltas[alt_idx]
                 alt_check_r = obs_center + alt_dr
@@ -763,11 +749,13 @@ class PhaseExecutor:
             return self._make_move(state, obs, random_dir, f"{reason}_pattern_restart_{random_dir}")
 
         self._logger.debug(
-            f"  🔍 SEARCH PATTERN: Moving {direction_name} (leg {state.nav.search_pattern_legs_completed+1}, "
+            f"  🔍 SEARCH PATTERN: Moving {direction_name} (leg {state.nav.search_pattern_legs_completed + 1}, "
             f"step {state.nav.search_pattern_steps}/{state.nav.search_pattern_leg_length})"
         )
 
-        return self._make_move(state, obs, direction_name, f"{reason}_spiral_{direction_name}_leg{state.nav.search_pattern_legs_completed}")
+        return self._make_move(
+            state, obs, direction_name, f"{reason}_spiral_{direction_name}_leg{state.nav.search_pattern_legs_completed}"
+        )
 
     def _has_all_resources(self, state: HarvestState) -> bool:
         """Check if agent has all resources needed for crafting.
@@ -897,9 +885,7 @@ class PhaseExecutor:
                 # This handles uncertainty in position and searches systematically
                 if distance_to_center <= 15:
                     self._logger.warning("  🔍 NEAR CENTER: Switching to expanding search")
-                    action, reason = self._systematic_search_pattern(
-                        state, obs, "searching_for_assembler_near_center"
-                    )
+                    action, reason = self._systematic_search_pattern(state, obs, "searching_for_assembler_near_center")
                     return action, reason
 
                 # Far from center - use compass navigation to get closer
@@ -983,8 +969,7 @@ class PhaseExecutor:
 
             if state.nav.search_pattern_active and not has_undiscovered:
                 self._logger.info(
-                    f"  🔍 SEARCH PATTERN: Position confidence improved to "
-                    f"{belief_conf:.2f}, resetting pattern"
+                    f"  🔍 SEARCH PATTERN: Position confidence improved to {belief_conf:.2f}, resetting pattern"
                 )
                 state.nav.search_pattern_active = False
 
@@ -1015,9 +1000,7 @@ class PhaseExecutor:
 
                     if obs_dist == 0:
                         # ON the assembler - move off to adjacent cell
-                        self._logger.info(
-                            f"  🔧 LOW CONF ON ASSEMBLER: At obs center, moving off to craft"
-                        )
+                        self._logger.info(f"  🔧 LOW CONF ON ASSEMBLER: At obs center, moving off to craft")
                         return self._make_move(state, obs, "north", "obs_low_conf_moving_off_assembler")
 
                     elif obs_dist == 1:
@@ -1043,9 +1026,7 @@ class PhaseExecutor:
                             direction = "north" if dr < 0 else "south"
                         else:
                             direction = "west" if dc < 0 else "east"
-                        self._logger.debug(
-                            f"  👁️  LOW CONF NAV: Moving {direction} toward assembler (dist={obs_dist})"
-                        )
+                        self._logger.debug(f"  👁️  LOW CONF NAV: Moving {direction} toward assembler (dist={obs_dist})")
                         return self._make_move(state, obs, direction, f"obs_low_conf_nav_to_assembler_dist_{obs_dist}")
 
                 else:
@@ -1086,7 +1067,7 @@ class PhaseExecutor:
 
                             if dist > 0:
                                 # Navigate toward stored position using alternating axes
-                                prefer_vertical = (state.step_count % 2 == 0)
+                                prefer_vertical = state.step_count % 2 == 0
                                 if prefer_vertical and dr != 0:
                                     direction = "south" if dr > 0 else "north"
                                 elif not prefer_vertical and dc != 0:
@@ -1132,7 +1113,7 @@ class PhaseExecutor:
                         return self._make_move(state, obs, "north", "blind_nav_step_off_assembler")
 
                     # Navigate toward stored assembler position using alternating axes
-                    prefer_vertical = (state.step_count % 2 == 0)
+                    prefer_vertical = state.step_count % 2 == 0
                     if prefer_vertical and dr != 0:
                         direction = "south" if dr > 0 else "north"
                     elif not prefer_vertical and dc != 0:
@@ -1280,9 +1261,7 @@ class PhaseExecutor:
                         for claim in state.resource_claims.values():
                             if claim.agent_id == state.agent_id:
                                 extractor_pos = claim.extractor_position
-                                DiscoveryStateManager.clear_extraction_attempts(
-                                    state.discovery, extractor_pos
-                                )
+                                DiscoveryStateManager.clear_extraction_attempts(state.discovery, extractor_pos)
                                 self._logger.info(
                                     f"  ✅ EXTRACTED: +{current_amount - last_amount} {resource_type} "
                                     f"from {extractor_pos}"
@@ -1290,12 +1269,15 @@ class PhaseExecutor:
                                 break
 
         # Update inventory snapshot for next step
-        DiscoveryStateManager.update_inventory_snapshot(state.discovery, {
-            "carbon": state.carbon,
-            "oxygen": state.oxygen,
-            "germanium": state.germanium,
-            "silicon": state.silicon,
-        })
+        DiscoveryStateManager.update_inventory_snapshot(
+            state.discovery,
+            {
+                "carbon": state.carbon,
+                "oxygen": state.oxygen,
+                "germanium": state.germanium,
+                "silicon": state.silicon,
+            },
+        )
 
         # Determine which resources we need (check ALL 4 resources)
         recipe_carbon = state.discovery.heart_recipe.get("carbon", 1) if state.discovery.heart_recipe else 1
@@ -1322,12 +1304,14 @@ class PhaseExecutor:
             missing_resources.append("silicon")
 
         # Count how many resources we've COLLECTED (have some of)
-        resources_with_inventory = sum([
-            state.carbon > 0,
-            state.oxygen > 0,
-            state.germanium > 0,
-            state.silicon > 0,
-        ])
+        resources_with_inventory = sum(
+            [
+                state.carbon > 0,
+                state.oxygen > 0,
+                state.germanium > 0,
+                state.silicon > 0,
+            ]
+        )
 
         # If we have SOME resources but are MISSING others, force search for missing
         if missing_resources and resources_with_inventory > 0:
@@ -1342,12 +1326,14 @@ class PhaseExecutor:
             # Use systematic search for missing resources
             target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
             if target:
-                action = self.pathfinding_manager.navigate_to_position(state, target)
-                if action:
-                    return action.name, f"force_search_for_missing_{','.join(missing_resources)}"
+                action_obj = self.pathfinding_manager.navigate_to_position(state, target)
+                if action_obj:
+                    return action_obj.name, f"force_search_for_missing_{','.join(missing_resources)}"
             # Fall through to observation-based movement if pathfinding fails
-            action, reason = self._immediate_observation_move(state, obs, f"force_search_missing_{','.join(missing_resources)}")
-            return action, reason
+            action_name, reason = self._immediate_observation_move(
+                state, obs, f"force_search_missing_{','.join(missing_resources)}"
+            )
+            return action_name, reason
 
         # Check if ALL resources are collected
         if not carbon_needed and not oxygen_needed and not germanium_needed and not silicon_needed:
@@ -1441,11 +1427,9 @@ class PhaseExecutor:
             assembler_pos = state.discovery.stations.assembler
             if assembler_pos and belief_conf >= 0.15:
                 # Use pathfinding if confidence is reasonable
-                action = self.pathfinding_manager.navigate_to_position(
-                    state, assembler_pos, reach_adjacent=True
-                )
-                if action:
-                    return action.name, f"tether_pathfind_to_assembler_{steps_since_assembler}_steps_away"
+                action_obj = self.pathfinding_manager.navigate_to_position(state, assembler_pos, reach_adjacent=True)
+                if action_obj:
+                    return action_obj.name, f"tether_pathfind_to_assembler_{steps_since_assembler}_steps_away"
 
             # If pathfinding failed or confidence too low, try observation-driven navigation
             # which will move toward any visible landmarks (chest is usually near assembler)
@@ -1462,7 +1446,9 @@ class PhaseExecutor:
                         direction = "north" if dr < 0 else "south"
                     else:
                         direction = "west" if dc < 0 else "east"
-                    return self._make_move(state, obs, direction, f"tether_blind_nav_to_assembler_area_conf_{belief_conf:.2f}")
+                    return self._make_move(
+                        state, obs, direction, f"tether_blind_nav_to_assembler_area_conf_{belief_conf:.2f}"
+                    )
 
         # STUCK DETECTION: If agent has 3/4 resources but missing one for extended period, force exploration
         # IMPORTANT: Don't trigger if agent is actively working on a partial resource (e.g., Si:15/30)
@@ -1572,15 +1558,12 @@ class PhaseExecutor:
         # Build final priority: explore for undiscovered first, then partials, then zeros
         # This ensures we don't spend all time gathering silicon when we don't know where oxygen is!
         resource_priority = (
-            [r[0] for r in undiscovered_resources]
-            + [r[0] for r in partial_inventory]
-            + [r[0] for r in zero_inventory]
+            [r[0] for r in undiscovered_resources] + [r[0] for r in partial_inventory] + [r[0] for r in zero_inventory]
         )
 
         if undiscovered_resources:
             self._logger.warning(
-                f"  ⚠️  UNDISCOVERED RESOURCES: {[r[0] for r in undiscovered_resources]} - "
-                f"exploration needed!"
+                f"  ⚠️  UNDISCOVERED RESOURCES: {[r[0] for r in undiscovered_resources]} - exploration needed!"
             )
 
         self._logger.debug(
@@ -1727,9 +1710,9 @@ class PhaseExecutor:
                 )
             else:
                 # Navigate ADJACENT to the extractor (agents use extractors from adjacent cells)
-                action = self.pathfinding_manager.navigate_to_position(state, extractor_pos, reach_adjacent=True)
-                if action:
-                    action_name = action.name
+                action_obj = self.pathfinding_manager.navigate_to_position(state, extractor_pos, reach_adjacent=True)
+                if action_obj:
+                    action_name = action_obj.name
                     # Check for teammate collision
                     target_pos = self._get_target_pos(current_pos, action_name)
                     if target_pos and self.team_coordinator.will_collide_with_teammate(state, target_pos, 1):
@@ -1808,17 +1791,17 @@ class PhaseExecutor:
                         state.nav.current_claim_nav_failures = 0
                         state.nav.last_claim_position = None
                         # Don't sit still - move using observation
-                        action, reason = self._immediate_observation_move(
+                        action_name, reason = self._immediate_observation_move(
                             state, obs, f"released_claim_after_{failure_count}_failures"
                         )
-                        return action, reason
+                        return action_name, reason
                     else:
                         # Pathfinding failed - don't sit still, move using observation
                         # The agent can ALWAYS move - don't wait for counters
-                        action, reason = self._immediate_observation_move(
+                        action_name, reason = self._immediate_observation_move(
                             state, obs, f"claimed_extractor_path_blocked_{state.nav.current_claim_nav_failures}"
                         )
-                        return action, reason
+                        return action_name, reason
 
         # No current claim - use intelligent selector to find best extractor
         if target_extractors:
@@ -1857,16 +1840,18 @@ class PhaseExecutor:
                         )
 
                     # Navigate ADJACENT to the claimed extractor (agents use extractors from adjacent cells)
-                    action = self.pathfinding_manager.navigate_to_position(state, closest.position, reach_adjacent=True)
-                    if action:
+                    action_obj = self.pathfinding_manager.navigate_to_position(
+                        state, closest.position, reach_adjacent=True
+                    )
+                    if action_obj:
                         return (
-                            action.name,
+                            action_obj.name,
                             f"claimed_and_navigating_to_{closest.resource_type}",
                         )
                     else:
                         # Pathfinding failed - don't sit still, move using observation
-                        action, reason = self._immediate_observation_move(state, obs, "claimed_but_path_blocked")
-                        return action, reason
+                        action_name, reason = self._immediate_observation_move(state, obs, "claimed_but_path_blocked")
+                        return action_name, reason
                 else:
                     # Claim failed (someone else claimed it)
                     return "noop", "claim_failed_extractor_taken"
@@ -1945,32 +1930,34 @@ class PhaseExecutor:
 
                     # If we're more than 10 cells from our last known good position, try to return
                     if dist_from_last_crumb > 10:
-                        action = self.pathfinding_manager.navigate_to_position(state, last_crumb)
-                        if action:
+                        action_obj = self.pathfinding_manager.navigate_to_position(state, last_crumb)
+                        if action_obj:
                             self._logger.warning(
                                 f"  LOST NAV: Returning to breadcrumb {last_crumb} (dist={dist_from_last_crumb})"
                             )
-                            return action.name, "lost_returning_to_last_breadcrumb"
+                            return action_obj.name, "lost_returning_to_last_breadcrumb"
 
                 # Multiple extractors per resource - one will free up soon
                 # Try recharging if energy is low, otherwise explore
                 if state.energy < 150 and state.discovery.stations.charger:
                     # Navigate to charger to recharge while waiting
                     charger_pos = state.discovery.stations.charger
-                    action = self.pathfinding_manager.navigate_to_position(state, charger_pos)
-                    if action:
-                        return action.name, "recharging_while_waiting_for_extractors"
+                    action_obj = self.pathfinding_manager.navigate_to_position(state, charger_pos)
+                    if action_obj:
+                        return action_obj.name, "recharging_while_waiting_for_extractors"
                     else:
                         # Charger navigation failed - don't sit still
-                        action, reason = self._immediate_observation_move(state, obs, "charger_blocked_while_waiting")
-                        return action, reason
+                        action_name, reason = self._immediate_observation_move(
+                            state, obs, "charger_blocked_while_waiting"
+                        )
+                        return action_name, reason
 
                 # Don't just wait - explore while waiting for extractors to free up
                 # The agent can always move, so sitting still is lazy coding
-                action, reason = self._immediate_observation_move(
+                action_name, reason = self._immediate_observation_move(
                     state, obs, f"exploring_while_waiting_step_{waiting_steps}"
                 )
-                return action, reason
+                return action_name, reason
         else:
             # If we're exploring, reset the waiting tracker
             state.waiting_for_extractors_since = None
@@ -2140,8 +2127,7 @@ class PhaseExecutor:
                 else:
                     direction = "east"
                 self._logger.info(
-                    f"  ✅ OBS VERIFY CRAFT: Assembler visible and adjacent in obs, "
-                    f"moving {direction} to craft!"
+                    f"  ✅ OBS VERIFY CRAFT: Assembler visible and adjacent in obs, moving {direction} to craft!"
                 )
                 return self._make_move(state, obs, direction, "obs_verified_crafting")
             else:
@@ -2185,35 +2171,39 @@ class PhaseExecutor:
                 distance = abs(assembler_pos[0] - current_pos[0]) + abs(assembler_pos[1] - current_pos[1])
                 if distance > 3:
                     # Move closer to assembler area
-                    action = self.pathfinding_manager.navigate_to_position(state, assembler_pos, reach_adjacent=True)
-                    if action:
-                        return action.name, "waiting_in_queue_moving_closer"
+                    action_obj = self.pathfinding_manager.navigate_to_position(
+                        state, assembler_pos, reach_adjacent=True
+                    )
+                    if action_obj:
+                        return action_obj.name, "waiting_in_queue_moving_closer"
                     else:
                         # Pathfinding failed - don't sit still
-                        action, reason = self._immediate_observation_move(state, obs, "queue_wait_path_blocked")
-                        return action, reason
+                        action_name, reason = self._immediate_observation_move(state, obs, "queue_wait_path_blocked")
+                        return action_name, reason
 
                 # Close enough to assembler - explore while waiting
-                action, reason = self._immediate_observation_move(
+                action_name, reason = self._immediate_observation_move(
                     state, obs, f"queue_wait_exploring_position_{self._get_queue_position(state)}"
                 )
-                return action, reason
+                return action_name, reason
             else:
                 # Can't find assembler - explore
                 target = self.pathfinding_manager.find_exploration_target(
                     state, self.map_manager, self.exploration_manager
                 )
                 if target:
-                    action = self.pathfinding_manager.navigate_to_position(state, target)
-                    if action:
-                        return action.name, "exploring_for_assembler"
+                    action_obj = self.pathfinding_manager.navigate_to_position(state, target)
+                    if action_obj:
+                        return action_obj.name, "exploring_for_assembler"
                     else:
                         # Exploration pathfinding failed - use immediate observation move
-                        action, reason = self._immediate_observation_move(state, obs, "queue_wait_exploration_blocked")
-                        return action, reason
+                        action_name, reason = self._immediate_observation_move(
+                            state, obs, "queue_wait_exploration_blocked"
+                        )
+                        return action_name, reason
                 # No exploration target - move anyway
-                action, reason = self._immediate_observation_move(state, obs, "queue_wait_no_assembler")
-                return action, reason
+                action_name, reason = self._immediate_observation_move(state, obs, "queue_wait_no_assembler")
+                return action_name, reason
 
         # It's our turn - navigate to assembler and craft
         current_pos = (state.row, state.col)
@@ -2256,9 +2246,7 @@ class PhaseExecutor:
             if obs_dist == 0:
                 # Agent is ON the assembler (center of observation)
                 # Move off to an adjacent cell so we can interact with it
-                self._logger.info(
-                    f"  🔧 ON ASSEMBLER: At obs center, moving off to adjacent cell to craft"
-                )
+                self._logger.info(f"  🔧 ON ASSEMBLER: At obs center, moving off to adjacent cell to craft")
                 return self._make_move(state, obs, "north", "obs_moving_off_assembler")
 
             elif obs_dist == 1:
@@ -2285,17 +2273,13 @@ class PhaseExecutor:
                     direction = "north" if dr < 0 else "south"
                 else:
                     direction = "west" if dc < 0 else "east"
-                self._logger.debug(
-                    f"  👁️  OBS NAV: Moving {direction} toward assembler (dist={obs_dist})"
-                )
+                self._logger.debug(f"  👁️  OBS NAV: Moving {direction} toward assembler (dist={obs_dist})")
                 return self._make_move(state, obs, direction, f"obs_navigate_to_assembler_dist_{obs_dist}")
 
         # Assembler NOT visible in observation - fall back to map-based navigation
         assembler_pos = state.discovery.stations.assembler
         if assembler_pos:
-            self._logger.debug(
-                f"  ASSEMBLER: Using stored position {assembler_pos} (not in observation)"
-            )
+            self._logger.debug(f"  ASSEMBLER: Using stored position {assembler_pos} (not in observation)")
 
         if assembler_pos:
             # Check distance to assembler using believed positions
@@ -2312,8 +2296,8 @@ class PhaseExecutor:
                     f"  🔍 LOW CONFIDENCE CRAFTING: Confidence={position_confidence:.2f} too low to trust stored position {assembler_pos}, "
                     f"using observation-driven search instead"
                 )
-                action, reason = self._immediate_observation_move(state, obs, "obs_search_assembler_low_conf")
-                return action, reason
+                action_name, reason = self._immediate_observation_move(state, obs, "obs_search_assembler_low_conf")
+                return action_name, reason
 
             # When assembler is not visible but we have its position, navigate toward it
             # Be more cautious since we can't verify position with observation
@@ -2322,8 +2306,8 @@ class PhaseExecutor:
                 self._logger.warning(
                     f"  ⚠️ ASSEMBLER CLOSE BUT UNCERTAIN: dist={manhattan_dist}, conf={position_confidence:.2f}, searching"
                 )
-                action, reason = self._immediate_observation_move(state, obs, "search_for_assembler_uncertain")
-                return action, reason
+                action_name, reason = self._immediate_observation_move(state, obs, "search_for_assembler_uncertain")
+                return action_name, reason
 
             # If we're adjacent (distance == 1), try direct move into assembler
             # POSITION TRUST CHECK: Only use direct move if we have reasonable position confidence
@@ -2399,13 +2383,13 @@ class PhaseExecutor:
 
             # Not adjacent yet - navigate to become adjacent to assembler
             # Then move INTO it to trigger onUse()
-            action = self.pathfinding_manager.navigate_to_position(
+            action_obj = self.pathfinding_manager.navigate_to_position(
                 state,
                 assembler_pos,
                 reach_adjacent=True,  # Navigate ADJACENT first, then move into assembler
             )
-            if action:
-                action_name = action.name
+            if action_obj:
+                action_name = action_obj.name
                 # Check for collision
                 target_pos = self._get_target_pos(current_pos, action_name)
                 if target_pos and self.team_coordinator.will_collide_with_teammate(state, target_pos, 1):
@@ -2438,22 +2422,22 @@ class PhaseExecutor:
 
                 # DON'T wait for strategies, DON'T check counters - IMMEDIATELY move using observation
                 # The agent can ALWAYS move - sitting still for 30-50 steps is lazy coding
-                action, reason = self._immediate_observation_move(state, obs, "assembler_path_blocked")
-                return action, reason
+                action_name, reason = self._immediate_observation_move(state, obs, "assembler_path_blocked")
+                return action_name, reason
         else:
             # Can't find assembler - explore
             target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
             if target:
-                action = self.pathfinding_manager.navigate_to_position(state, target)
-                if action:
-                    return action.name, "exploring_for_assembler"
+                action_obj = self.pathfinding_manager.navigate_to_position(state, target)
+                if action_obj:
+                    return action_obj.name, "exploring_for_assembler"
                 else:
                     # Exploration pathfinding failed - use immediate observation move
-                    action, reason = self._immediate_observation_move(state, obs, "assembler_exploration_blocked")
-                    return action, reason
+                    action_name, reason = self._immediate_observation_move(state, obs, "assembler_exploration_blocked")
+                    return action_name, reason
             # No exploration target - move anyway to find assembler
-            action, reason = self._immediate_observation_move(state, obs, "assembler_not_found")
-            return action, reason
+            action_name, reason = self._immediate_observation_move(state, obs, "assembler_not_found")
+            return action_name, reason
 
     def do_deliver(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
         """Execute DELIVER phase: deposit hearts in the chest.
@@ -2535,13 +2519,13 @@ class PhaseExecutor:
             else:
                 # Navigate to chest - try to get ON it, but will settle for adjacent if blocked
                 # Pathfinding will handle impassable chests by stopping adjacent
-                action = self.pathfinding_manager.navigate_to_position(
+                action_obj = self.pathfinding_manager.navigate_to_position(
                     state,
                     chest_pos,
                     reach_adjacent=False,  # Try to reach chest itself
                 )
-                if action:
-                    action_name = action.name
+                if action_obj:
+                    action_name = action_obj.name
                     # Check for collision
                     target_pos = self._get_target_pos(current_pos, action_name)
                     if target_pos and self.team_coordinator.will_collide_with_teammate(state, target_pos, 1):
@@ -2562,22 +2546,22 @@ class PhaseExecutor:
 
                     # IMMEDIATELY move using observation - don't sit still waiting for counters
                     # The agent can ALWAYS move - sitting still is lazy coding
-                    action, reason = self._immediate_observation_move(state, obs, "chest_path_blocked")
-                    return action, reason
+                    action_name, reason = self._immediate_observation_move(state, obs, "chest_path_blocked")
+                    return action_name, reason
         else:
             # Can't find chest - explore
             target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
             if target:
-                action = self.pathfinding_manager.navigate_to_position(state, target)
-                if action:
-                    return action.name, "exploring_for_chest"
+                action_obj = self.pathfinding_manager.navigate_to_position(state, target)
+                if action_obj:
+                    return action_obj.name, "exploring_for_chest"
                 else:
                     # Exploration pathfinding failed - use immediate observation move
-                    action, reason = self._immediate_observation_move(state, obs, "chest_exploration_blocked")
-                    return action, reason
+                    action_name, reason = self._immediate_observation_move(state, obs, "chest_exploration_blocked")
+                    return action_name, reason
             # No exploration target - move anyway to find chest
-            action, reason = self._immediate_observation_move(state, obs, "chest_not_found")
-            return action, reason
+            action_name, reason = self._immediate_observation_move(state, obs, "chest_not_found")
+            return action_name, reason
 
     def do_recharge(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
         """Execute RECHARGE phase: restore energy at chargers.
@@ -2652,9 +2636,9 @@ class PhaseExecutor:
                 return "noop", "recharging_at_charger"
             else:
                 # Navigate to charger
-                action = self.pathfinding_manager.navigate_to_position(state, charger_pos, reach_adjacent=True)
-                if action:
-                    action_name = action.name
+                action_obj = self.pathfinding_manager.navigate_to_position(state, charger_pos, reach_adjacent=True)
+                if action_obj:
+                    action_name = action_obj.name
                     # Check for collision
                     target_pos = self._get_target_pos(current_pos, action_name)
                     if target_pos and self.team_coordinator.will_collide_with_teammate(state, target_pos, 1):
@@ -2666,22 +2650,22 @@ class PhaseExecutor:
                     # Path blocked - try different charger next time and move now
                     state.current_recharge_target = None
                     # Don't sit still - move using observation
-                    action, reason = self._immediate_observation_move(state, obs, "charger_path_blocked")
-                    return action, reason
+                    action_name, reason = self._immediate_observation_move(state, obs, "charger_path_blocked")
+                    return action_name, reason
         else:
             # Can't find charger - explore
             target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
             if target:
-                action = self.pathfinding_manager.navigate_to_position(state, target)
-                if action:
-                    return action.name, "exploring_for_charger"
+                action_obj = self.pathfinding_manager.navigate_to_position(state, target)
+                if action_obj:
+                    return action_obj.name, "exploring_for_charger"
                 else:
                     # Exploration pathfinding failed - use immediate observation move
-                    action, reason = self._immediate_observation_move(state, obs, "charger_exploration_blocked")
-                    return action, reason
+                    action_name, reason = self._immediate_observation_move(state, obs, "charger_exploration_blocked")
+                    return action_name, reason
             # No exploration target - move anyway to find charger
-            action, reason = self._immediate_observation_move(state, obs, "charger_not_found")
-            return action, reason
+            action_name, reason = self._immediate_observation_move(state, obs, "charger_not_found")
+            return action_name, reason
 
     # Smart Recovery Methods
 
@@ -2701,9 +2685,7 @@ class PhaseExecutor:
         # Position estimate is unreliable, so navigation will fail
         belief_conf = state.belief.position.confidence if state.belief else 0.0
         if belief_conf < 0.3:
-            self._logger.debug(
-                f"  🧠 SMART GATHER RECOVERY: Skipping - belief_conf={belief_conf:.2f} too low"
-            )
+            self._logger.debug(f"  🧠 SMART GATHER RECOVERY: Skipping - belief_conf={belief_conf:.2f} too low")
             return None  # Let agent explore and re-localize
 
         # CRITICAL: If agent has been stuck in recovery for 20+ steps with high confidence,
@@ -2816,9 +2798,7 @@ class PhaseExecutor:
         # Position estimate is unreliable, so navigation will fail
         belief_conf = state.belief.position.confidence if state.belief else 0.0
         if belief_conf < 0.3:
-            self._logger.debug(
-                f"  🧠 SMART ASSEMBLE RECOVERY: Skipping - belief_conf={belief_conf:.2f} too low"
-            )
+            self._logger.debug(f"  🧠 SMART ASSEMBLE RECOVERY: Skipping - belief_conf={belief_conf:.2f} too low")
             return None  # Let agent explore and re-localize
 
         # CRITICAL: If agent has been stuck in recovery for 20+ steps with high confidence,
@@ -2856,9 +2836,7 @@ class PhaseExecutor:
             stored_pos = state.discovery.stations.assembler
             if stored_pos:
                 assembler_pos = stored_pos
-                self._logger.debug(
-                    f"  🧠 SMART ASSEMBLE RECOVERY: Using stored assembler position {assembler_pos}"
-                )
+                self._logger.debug(f"  🧠 SMART ASSEMBLE RECOVERY: Using stored assembler position {assembler_pos}")
             else:
                 return None  # Assembler not discovered
 
@@ -2895,8 +2873,7 @@ class PhaseExecutor:
 
         # Navigate to become adjacent to assembler
         self._logger.info(
-            f"  🧠 SMART ASSEMBLE RECOVERY: Navigating to assembler at {assembler_pos} "
-            f"(distance={manhattan_dist})"
+            f"  🧠 SMART ASSEMBLE RECOVERY: Navigating to assembler at {assembler_pos} (distance={manhattan_dist})"
         )
 
         action = self.pathfinding_manager.navigate_to_position(state, assembler_pos, reach_adjacent=True)
