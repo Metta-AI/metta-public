@@ -161,6 +161,35 @@ private:
   ObjectTypeFilterConfig _config;
 };
 
+/**
+ * CollectiveFilter: Check if entity belongs to a specific collective
+ * Used by events to select objects by their collective membership.
+ */
+class CollectiveFilter : public Filter {
+public:
+  explicit CollectiveFilter(const CollectiveFilterConfig& config) : _config(config) {}
+
+  bool passes(const HandlerContext& ctx) const override {
+    // Get GridObject to access collective
+    GridObject* grid_obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
+    if (grid_obj == nullptr) {
+      return false;
+    }
+
+    // Get the entity's collective
+    Collective* coll = grid_obj->getCollective();
+    if (coll == nullptr) {
+      return false;
+    }
+
+    // Check if the collective ID matches
+    return coll->id == _config.collective_id;
+  }
+
+private:
+  CollectiveFilterConfig _config;
+};
+
 }  // namespace mettagrid
 
 #endif  // PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_FILTERS_FILTER_HPP_
