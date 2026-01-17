@@ -102,7 +102,7 @@ def run_with_presigned_urls(job_spec_uri: str, results_uri: str | None, replay_u
         temp_file.write(json.dumps(pure_job_spec).encode("utf-8"))
         temp_file.flush()
         result = subprocess.run(
-            [sys.executable, "-m", "metta.sim.pure_single_episode_runner", temp_file.name],
+            [sys.executable, "-m", "alo.pure_single_episode_runner", temp_file.name],
             capture_output=True,
             text=True,
         )
@@ -113,7 +113,7 @@ def run_with_presigned_urls(job_spec_uri: str, results_uri: str | None, replay_u
             error_output = result.stderr or result.stdout or "No output"
             if len(error_output) > 200000:
                 error_output = error_output[:200000] + "\n... (truncated)"
-            raise RuntimeError(f"pure_single_episode_runner failed (exit {result.returncode}):\n{error_output}")
+            raise RuntimeError(f"alo.pure_single_episode_runner failed (exit {result.returncode}):\n{error_output}")
 
     results = PureSingleEpisodeResult.model_validate_json(read(local_results_uri))
 
