@@ -100,6 +100,8 @@ std::unique_ptr<Mutation> Event::create_mutation(const MutationConfig& config) {
           return std::make_unique<AttackMutation>(cfg);
         } else if constexpr (std::is_same_v<T, AlignToCollectiveMutationConfig>) {
           return std::make_unique<AlignToCollectiveMutation>(cfg);
+        } else if constexpr (std::is_same_v<T, StatsMutationConfig>) {
+          return std::make_unique<StatsMutation>(cfg);
         } else {
           return nullptr;
         }
