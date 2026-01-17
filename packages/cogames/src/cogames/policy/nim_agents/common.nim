@@ -99,7 +99,6 @@ type
     assembler*: int = 13
     chest*: int = 14
     wall*: int = 15
-    paperclip*: int = 16
 
   Features* = object
     group*: int
@@ -112,7 +111,6 @@ type
     compass*: int
     tag*: int
     cooldownRemaining*: int
-    clipped*: int
     remainingUses*: int
     invEnergy*: int
     invCarbon*: int
@@ -269,9 +267,6 @@ proc `$`*(recipe: RecipeInfo): string =
     of 15:
       result.add("Wall")
       result.add(", ")
-    of 16:
-      result.add("Paperclip")
-      result.add(", ")
     else:
       result.add("???")
       result.add(", ")
@@ -411,8 +406,6 @@ proc parseConfig*(environmentConfig: string): Config {.raises: [].} =
         result.features.tag = feature.id
       of "cooldown_remaining":
         result.features.cooldownRemaining = feature.id
-      of "clipped":
-        result.features.clipped = feature.id
       of "remaining_uses":
         result.features.remainingUses = feature.id
       of "inv:energy":
