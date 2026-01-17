@@ -62,8 +62,14 @@ struct TagFilterConfig {
   std::vector<int> required_tag_ids;  // Target must have at least one of these
 };
 
+struct ObjectTypeFilterConfig {
+  EntityRef entity = EntityRef::target;
+  int tag_id = 0;  // Single tag ID that must be present on the object
+};
+
 // Variant type for all filter configs
-using FilterConfig = std::variant<VibeFilterConfig, ResourceFilterConfig, AlignmentFilterConfig, TagFilterConfig>;
+using FilterConfig = std::
+    variant<VibeFilterConfig, ResourceFilterConfig, AlignmentFilterConfig, TagFilterConfig, ObjectTypeFilterConfig>;
 
 // ============================================================================
 // Mutation Configs
