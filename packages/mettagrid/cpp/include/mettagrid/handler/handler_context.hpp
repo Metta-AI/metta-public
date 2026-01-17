@@ -5,6 +5,7 @@
 #include "handler/handler_config.hpp"
 #include "objects/collective.hpp"
 #include "objects/has_inventory.hpp"
+#include "systems/stats_tracker.hpp"
 
 namespace mettagrid {
 
@@ -21,13 +22,14 @@ class HandlerContext {
 public:
   HasInventory* actor = nullptr;
   HasInventory* target = nullptr;
+  StatsTracker* game_stats = nullptr;  // Optional: game-level stats tracker
 
   // Flag to prevent infinite recursion when on_update handlers trigger more mutations
   bool skip_on_update_trigger = false;
 
   HandlerContext() = default;
-  HandlerContext(HasInventory* act, HasInventory* tgt, bool skip_update = false)
-      : actor(act), target(tgt), skip_on_update_trigger(skip_update) {}
+  HandlerContext(HasInventory* act, HasInventory* tgt, bool skip_update = false, StatsTracker* stats = nullptr)
+      : actor(act), target(tgt), game_stats(stats), skip_on_update_trigger(skip_update) {}
 
   // Resolve an EntityRef to the corresponding HasInventory*
   HasInventory* resolve(EntityRef ref) const {
