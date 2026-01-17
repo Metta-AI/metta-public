@@ -263,7 +263,7 @@ When modifying the harvest policy:
 1. Maintain separation of concerns (use managers, not monolithic code)
 2. Keep state in `HarvestState`, managers stateless
 3. Add logging for new decision points
-4. Run type checking: `uv run pyright harvest/`
+4. Run type checking: `uv run ty check harvest/`
 5. Format code: `uv run ruff format harvest/`
 6. Test on multiple map sizes and agent counts
 
