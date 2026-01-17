@@ -51,8 +51,6 @@ EVALS: List[Tuple[str, str, int]] = [
     ("diagnostic_extract_missing_oxygen", "", 1),
     ("diagnostic_extract_missing_germanium", "", 1),
     ("diagnostic_extract_missing_silicon", "", 1),
-    ("diagnostic_unclip_craft", "", 1),
-    ("diagnostic_unclip_preseed", "", 1),
     ("diagnostic_agile", "", 1),
     ("diagnostic_radial", "", 1),
     # Hello World evals
@@ -65,9 +63,6 @@ EVALS: List[Tuple[str, str, int]] = [
     ("energy_starved_easy", "", NUM_COGS),
     ("energy_starved_standard", "buggy", NUM_COGS),  # E drain too high.
     ("energy_starved_hard", "buggy", NUM_COGS),  # E drain too high.
-    ("unclipping_easy", "n/a", NUM_COGS),
-    ("unclipping_standard", "n/a", NUM_COGS),
-    ("unclipping_hard", "n/a", NUM_COGS),
     ("distant_resources_easy", "", NUM_COGS),
     ("distant_resources_standard", "flakey", NUM_COGS),  # Not enough time for such distances.
     ("distant_resources_hard", "buggy", NUM_COGS),  # Not enough time for such distances.
@@ -86,8 +81,6 @@ EVALS: List[Tuple[str, str, int]] = [
     ("easy_small_hearts", "flakey", NUM_COGS),
     # Missions from missions.py
     ("harvest", "", NUM_COGS),
-    ("repair", "", 2),  # repair uses 2 cogs
-    ("hello_world_unclip", "", NUM_COGS),
 ]
 
 

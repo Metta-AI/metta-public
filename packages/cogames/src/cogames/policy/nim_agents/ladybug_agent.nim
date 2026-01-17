@@ -6,7 +6,6 @@ type
   Phase = enum gatherPhase, assemblePhase, deliverPhase, rechargePhase
   ObservedObject = object
     name: string
-    clipped: bool
     cooldownRemaining, remainingUses: int
     protocolInputs, protocolOutputs: Table[string, int]
     agentGroup, agentFrozen: int
@@ -14,7 +13,6 @@ type
     position: Location
     resource: string
     lastSeen, cooldownRemaining, remainingUses: int
-    clipped: bool
   LadybugState = object
     row, col, mapHeight, mapWidth, obsHalfWidth, obsHalfHeight: int
     phase: Phase
@@ -234,8 +232,6 @@ proc buildObservedObject(agent: LadybugAgent, features: seq[FeatureValue]): Obse
       continue
     elif fv.featureId == agent.cfg.features.cooldownRemaining:
       result.cooldownRemaining = fv.value
-    elif fv.featureId == agent.cfg.features.clipped:
-      result.clipped = fv.value > 0
     elif fv.featureId == agent.cfg.features.remainingUses:
       result.remainingUses = fv.value
     elif fv.featureId == agent.cfg.features.group:
@@ -291,7 +287,6 @@ proc discoverExtractor(
     if items[i].position == loc:
       items[i].lastSeen = agent.state.stepCount
       items[i].cooldownRemaining = obj.cooldownRemaining
-      items[i].clipped = obj.clipped
       if obj.remainingUses != 0:
         items[i].remainingUses = obj.remainingUses
       found = true
@@ -302,7 +297,6 @@ proc discoverExtractor(
       resource: resource,
       lastSeen: agent.state.stepCount,
       cooldownRemaining: obj.cooldownRemaining,
-      clipped: obj.clipped,
       remainingUses: (if obj.remainingUses == 0: 999 else: obj.remainingUses)
     )
     items.add(info)
@@ -353,8 +347,6 @@ proc discoverObjects(agent: LadybugAgent, visible: Table[Location, seq[FeatureVa
     if lowerName.contains("extractor"):
       agent.state.occupancy[world.y][world.x] = cellObstacle
       var resource = lowerName
-      if resource.startsWith("clipped_"):
-        resource = resource[8 .. ^1]
       if resource.endsWith("_extractor"):
         resource = resource[0 ..< resource.len - "_extractor".len]
       discoverExtractor(agent, resource, world, obj)
@@ -469,7 +461,7 @@ proc findNearestExtractor(agent: LadybugAgent, resource: string): Option[Extract
   var bestDist = high(int)
   var best: ExtractorInfo
   for info in agent.state.extractors[resource]:
-    if info.clipped or info.remainingUses == 0:
+    if info.remainingUses == 0:
       continue
     let dist = abs(info.position.x - agent.state.col) + abs(info.position.y - agent.state.row)
     if dist < bestDist:
@@ -749,7 +741,7 @@ proc useExtractor(agent: LadybugAgent, extractor: ExtractorInfo): int =
     agent.state.waitingAtExtractor = some(extractor.position)
     inc agent.state.waitSteps
     return agent.cfg.actions.noop
-  if extractor.remainingUses == 0 or extractor.clipped:
+  if extractor.remainingUses == 0:
     clearWaiting(agent)
     return agent.cfg.actions.noop
   agent.state.pendingUseResource = extractor.resource
