@@ -1,6 +1,8 @@
 #ifndef PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_FILTERS_FILTER_HPP_
 #define PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_FILTERS_FILTER_HPP_
 
+#include <functional>
+
 #include "core/grid_object.hpp"
 #include "handler/handler_config.hpp"
 #include "handler/handler_context.hpp"
@@ -188,6 +190,51 @@ public:
 
 private:
   CollectiveFilterConfig _config;
+};
+
+/**
+ * BoundaryFilter: Check if entity is at the boundary between two collectives
+ * Passes if target belongs to collective_a AND is adjacent to collective_b.
+ * Note: The adjacency check requires grid integration. The is_adjacent callback
+ * must be set externally with access to the grid to check neighboring objects.
+ */
+class BoundaryFilter : public Filter {
+public:
+  // Callback type for checking adjacency to a collective
+  using AdjacencyCallback = std::function<bool(GridObject*, const std::string&)>;
+
+  explicit BoundaryFilter(const BoundaryFilterConfig& config) : _config(config) {}
+
+  // Set the callback for checking adjacency (called during filter setup)
+  void set_adjacency_callback(AdjacencyCallback callback) {
+    _is_adjacent_to_collective = std::move(callback);
+  }
+
+  bool passes(const HandlerContext& ctx) const override {
+    // Get GridObject to access collective
+    GridObject* grid_obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
+    if (grid_obj == nullptr) {
+      return false;
+    }
+
+    // Check if target belongs to collective_a
+    Collective* coll = grid_obj->getCollective();
+    if (coll == nullptr || coll->name != _config.collective_a) {
+      return false;
+    }
+
+    // Check if target is adjacent to collective_b
+    if (_is_adjacent_to_collective) {
+      return _is_adjacent_to_collective(grid_obj, _config.collective_b);
+    }
+
+    // If no adjacency callback is set, filter fails
+    return false;
+  }
+
+private:
+  BoundaryFilterConfig _config;
+  AdjacencyCallback _is_adjacent_to_collective = nullptr;
 };
 
 }  // namespace mettagrid

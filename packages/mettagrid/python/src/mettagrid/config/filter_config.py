@@ -119,6 +119,30 @@ class CollectiveFilter(Filter):
     collective: str = Field(description="Name of collective the object must belong to")
 
 
+class BoundaryFilter(Filter):
+    """Filter that checks if the target is at the boundary between two collectives.
+
+    This is useful for events that should trigger at territorial boundaries,
+    such as when an object is adjacent to both friendly and enemy territory.
+
+    The filter passes if the target object:
+    - Belongs to collective_a, AND
+    - Is adjacent to an object belonging to collective_b
+
+    Example:
+        BoundaryFilter(collective_a="cogs", collective_b="clips")
+        # Affects cogs objects that are adjacent to clips territory
+    """
+
+    filter_type: Literal["boundary"] = "boundary"
+    target: HandlerTarget = Field(
+        default=HandlerTarget.TARGET,
+        description="Entity to check the filter against",
+    )
+    collective_a: str = Field(description="Collective the target must belong to")
+    collective_b: str = Field(description="Collective the target must be adjacent to")
+
+
 AnyFilter = Annotated[
     Union[
         Annotated[VibeFilter, Tag("vibe")],
@@ -126,6 +150,7 @@ AnyFilter = Annotated[
         Annotated[AlignmentFilter, Tag("alignment")],
         Annotated[ObjectTypeFilter, Tag("object_type")],
         Annotated[CollectiveFilter, Tag("collective")],
+        Annotated[BoundaryFilter, Tag("boundary")],
     ],
     Discriminator("filter_type"),
 ]
@@ -192,6 +217,12 @@ def BelongsToCollective(collective: str) -> CollectiveFilter:
     return CollectiveFilter(collective=collective)
 
 
+# Helper for BoundaryFilter
+def AtBoundary(collective_a: str, collective_b: str) -> BoundaryFilter:
+    """Filter: target belongs to collective_a and is adjacent to collective_b."""
+    return BoundaryFilter(collective_a=collective_a, collective_b=collective_b)
+
+
 # Re-export all filter-related types
 __all__ = [
     # Enums
@@ -205,6 +236,7 @@ __all__ = [
     "AlignmentFilter",
     "ObjectTypeFilter",
     "CollectiveFilter",
+    "BoundaryFilter",
     "AnyFilter",
     # Filter helpers
     "isAligned",
@@ -218,4 +250,5 @@ __all__ = [
     "TargetCollectiveHas",
     "HasTag",
     "BelongsToCollective",
+    "AtBoundary",
 ]

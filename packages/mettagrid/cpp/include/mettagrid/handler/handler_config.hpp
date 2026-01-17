@@ -72,13 +72,20 @@ struct CollectiveFilterConfig {
   int collective_id = -1;  // ID (index) of the collective the object must belong to (-1 = unset)
 };
 
+struct BoundaryFilterConfig {
+  EntityRef entity = EntityRef::target;
+  std::string collective_a;  // Collective the target must belong to
+  std::string collective_b;  // Collective the target must be adjacent to
+};
+
 // Variant type for all filter configs
 using FilterConfig = std::variant<VibeFilterConfig,
                                   ResourceFilterConfig,
                                   AlignmentFilterConfig,
                                   TagFilterConfig,
                                   ObjectTypeFilterConfig,
-                                  CollectiveFilterConfig>;
+                                  CollectiveFilterConfig,
+                                  BoundaryFilterConfig>;
 
 // ============================================================================
 // Mutation Configs
