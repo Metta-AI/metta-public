@@ -105,6 +105,10 @@ inline void bind_handler_config(py::module& m) {
       .def_readwrite("health_resource", &AttackMutationConfig::health_resource)
       .def_readwrite("damage_multiplier", &AttackMutationConfig::damage_multiplier);
 
+  py::class_<AlignToCollectiveMutationConfig>(m, "AlignToCollectiveMutationConfig")
+      .def(py::init<>())
+      .def_readwrite("collective_name", &AlignToCollectiveMutationConfig::collective_name);
+
   // HandlerConfig with methods to add filters and mutations
   py::class_<HandlerConfig, std::shared_ptr<HandlerConfig>>(m, "HandlerConfig")
       .def(py::init<>())
@@ -164,6 +168,10 @@ inline void bind_handler_config(py::module& m) {
       .def(
           "add_attack_mutation",
           [](HandlerConfig& self, const AttackMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_align_to_collective_mutation",
+          [](HandlerConfig& self, const AlignToCollectiveMutationConfig& cfg) { self.mutations.push_back(cfg); },
           py::arg("mutation"));
 }
 

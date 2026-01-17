@@ -125,10 +125,15 @@ struct AttackMutationConfig {
   float damage_multiplier = 1.0f;
 };
 
+struct AlignToCollectiveMutationConfig {
+  std::string collective_name;  // Name of collective to align to (resolved during config setup)
+};
+
 // Variant type for all mutation configs
 using MutationConfig = std::variant<ResourceDeltaMutationConfig,
                                     ResourceTransferMutationConfig,
                                     AlignmentMutationConfig,
+                                    AlignToCollectiveMutationConfig,
                                     FreezeMutationConfig,
                                     ClearInventoryMutationConfig,
                                     AttackMutationConfig>;

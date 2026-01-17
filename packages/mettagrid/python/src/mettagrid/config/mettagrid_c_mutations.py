@@ -3,6 +3,7 @@
 from mettagrid.config.mutation_config import (
     AlignmentMutation,
     AlignTo,
+    AlignToCollectiveMutation,
     ClearInventoryMutation,
     EntityTarget,
     FreezeMutation,
@@ -11,6 +12,7 @@ from mettagrid.config.mutation_config import (
 )
 from mettagrid.mettagrid_c import AlignmentMutationConfig as CppAlignmentMutationConfig
 from mettagrid.mettagrid_c import AlignTo as CppAlignTo
+from mettagrid.mettagrid_c import AlignToCollectiveMutationConfig as CppAlignToCollectiveMutationConfig
 from mettagrid.mettagrid_c import ClearInventoryMutationConfig as CppClearInventoryMutationConfig
 from mettagrid.mettagrid_c import EntityRef as CppEntityRef
 from mettagrid.mettagrid_c import FreezeMutationConfig as CppFreezeMutationConfig
@@ -116,3 +118,8 @@ def convert_mutations(
                 )
             cpp_mutation.resource_ids = limit_name_to_resource_ids[limit_name]
             target_obj.add_clear_inventory_mutation(cpp_mutation)
+
+        elif isinstance(mutation, AlignToCollectiveMutation):
+            cpp_mutation = CppAlignToCollectiveMutationConfig()
+            cpp_mutation.collective_name = mutation.collective
+            target_obj.add_align_to_collective_mutation(cpp_mutation)
