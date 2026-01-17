@@ -13,6 +13,7 @@ from .action_config import (
     TransferActionConfig,
     VibeTransfer,
 )
+from .event_config import EventConfig, once, periodic
 from .mettagrid_c_config import convert_to_cpp_game_config
 from .mettagrid_config import (
     AgentConfig,
@@ -39,11 +40,14 @@ __all__ = [
     "convert_to_cpp_game_config",
     "Direction",
     "Directions",
+    "EventConfig",
     "GameConfig",
     "GlobalObsConfig",
     "MettaGridConfig",
     "MoveActionConfig",
     "NoopActionConfig",
+    "once",
+    "periodic",
     "ProtocolConfig",
     "TransferActionConfig",
     "VibeTransfer",
