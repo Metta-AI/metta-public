@@ -71,6 +71,12 @@ inline void bind_handler_config(py::module& m) {
       .def_readwrite("entity", &CollectiveFilterConfig::entity)
       .def_readwrite("collective_id", &CollectiveFilterConfig::collective_id);
 
+  py::class_<BoundaryFilterConfig>(m, "BoundaryFilterConfig")
+      .def(py::init<>())
+      .def_readwrite("entity", &BoundaryFilterConfig::entity)
+      .def_readwrite("collective_a", &BoundaryFilterConfig::collective_a)
+      .def_readwrite("collective_b", &BoundaryFilterConfig::collective_b);
+
   // Mutation configs
   py::class_<ResourceDeltaMutationConfig>(m, "ResourceDeltaMutationConfig")
       .def(py::init<>())
@@ -145,6 +151,10 @@ inline void bind_handler_config(py::module& m) {
       .def(
           "add_collective_filter",
           [](HandlerConfig& self, const CollectiveFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_boundary_filter",
+          [](HandlerConfig& self, const BoundaryFilterConfig& cfg) { self.filters.push_back(cfg); },
           py::arg("filter"))
       // Add mutation methods - each type wraps into the variant
       .def(

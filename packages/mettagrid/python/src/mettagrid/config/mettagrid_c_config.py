@@ -17,6 +17,7 @@ from mettagrid.mettagrid_c import AlignmentFilterConfig as CppAlignmentFilterCon
 from mettagrid.mettagrid_c import AssemblerConfig as CppAssemblerConfig
 from mettagrid.mettagrid_c import AttackActionConfig as CppAttackActionConfig
 from mettagrid.mettagrid_c import AttackOutcome as CppAttackOutcome
+from mettagrid.mettagrid_c import BoundaryFilterConfig as CppBoundaryFilterConfig
 from mettagrid.mettagrid_c import ChangeVibeActionConfig as CppChangeVibeActionConfig
 from mettagrid.mettagrid_c import ChestConfig as CppChestConfig
 from mettagrid.mettagrid_c import CollectiveConfig as CppCollectiveConfig
@@ -121,6 +122,14 @@ def _convert_handlers(
                     cpp_filter.entity = convert_entity_ref(filter_config.target)
                     cpp_filter.collective_id = collective_name_to_id[collective_name]
                     cpp_handler.add_collective_filter(cpp_filter)
+
+            elif filter_type == "boundary":
+                # Boundary filter checks if target is at boundary between two collectives
+                cpp_filter = CppBoundaryFilterConfig()
+                cpp_filter.entity = convert_entity_ref(filter_config.target)
+                cpp_filter.collective_a = filter_config.collective_a
+                cpp_filter.collective_b = filter_config.collective_b
+                cpp_handler.add_boundary_filter(cpp_filter)
 
         # Convert mutations using shared utility
         convert_mutations(

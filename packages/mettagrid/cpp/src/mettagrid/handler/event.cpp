@@ -75,6 +75,8 @@ std::unique_ptr<Filter> Event::create_filter(const FilterConfig& config) {
           return std::make_unique<ObjectTypeFilter>(cfg);
         } else if constexpr (std::is_same_v<T, CollectiveFilterConfig>) {
           return std::make_unique<CollectiveFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, BoundaryFilterConfig>) {
+          return std::make_unique<BoundaryFilter>(cfg);
         } else {
           return nullptr;
         }
