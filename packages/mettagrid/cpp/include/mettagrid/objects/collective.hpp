@@ -19,11 +19,14 @@ private:
   std::unordered_map<std::string, int> _aligned_counts;  // type_name -> count
 
 public:
+  int id = -1;  // Unique ID assigned at creation (index in collectives vector)
   std::string name;
   StatsTracker stats;
 
-  explicit Collective(const CollectiveConfig& cfg, const std::vector<std::string>* resource_names)
-      : HasInventory(cfg.inventory_config), name(cfg.name), stats(resource_names) {
+  explicit Collective(const CollectiveConfig& cfg,
+                      const std::vector<std::string>* resource_names,
+                      int collective_id = -1)
+      : HasInventory(cfg.inventory_config), id(collective_id), name(cfg.name), stats(resource_names) {
     // Set initial inventory (ignore limits for initial setup)
     for (const auto& [resource, amount] : cfg.initial_inventory) {
       if (amount > 0) {

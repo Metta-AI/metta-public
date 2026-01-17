@@ -92,10 +92,20 @@ MettaGrid::MettaGrid(const GameConfig& game_config, const py::list map, unsigned
   _init_grid(game_config, map);
 
   // Initialize collectives from config
-  for (const auto& [name, collective_cfg] : game_config.collectives) {
-    auto collective = std::make_unique<Collective>(*collective_cfg, &resource_names);
+  // IMPORTANT: Sort collective names to ensure consistent ID assignment matching Python
+  std::vector<std::string> collective_names;
+  for (const auto& [name, _] : game_config.collectives) {
+    collective_names.push_back(name);
+  }
+  std::sort(collective_names.begin(), collective_names.end());
+
+  int collective_id = 0;
+  for (const auto& name : collective_names) {
+    const auto& collective_cfg = game_config.collectives.at(name);
+    auto collective = std::make_unique<Collective>(*collective_cfg, &resource_names, collective_id);
     _collectives_by_name[name] = collective.get();
     _collectives.push_back(std::move(collective));
+    collective_id++;
   }
 
   // Associate alignable objects with their collective based on tags
