@@ -23,7 +23,6 @@ class Experience:
         max_minibatch_size: int,
         experience_spec: Composite,
         device: torch.device | str,
-        sampling_config: Any,
     ):
         """Initialize experience buffer with segmented storage."""
         all_keys = list(experience_spec.keys(include_nested=True, leaves_only=True))
@@ -35,7 +34,6 @@ class Experience:
         self.batch_size: int = batch_size
         self.bptt_horizon: int = bptt_horizon
         self.device = device if isinstance(device, torch.device) else torch.device(device)
-        self.sampling_config = sampling_config
 
         # Calculate segments
         self.segments = batch_size // bptt_horizon
@@ -82,25 +80,6 @@ class Experience:
                 f"Please adjust trainer.minibatch_size in your configuration to ensure divisibility."
             )
 
-        num_minibatches = max(self.num_minibatches, 1)
-        sequential_idx_cache: List[Tensor] = []
-        for mb_idx in range(num_minibatches):
-            start = mb_idx * self.minibatch_segments
-            end = start + self.minibatch_segments
-            if end <= self.segments:
-                idx = torch.arange(start, end, dtype=torch.long, device=self.device)
-            else:
-                overflow = end - self.segments
-                front = torch.arange(start, self.segments, dtype=torch.long, device=self.device)
-                back = torch.arange(0, overflow, dtype=torch.long, device=self.device)
-                idx = torch.cat((front, back), dim=0)
-            sequential_idx_cache.append(idx)
-        self._sequential_idx_cache = sequential_idx_cache
-        self._ones_prio_weights = torch.ones(
-            (self.minibatch_segments, self.bptt_horizon),
-            device=self.device,
-            dtype=torch.float32,
-        )
         self._range_tensor = torch.arange(total_agents, device=self.device, dtype=torch.int64)
 
         # Keys to use when writing into the buffer; defaults to all spec keys. Scheduler updates per loss gate activity.
@@ -215,93 +194,80 @@ class Experience:
         """Reset store keys so that all spec keys are written on store."""
         self._store_keys = list(self.buffer.keys(include_nested=True, leaves_only=True))
 
-    def give_me_empty_md_td(self) -> TensorDict:
-        return TensorDict(
-            {},
-            batch_size=(self.minibatch_segments, self.bptt_horizon),
-            device=self.device,
-        )
-
-    def sample_sequential(self, mb_idx: int) -> tuple[TensorDict, Tensor]:
-        """Sample a contiguous minibatch from the buffer in sequential order."""
-        num_minibatches = max(self.num_minibatches, 1)
-
-        mb_idx_mod = int(mb_idx % num_minibatches)
-        idx = self._sequential_idx_cache[mb_idx_mod]
-
-        minibatch = self.buffer[idx]
-        return minibatch.clone(), idx
-
-    def sample_prioritized(
+    def sample_from_indices(
         self,
+        *,
+        indices: Tensor,
+        ordered_indices: Tensor | None = None,
+        count: int,
         mb_idx: int,
+        advantages: Tensor,
+        sampling_config: Any,
         epoch: int,
         total_timesteps: int,
         batch_size: int,
-        prio_alpha: float,
-        prio_beta0: float,
-        advantages: Tensor,
-    ) -> tuple[TensorDict, Tensor, Tensor]:
-        """Sample minibatch using prioritized experience replay."""
-        if prio_alpha <= 0.0:
-            minibatch, idx = self.sample_sequential(mb_idx)
-            return (
-                minibatch,
-                idx,
-                torch.ones((minibatch.shape[0], minibatch.shape[1]), device=self.device, dtype=torch.float32),
-            )
-
-        anneal_beta = calculate_prioritized_sampling_params(
-            epoch=epoch,
-            total_timesteps=total_timesteps,
-            batch_size=batch_size,
-            prio_alpha=prio_alpha,
-            prio_beta0=prio_beta0,
-        )
-
-        adv_magnitude = advantages.abs().sum(dim=1)
-        prio_weights = torch.nan_to_num(adv_magnitude**prio_alpha, 0, 0, 0)
-        prio_probs = (prio_weights + 1e-6) / (prio_weights.sum() + 1e-6)
-        all_prio_is_weights = (self.segments * prio_probs) ** -anneal_beta
-
-        idx = torch.multinomial(prio_probs, self.minibatch_segments)
-        minibatch = self.buffer[idx].clone()
-
-        prio_is_weights = all_prio_is_weights[idx, None].expand(-1, self.bptt_horizon)
-        return minibatch, idx, prio_is_weights
-
-    def sample(
-        self,
-        mb_idx: int,
-        epoch: int,
-        total_timesteps: int,
-        batch_size: int,
-        advantages: Tensor,
     ) -> TensorDict:
-        shared_loss_mb_data = self.give_me_empty_md_td()
+        bptt_horizon = self.bptt_horizon
+        device = self.device
 
-        if self.sampling_config.method == "sequential":
-            minibatch, indices = self.sample_sequential(mb_idx)
-            prio_weights = self._ones_prio_weights
+        if count <= 0 or indices.numel() == 0:
+            empty_idx = torch.empty((0,), device=device, dtype=torch.long)
+            shared_loss_mb_data = TensorDict({}, batch_size=(0, bptt_horizon), device=device)
+            shared_loss_mb_data["sampled_mb"] = self.buffer[empty_idx].clone()
+            shared_loss_mb_data["indices"] = empty_idx[:, None].expand(-1, bptt_horizon)
+            shared_loss_mb_data["advantages"] = torch.empty((0, bptt_horizon), device=device, dtype=advantages.dtype)
+            shared_loss_mb_data["prio_weights"] = torch.empty((0, bptt_horizon), device=device, dtype=torch.float32)
+            return shared_loss_mb_data
+
+        indices = indices.to(device=device, dtype=torch.long)
+        total = indices.numel()
+
+        if sampling_config.method == "prioritized":
+            prio_alpha = sampling_config.prio_alpha
+            if prio_alpha <= 0.0:
+                sampled_idx = self._sample_sequential_indices(indices, count, mb_idx)
+                prio_weights = torch.ones((count, bptt_horizon), device=device, dtype=torch.float32)
+            else:
+                adv_subset = advantages[indices]
+                adv_magnitude = adv_subset.abs().sum(dim=1)
+                prio_vals = torch.nan_to_num(adv_magnitude**prio_alpha, 0, 0, 0)
+                prio_probs = (prio_vals + 1e-6) / (prio_vals.sum() + 1e-6)
+                beta = calculate_prioritized_sampling_params(
+                    epoch=epoch,
+                    total_timesteps=total_timesteps,
+                    batch_size=batch_size,
+                    prio_alpha=prio_alpha,
+                    prio_beta0=sampling_config.prio_beta0,
+                )
+                all_is_weights = (total * prio_probs) ** -beta
+                replace = count > total
+                picked = torch.multinomial(prio_probs, count, replacement=replace)
+                sampled_idx = indices[picked]
+                prio_weights = all_is_weights[picked].reshape(-1, 1).expand(-1, bptt_horizon)
         else:
-            assert advantages is not None, "Advantages must be provided for prioritized sampling"
-            minibatch, indices, prio_weights = self.sample_prioritized(
-                mb_idx,
-                epoch,
-                total_timesteps,
-                batch_size,
-                self.sampling_config.prio_alpha,
-                self.sampling_config.prio_beta0,
-                advantages,
-            )
+            sampled_idx = self._sample_sequential_indices(indices, count, mb_idx, ordered_indices)
+            prio_weights = torch.ones((count, bptt_horizon), device=device, dtype=torch.float32)
+
+        minibatch = self.buffer[sampled_idx].clone()
+        shared_loss_mb_data = TensorDict({}, batch_size=minibatch.batch_size, device=device)
         shared_loss_mb_data["prio_weights"] = prio_weights
-
         shared_loss_mb_data["sampled_mb"] = minibatch
-        # broadcasting indices lets slicing work on it too. that way losses can more easily update buffer using indices
-        shared_loss_mb_data["indices"] = indices[:, None].expand(-1, self.bptt_horizon)
-        shared_loss_mb_data["advantages"] = advantages[indices]
-
+        shared_loss_mb_data["indices"] = sampled_idx[:, None].expand(-1, bptt_horizon)
+        shared_loss_mb_data["advantages"] = advantages[sampled_idx]
         return shared_loss_mb_data
+
+    def _sample_sequential_indices(
+        self, indices: Tensor, count: int, mb_idx: int, ordered_indices: Tensor | None = None
+    ) -> Tensor:
+        if count <= 0 or indices.numel() == 0:
+            return torch.empty((0,), device=indices.device, dtype=torch.long)
+
+        order = ordered_indices if ordered_indices is not None else torch.sort(indices).values
+        total = order.numel()
+        start = (mb_idx * count) % total
+        offset = torch.arange(count, device=order.device, dtype=torch.long)
+        pick = (start + offset) % total
+        return order[pick]
 
     @staticmethod
     def from_losses(
@@ -313,7 +279,6 @@ class Experience:
         policy_experience_spec: Composite,
         losses: Dict[str, Any],
         device: torch.device | str,
-        sampling_config: Any,  # av fix
     ) -> "Experience":
         """Create experience buffer with merged specs from policy and losses."""
 
@@ -341,7 +306,6 @@ class Experience:
             max_minibatch_size=max_minibatch_size,
             experience_spec=Composite(merged_spec_dict),
             device=device,
-            sampling_config=sampling_config,
         )
         for loss in losses.values():
             loss.attach_replay_buffer(experience)

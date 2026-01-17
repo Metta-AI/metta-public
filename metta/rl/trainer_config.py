@@ -10,6 +10,7 @@ from metta.rl.training.update_epochs_tuner import UpdateEpochAutoTunerConfig
 from mettagrid.base_config import Config
 
 
+# av remove these two once TI is working
 class RewardCenteringConfig(Config):
     enabled: bool = True
     beta: float = Field(default=1e-3, gt=0, le=1.0)
@@ -25,6 +26,8 @@ class AdvantageConfig(Config):
 
     gamma: float = Field(default=1.0, ge=0, le=1.0)
     gae_lambda: float = Field(default=0.95, ge=0, le=1.0)
+
+    advantage_method: Literal["vtrace", "delta_lambda"] = "delta_lambda"
 
 
 class InitialPolicyConfig(Config):

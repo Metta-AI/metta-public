@@ -14,8 +14,8 @@ class LossesConfig(Config):
     def _default_losses(cls) -> dict[str, LossConfig]:
         # Insertion order defines execution order. You can override, remove, or add entries after init.
         return {
-            "ppo_actor": PPOActorConfig(),
             "ppo_critic": PPOCriticConfig(),
+            "ppo_actor": PPOActorConfig(),
         }
 
     def _configs(self) -> dict[str, LossConfig]:

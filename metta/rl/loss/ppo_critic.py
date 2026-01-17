@@ -8,7 +8,7 @@ from torch import Tensor
 from torchrl.data import Composite, UnboundedContinuous, UnboundedDiscrete
 from typing_extensions import Literal
 
-from metta.rl.advantage import td_lambda_reverse_scan
+from metta.rl.advantage import compute_advantage, compute_delta_lambda, td_lambda_reverse_scan
 from metta.rl.loss.loss import Loss, LossConfig
 from metta.rl.policy_assets import PolicyAssetRegistry
 from metta.rl.training import ComponentContext, TrainingEnvironment
@@ -95,6 +95,58 @@ class PPOCritic(Loss):
 
         return delta_lambda
 
+    def _ensure_advantages_pg(self, shared_loss_data: TensorDict, context: ComponentContext) -> None:
+        if "advantages_pg" in shared_loss_data:
+            return
+
+        minibatch = shared_loss_data["sampled_mb"]
+        advantage_cfg = context.config.advantage
+        if self.cfg.critic_update == "gtd_lambda":
+            if "values" not in minibatch.keys():
+                raise RuntimeError("delta_lambda advantages require minibatch['values']")
+
+            policy_td = shared_loss_data["policy_td"]
+            new_values = policy_td["values"]
+            if new_values.dim() == 3 and new_values.shape[-1] == 1:
+                new_values = new_values.squeeze(-1)
+            new_values = new_values.reshape(minibatch["values"].shape)
+
+            centered_rewards = minibatch["rewards"] - minibatch["reward_baseline"]
+            shared_loss_data["advantages_pg"] = compute_delta_lambda(
+                values=new_values,
+                rewards=centered_rewards,
+                dones=minibatch["dones"],
+                gamma=float(advantage_cfg.gamma),
+                gae_lambda=float(advantage_cfg.gae_lambda),
+            )
+            return
+
+        values_for_adv = minibatch["values"] if "values" in minibatch.keys() else None
+        if values_for_adv is not None:
+            if values_for_adv.dim() > 2:
+                values_for_adv = values_for_adv.mean(dim=-1)
+
+            importance_sampling_ratio = shared_loss_data.get("importance_sampling_ratio", None)
+            if importance_sampling_ratio is None:
+                importance_sampling_ratio = torch.ones_like(values_for_adv)
+
+            with torch.no_grad():
+                centered_rewards = minibatch["rewards"] - minibatch["reward_baseline"]
+                shared_loss_data["advantages_pg"] = compute_advantage(
+                    values_for_adv,
+                    centered_rewards,
+                    minibatch["dones"],
+                    importance_sampling_ratio,
+                    shared_loss_data["advantages"].clone(),
+                    advantage_cfg.gamma,
+                    advantage_cfg.gae_lambda,
+                    self.device,
+                    advantage_cfg.vtrace_rho_clip,
+                    advantage_cfg.vtrace_c_clip,
+                )
+        else:
+            shared_loss_data["advantages_pg"] = shared_loss_data["advantages"]
+
     def run_train(
         self, shared_loss_data: TensorDict, context: ComponentContext, mb_idx: int
     ) -> tuple[Tensor, TensorDict, bool]:
@@ -104,7 +156,8 @@ class PPOCritic(Loss):
         if minibatch.batch_size.numel() == 0:  # early exit if minibatch is empty
             return self._zero_tensor, shared_loss_data, False
 
-        # Advantages are computed in the core loop and passed through shared_loss_data.
+        self._ensure_advantages_pg(shared_loss_data, context)
+
         # Keep the full advantages around for explained variance logging and prioritized sampling.
         old_values = minibatch["values"]
         if self.cfg.critic_update == "gtd_lambda":

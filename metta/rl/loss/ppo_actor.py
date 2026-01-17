@@ -95,7 +95,12 @@ class PPOActor(Loss):
 
         adv = shared_loss_data.get("advantages_pg", None)
         if adv is None:
-            adv = shared_loss_data["advantages"]
+            adv = shared_loss_data.get("advantages", None)
+        if adv is None:
+            raise RuntimeError(
+                "PPOActor expected advantages in shared_loss_data, but none were found. "
+                "Ensure PPOCritic runs before PPOActor."
+            )
         adv = adv.detach()
 
         # Normalize advantages with distributed support, then apply prioritized weights

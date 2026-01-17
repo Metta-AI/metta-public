@@ -158,7 +158,6 @@ class Trainer:
             policy_experience_spec=merged_policy_spec,
             losses=losses,
             device=self._device,
-            sampling_config=self._cfg.sampling,
         )
 
         self._state = TrainerState()
