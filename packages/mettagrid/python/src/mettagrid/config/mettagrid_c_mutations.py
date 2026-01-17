@@ -9,6 +9,8 @@ from mettagrid.config.mutation_config import (
     FreezeMutation,
     ResourceDeltaMutation,
     ResourceTransferMutation,
+    StatsMutation,
+    StatsTarget,
 )
 from mettagrid.mettagrid_c import AlignmentMutationConfig as CppAlignmentMutationConfig
 from mettagrid.mettagrid_c import AlignTo as CppAlignTo
@@ -18,6 +20,8 @@ from mettagrid.mettagrid_c import EntityRef as CppEntityRef
 from mettagrid.mettagrid_c import FreezeMutationConfig as CppFreezeMutationConfig
 from mettagrid.mettagrid_c import ResourceDeltaMutationConfig as CppResourceDeltaMutationConfig
 from mettagrid.mettagrid_c import ResourceTransferMutationConfig as CppResourceTransferMutationConfig
+from mettagrid.mettagrid_c import StatsMutationConfig as CppStatsMutationConfig
+from mettagrid.mettagrid_c import StatsTarget as CppStatsTarget
 
 # Mapping from Python EntityTarget enum to C++ EntityRef enum
 _ENTITY_TARGET_TO_CPP: dict[EntityTarget, CppEntityRef] = {
@@ -31,6 +35,13 @@ _ENTITY_TARGET_TO_CPP: dict[EntityTarget, CppEntityRef] = {
 _ALIGN_TO_CPP: dict[AlignTo, CppAlignTo] = {
     AlignTo.ACTOR_COLLECTIVE: CppAlignTo.actor_collective,
     AlignTo.NONE: CppAlignTo.none,
+}
+
+# Mapping from Python StatsTarget enum to C++ StatsTarget enum
+_STATS_TARGET_TO_CPP: dict[StatsTarget, CppStatsTarget] = {
+    StatsTarget.GAME: CppStatsTarget.game,
+    StatsTarget.AGENT: CppStatsTarget.agent,
+    StatsTarget.COLLECTIVE: CppStatsTarget.collective,
 }
 
 
@@ -56,6 +67,18 @@ def convert_align_to(align_to: AlignTo) -> CppAlignTo:
         Corresponding C++ AlignTo enum value
     """
     return _ALIGN_TO_CPP.get(align_to, CppAlignTo.none)
+
+
+def convert_stats_target(target: StatsTarget) -> CppStatsTarget:
+    """Convert Python StatsTarget enum to C++ StatsTarget enum.
+
+    Args:
+        target: StatsTarget enum value
+
+    Returns:
+        Corresponding C++ StatsTarget enum value
+    """
+    return _STATS_TARGET_TO_CPP.get(target, CppStatsTarget.collective)
 
 
 def convert_mutations(
@@ -123,3 +146,10 @@ def convert_mutations(
             cpp_mutation = CppAlignToCollectiveMutationConfig()
             cpp_mutation.collective_name = mutation.collective
             target_obj.add_align_to_collective_mutation(cpp_mutation)
+
+        elif isinstance(mutation, StatsMutation):
+            cpp_mutation = CppStatsMutationConfig()
+            cpp_mutation.stat_name = mutation.stat
+            cpp_mutation.delta = float(mutation.delta)
+            cpp_mutation.target = convert_stats_target(mutation.target)
+            target_obj.add_stats_mutation(cpp_mutation)

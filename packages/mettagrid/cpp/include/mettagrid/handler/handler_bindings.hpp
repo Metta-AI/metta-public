@@ -34,6 +34,12 @@ inline void bind_handler_config(py::module& m) {
       .value("on_update", HandlerType::on_update)
       .value("aoe", HandlerType::aoe);
 
+  // StatsTarget enum
+  py::enum_<StatsTarget>(m, "StatsTarget")
+      .value("game", StatsTarget::game)
+      .value("agent", StatsTarget::agent)
+      .value("collective", StatsTarget::collective);
+
   // Filter configs
   py::class_<VibeFilterConfig>(m, "VibeFilterConfig")
       .def(py::init<>())
@@ -109,6 +115,12 @@ inline void bind_handler_config(py::module& m) {
       .def(py::init<>())
       .def_readwrite("collective_name", &AlignToCollectiveMutationConfig::collective_name);
 
+  py::class_<StatsMutationConfig>(m, "StatsMutationConfig")
+      .def(py::init<>())
+      .def_readwrite("stat_name", &StatsMutationConfig::stat_name)
+      .def_readwrite("delta", &StatsMutationConfig::delta)
+      .def_readwrite("target", &StatsMutationConfig::target);
+
   // HandlerConfig with methods to add filters and mutations
   py::class_<HandlerConfig, std::shared_ptr<HandlerConfig>>(m, "HandlerConfig")
       .def(py::init<>())
@@ -172,6 +184,10 @@ inline void bind_handler_config(py::module& m) {
       .def(
           "add_align_to_collective_mutation",
           [](HandlerConfig& self, const AlignToCollectiveMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_stats_mutation",
+          [](HandlerConfig& self, const StatsMutationConfig& cfg) { self.mutations.push_back(cfg); },
           py::arg("mutation"));
 }
 

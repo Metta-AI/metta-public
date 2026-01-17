@@ -129,11 +129,25 @@ struct AlignToCollectiveMutationConfig {
   std::string collective_name;  // Name of collective to align to (resolved during config setup)
 };
 
+// Target for stats logging - which stats tracker to log to
+enum class StatsTarget {
+  game,       // Log to game-level stats tracker
+  agent,      // Log to target agent's stats tracker
+  collective  // Log to target's collective's stats tracker
+};
+
+struct StatsMutationConfig {
+  std::string stat_name;                         // Name of the stat to log
+  float delta = 1.0f;                            // Delta to add to the stat
+  StatsTarget target = StatsTarget::collective;  // Which stats tracker to log to
+};
+
 // Variant type for all mutation configs
 using MutationConfig = std::variant<ResourceDeltaMutationConfig,
                                     ResourceTransferMutationConfig,
                                     AlignmentMutationConfig,
                                     AlignToCollectiveMutationConfig,
+                                    StatsMutationConfig,
                                     FreezeMutationConfig,
                                     ClearInventoryMutationConfig,
                                     AttackMutationConfig>;
