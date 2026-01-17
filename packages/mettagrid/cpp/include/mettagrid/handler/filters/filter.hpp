@@ -132,6 +132,35 @@ private:
   TagFilterConfig _config;
 };
 
+/**
+ * ObjectTypeFilter: Check if entity has a specific tag
+ * Used by events to select objects by their type (tag).
+ */
+class ObjectTypeFilter : public Filter {
+public:
+  explicit ObjectTypeFilter(const ObjectTypeFilterConfig& config) : _config(config) {}
+
+  bool passes(const HandlerContext& ctx) const override {
+    // Get GridObject to access tag_ids
+    GridObject* grid_obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
+    if (grid_obj == nullptr) {
+      return false;
+    }
+
+    // Check if entity has the required tag
+    for (int entity_tag : grid_obj->tag_ids) {
+      if (entity_tag == _config.tag_id) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+private:
+  ObjectTypeFilterConfig _config;
+};
+
 }  // namespace mettagrid
 
 #endif  // PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_FILTERS_FILTER_HPP_

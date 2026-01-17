@@ -81,11 +81,31 @@ class AlignmentFilter(Filter):
     )
 
 
+class ObjectTypeFilter(Filter):
+    """Filter that checks if the target has a specific tag.
+
+    This is useful for events that should only affect certain object types.
+    Objects are tagged via their `tags` field in GridObjectConfig.
+
+    Example:
+        ObjectTypeFilter(tag="assembler")  # only affects objects with "assembler" tag
+        ObjectTypeFilter(tag="collective:cogs")  # only affects objects in cogs collective
+    """
+
+    filter_type: Literal["object_type"] = "object_type"
+    target: HandlerTarget = Field(
+        default=HandlerTarget.TARGET,
+        description="Entity to check the filter against",
+    )
+    tag: str = Field(description="Tag that the object must have")
+
+
 AnyFilter = Annotated[
     Union[
         Annotated[VibeFilter, Tag("vibe")],
         Annotated[ResourceFilter, Tag("resource")],
         Annotated[AlignmentFilter, Tag("alignment")],
+        Annotated[ObjectTypeFilter, Tag("object_type")],
     ],
     Discriminator("filter_type"),
 ]
@@ -140,6 +160,12 @@ def TargetCollectiveHas(resources: dict[str, int]) -> ResourceFilter:
     return ResourceFilter(target=HandlerTarget.TARGET_COLLECTIVE, resources=resources)
 
 
+# Helper for ObjectTypeFilter
+def HasTag(tag: str) -> ObjectTypeFilter:
+    """Filter: target has the specified tag."""
+    return ObjectTypeFilter(tag=tag)
+
+
 # Re-export all filter-related types
 __all__ = [
     # Enums
@@ -151,6 +177,7 @@ __all__ = [
     "VibeFilter",
     "ResourceFilter",
     "AlignmentFilter",
+    "ObjectTypeFilter",
     "AnyFilter",
     # Filter helpers
     "isAligned",
@@ -162,4 +189,5 @@ __all__ = [
     "TargetHas",
     "ActorCollectiveHas",
     "TargetCollectiveHas",
+    "HasTag",
 ]
