@@ -6,6 +6,7 @@
 
 #include "handler/handler_config.hpp"
 #include "handler/handler_context.hpp"
+#include "objects/collective.hpp"
 #include "objects/has_inventory.hpp"
 
 namespace mettagrid {
@@ -109,6 +110,39 @@ public:
 
 private:
   AlignmentMutationConfig _config;
+};
+
+/**
+ * AlignToCollectiveMutation: Align target to a specific collective by name
+ * Unlike AlignmentMutation (which aligns to actor's collective), this allows
+ * direct alignment to any named collective - useful for events that don't have an actor.
+ * Note: Requires integration with collective registry for name->pointer lookup.
+ */
+class AlignToCollectiveMutation : public Mutation {
+public:
+  explicit AlignToCollectiveMutation(const AlignToCollectiveMutationConfig& config) : _config(config) {}
+
+  // Set the resolved collective pointer (called during handler setup)
+  void set_collective(Collective* coll) {
+    _resolved_collective = coll;
+  }
+
+  void apply(HandlerContext& ctx) override {
+    // Get target as GridObject
+    GridObject* target_obj = dynamic_cast<GridObject*>(ctx.target);
+    if (target_obj == nullptr) {
+      return;
+    }
+
+    // Align to the resolved collective
+    if (_resolved_collective != nullptr) {
+      target_obj->setCollective(_resolved_collective);
+    }
+  }
+
+private:
+  AlignToCollectiveMutationConfig _config;
+  Collective* _resolved_collective = nullptr;
 };
 
 /**
