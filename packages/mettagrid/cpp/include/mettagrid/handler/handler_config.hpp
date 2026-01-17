@@ -67,9 +67,18 @@ struct ObjectTypeFilterConfig {
   int tag_id = 0;  // Single tag ID that must be present on the object
 };
 
+struct CollectiveFilterConfig {
+  EntityRef entity = EntityRef::target;
+  int collective_id = -1;  // ID (index) of the collective the object must belong to (-1 = unset)
+};
+
 // Variant type for all filter configs
-using FilterConfig = std::
-    variant<VibeFilterConfig, ResourceFilterConfig, AlignmentFilterConfig, TagFilterConfig, ObjectTypeFilterConfig>;
+using FilterConfig = std::variant<VibeFilterConfig,
+                                  ResourceFilterConfig,
+                                  AlignmentFilterConfig,
+                                  TagFilterConfig,
+                                  ObjectTypeFilterConfig,
+                                  CollectiveFilterConfig>;
 
 // ============================================================================
 // Mutation Configs

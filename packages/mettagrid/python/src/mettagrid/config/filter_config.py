@@ -100,12 +100,32 @@ class ObjectTypeFilter(Filter):
     tag: str = Field(description="Tag that the object must have")
 
 
+class CollectiveFilter(Filter):
+    """Filter that checks if the target belongs to a specific collective.
+
+    This is useful for events that should only affect objects belonging
+    to a particular collective. Objects belong to a collective when they
+    have the 'collective:{name}' tag.
+
+    Example:
+        CollectiveFilter(collective="cogs")  # only affects objects in cogs collective
+    """
+
+    filter_type: Literal["collective"] = "collective"
+    target: HandlerTarget = Field(
+        default=HandlerTarget.TARGET,
+        description="Entity to check the filter against",
+    )
+    collective: str = Field(description="Name of collective the object must belong to")
+
+
 AnyFilter = Annotated[
     Union[
         Annotated[VibeFilter, Tag("vibe")],
         Annotated[ResourceFilter, Tag("resource")],
         Annotated[AlignmentFilter, Tag("alignment")],
         Annotated[ObjectTypeFilter, Tag("object_type")],
+        Annotated[CollectiveFilter, Tag("collective")],
     ],
     Discriminator("filter_type"),
 ]
@@ -166,6 +186,12 @@ def HasTag(tag: str) -> ObjectTypeFilter:
     return ObjectTypeFilter(tag=tag)
 
 
+# Helper for CollectiveFilter
+def BelongsToCollective(collective: str) -> CollectiveFilter:
+    """Filter: target belongs to the specified collective."""
+    return CollectiveFilter(collective=collective)
+
+
 # Re-export all filter-related types
 __all__ = [
     # Enums
@@ -178,6 +204,7 @@ __all__ = [
     "ResourceFilter",
     "AlignmentFilter",
     "ObjectTypeFilter",
+    "CollectiveFilter",
     "AnyFilter",
     # Filter helpers
     "isAligned",
@@ -190,4 +217,5 @@ __all__ = [
     "ActorCollectiveHas",
     "TargetCollectiveHas",
     "HasTag",
+    "BelongsToCollective",
 ]
