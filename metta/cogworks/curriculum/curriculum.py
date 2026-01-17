@@ -231,6 +231,7 @@ class CurriculumConfig(Config):
         Union[
             "DiscreteRandomConfig",
             "LearningProgressConfig",
+            "MechanicCurriculumConfig",
             "PrioritizedRegretConfig",
             "RegretLearningProgressConfig",
         ]
@@ -477,6 +478,7 @@ class Curriculum(StatsLogger):
 # Import concrete config classes at the end to avoid circular imports
 # ruff: noqa: E402
 from metta.cogworks.curriculum.learning_progress_algorithm import LearningProgressConfig
+from metta.cogworks.curriculum.mechanic_curriculum import MechanicCurriculumConfig
 from metta.cogworks.curriculum.prioritized_regret_algorithm import PrioritizedRegretConfig
 from metta.cogworks.curriculum.regret_learning_progress_algorithm import RegretLearningProgressConfig
 

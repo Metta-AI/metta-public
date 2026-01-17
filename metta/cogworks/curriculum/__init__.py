@@ -3,6 +3,7 @@ from mettagrid.config.mettagrid_config import MettaGridConfig
 from .curriculum import Curriculum, CurriculumConfig, CurriculumTask
 from .curriculum_env import CurriculumEnv
 from .learning_progress_algorithm import LearningProgressAlgorithm, LearningProgressConfig
+from .mechanic_curriculum import MechanicCurriculumAlgorithm, MechanicCurriculumConfig
 from .prioritized_regret_algorithm import PrioritizedRegretAlgorithm, PrioritizedRegretConfig
 from .regret_learning_progress_algorithm import (
     RegretLearningProgressAlgorithm,
@@ -27,6 +28,8 @@ __all__ = [
     "CurriculumTask",
     "LearningProgressAlgorithm",
     "LearningProgressConfig",
+    "MechanicCurriculumAlgorithm",
+    "MechanicCurriculumConfig",
     "PrioritizedRegretAlgorithm",
     "PrioritizedRegretConfig",
     "RegretLearningProgressAlgorithm",
