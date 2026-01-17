@@ -74,6 +74,17 @@ class JobMetrics:
             return "timeout"
         if "oom" in error_lower or "out of memory" in error_lower:
             return "oom"
+        policy_markers = (
+            "policy",
+            "policy_uri",
+            "policy_uris",
+            "file not found",
+            "no such file",
+            "does_not_exist",
+            "zipfile",
+        )
+        if any(marker in error_lower for marker in policy_markers):
+            return "policy_error"
         return "unknown"
 
     def _record_stage_duration(
