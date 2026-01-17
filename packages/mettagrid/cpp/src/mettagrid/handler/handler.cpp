@@ -75,6 +75,8 @@ std::unique_ptr<Filter> Handler::create_filter(const FilterConfig& config) {
           return std::make_unique<AlignmentFilter>(cfg);
         } else if constexpr (std::is_same_v<T, TagFilterConfig>) {
           return std::make_unique<TagFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, ObjectTypeFilterConfig>) {
+          return std::make_unique<ObjectTypeFilter>(cfg);
         } else {
           return nullptr;
         }
