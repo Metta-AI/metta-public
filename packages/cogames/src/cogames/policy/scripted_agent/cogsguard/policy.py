@@ -13,12 +13,21 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING, Optional
 
-from cogames.policy.scripted_agent.pathfinding import compute_goal_cells, shortest_path
-from cogames.policy.scripted_agent.pathfinding import is_traversable as path_is_traversable
-from cogames.policy.scripted_agent.pathfinding import is_within_bounds as path_is_within_bounds
+from cogames.policy.scripted_agent.pathfinding import (
+    compute_goal_cells,
+    is_traversable as path_is_traversable,
+    is_within_bounds as path_is_within_bounds,
+    shortest_path,
+)
 from cogames.policy.scripted_agent.types import CellType, ObjectState, ParsedObservation
-from cogames.policy.scripted_agent.utils import add_inventory_token, change_vibe_action, is_adjacent, is_station, is_wall
-from cogames.policy.scripted_agent.utils import parse_observation as utils_parse_observation
+from cogames.policy.scripted_agent.utils import (
+    add_inventory_token,
+    change_vibe_action,
+    is_adjacent,
+    is_station,
+    is_wall,
+    parse_observation as utils_parse_observation,
+)
 from mettagrid.config.mettagrid_config import CardinalDirection
 from mettagrid.policy.policy import MultiAgentPolicy, StatefulAgentPolicy, StatefulPolicyImpl
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
