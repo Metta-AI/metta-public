@@ -2,7 +2,9 @@
 """Sequential evaluation test to avoid multiprocessing issues."""
 
 import logging
+
 from rich.console import Console
+
 from cogames.cli.mission import get_mission
 from cogames.evaluate import evaluate
 from mettagrid.policy.policy import PolicySpec
@@ -46,7 +48,7 @@ for seed in seeds:
         console.print(f"  [red]✗[/red] Seed {seed}: {e}")
 
 # Summary
-console.print(f"\n[bold]Summary:[/bold]")
+console.print("\n[bold]Summary:[/bold]")
 successes = sum(1 for _, hearts, _ in results if hearts > 0)
 console.print(f"  Success rate: {successes}/{len(seeds)} ({successes * 100 // len(seeds)}%)")
 total_hearts = sum(hearts for _, hearts, _ in results)

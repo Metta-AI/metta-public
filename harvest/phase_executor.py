@@ -225,7 +225,7 @@ class PhaseExecutor:
 
         # All directions blocked by walls
         # Return noop instead of trying to move into a wall
-        self._logger.warning(f"  ⚠️  SURROUNDED BY WALLS: All directions blocked by walls, using noop")
+        self._logger.warning("  ⚠️  SURROUNDED BY WALLS: All directions blocked by walls, using noop")
         return "noop", f"surrounded_by_walls_was_{reason}"
 
     def _find_assembler_obs_relative(self, obs: "AgentObservation") -> Optional[tuple[int, int]]:
@@ -344,7 +344,7 @@ class PhaseExecutor:
                 # Check if blocked by ANY impassable object (walls, extractors, stations)
                 if not self._is_obs_cell_impassable(obs, check_r, check_c):
                     self._logger.info(f"  👁️  OBS NAV: Found clear direction: {direction}")
-                    return self._make_move(state, obs, direction, f"obs_nav_unstuck")
+                    return self._make_move(state, obs, direction, "obs_nav_unstuck")
 
             # All directions blocked - return None to fallback to random
             self._logger.warning("  👁️  OBS NAV: All directions blocked, using random fallback")
@@ -627,7 +627,7 @@ class PhaseExecutor:
             if "assembler" in reason and "center" in reason:
                 state.nav.search_pattern_leg_length = 10  # Start big for faster coverage
                 state.nav.search_pattern_legs_completed = 18  # Pretend we already did small circles
-                self._logger.warning(f"  🔍 SEARCH PATTERN: FAST SEARCH from center, starting with leg_length=10")
+                self._logger.warning("  🔍 SEARCH PATTERN: FAST SEARCH from center, starting with leg_length=10")
             else:
                 state.nav.search_pattern_leg_length = 1
                 state.nav.search_pattern_legs_completed = 0
@@ -1000,7 +1000,7 @@ class PhaseExecutor:
 
                     if obs_dist == 0:
                         # ON the assembler - move off to adjacent cell
-                        self._logger.info(f"  🔧 LOW CONF ON ASSEMBLER: At obs center, moving off to craft")
+                        self._logger.info("  🔧 LOW CONF ON ASSEMBLER: At obs center, moving off to craft")
                         return self._make_move(state, obs, "north", "obs_low_conf_moving_off_assembler")
 
                     elif obs_dist == 1:
@@ -1318,7 +1318,8 @@ class PhaseExecutor:
             # FORCE exploration for missing resources - keep searching until we find them
             # (will eventually transition out of GATHER when all resources collected)
             self._logger.debug(
-                f"  🎯 FORCE SEARCH: Have {resources_with_inventory}/4 resources (C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon}), "
+                f"  🎯 FORCE SEARCH: Have {resources_with_inventory}/4 resources "
+                f"(C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon}), "
                 f"missing: {missing_resources}"
             )
             # Clear current claims so we search for new resources
@@ -2041,14 +2042,14 @@ class PhaseExecutor:
         # BUT: If energy is low, prioritize gathering discovered resources over exploring for undiscovered ones
         energy_threshold = 70  # Don't explore below this energy level
         if undiscovered_resources and state.energy > energy_threshold:
-            self._logger.info(
-                f"  🔍 SYSTEMATIC SEARCH: Using expanding spiral to find extractors for {[r[0] for r in undiscovered_resources]}"
-            )
+            resource_names = [r[0] for r in undiscovered_resources]
+            self._logger.info(f"  🔍 SYSTEMATIC SEARCH: Using expanding spiral to find extractors for {resource_names}")
             return self._systematic_search_pattern(state, obs, "exploring_for_undiscovered_extractors")
         elif undiscovered_resources:
             # Energy is low - skip exploring for undiscovered and focus on gathering discovered resources
+            resource_names = [r[0] for r in undiscovered_resources]
             self._logger.warning(
-                f"  ⚠️ LOW ENERGY ({state.energy}): Skipping search for undiscovered resources {[r[0] for r in undiscovered_resources]} "
+                f"  ⚠️ LOW ENERGY ({state.energy}): Skipping search for undiscovered resources {resource_names} "
                 f"to focus on gathering discovered resources"
             )
 
@@ -2246,7 +2247,7 @@ class PhaseExecutor:
             if obs_dist == 0:
                 # Agent is ON the assembler (center of observation)
                 # Move off to an adjacent cell so we can interact with it
-                self._logger.info(f"  🔧 ON ASSEMBLER: At obs center, moving off to adjacent cell to craft")
+                self._logger.info("  🔧 ON ASSEMBLER: At obs center, moving off to adjacent cell to craft")
                 return self._make_move(state, obs, "north", "obs_moving_off_assembler")
 
             elif obs_dist == 1:
@@ -2265,7 +2266,7 @@ class PhaseExecutor:
                     f"  🔧 OBS CRAFTING: Adjacent to assembler at obs({obs_r}, {obs_c}), "
                     f"moving {direction} to trigger onUse()"
                 )
-                return self._make_move(state, obs, direction, f"obs_crafting_at_assembler")
+                return self._make_move(state, obs, direction, "obs_crafting_at_assembler")
 
             else:
                 # Not adjacent - navigate toward assembler using observation
@@ -2293,8 +2294,8 @@ class PhaseExecutor:
                 # Position tracking is too weak to trust coordinates
                 # Use observation-driven navigation to search for assembler
                 self._logger.warning(
-                    f"  🔍 LOW CONFIDENCE CRAFTING: Confidence={position_confidence:.2f} too low to trust stored position {assembler_pos}, "
-                    f"using observation-driven search instead"
+                    f"  🔍 LOW CONFIDENCE CRAFTING: Confidence={position_confidence:.2f} too low to trust "
+                    f"stored position {assembler_pos}, using observation-driven search instead"
                 )
                 action_name, reason = self._immediate_observation_move(state, obs, "obs_search_assembler_low_conf")
                 return action_name, reason
@@ -2304,7 +2305,8 @@ class PhaseExecutor:
             if manhattan_dist <= 2 and position_confidence < 0.5:
                 # Close to assembler but low confidence - explore to find it visually
                 self._logger.warning(
-                    f"  ⚠️ ASSEMBLER CLOSE BUT UNCERTAIN: dist={manhattan_dist}, conf={position_confidence:.2f}, searching"
+                    f"  ⚠️ ASSEMBLER CLOSE BUT UNCERTAIN: dist={manhattan_dist}, "
+                    f"conf={position_confidence:.2f}, searching"
                 )
                 action_name, reason = self._immediate_observation_move(state, obs, "search_for_assembler_uncertain")
                 return action_name, reason

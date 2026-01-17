@@ -220,15 +220,24 @@ def read_inventory_from_obs(
     # DEBUG: Log every time inventory is updated from observation
     try:
         step = state.step_count
-        phase = getattr(state, 'phase', 'UNKNOWN')
+        phase = getattr(state, "phase", "UNKNOWN")
         import logging
+
         logger = logging.getLogger("HarvestPolicy.Agent0")
 
         # Log inventory updates
-        logger.debug(f"  📦 INV_READ (step {step}, phase={phase}): found_inv={bool(inv)}, tokens_count={len([t for t in obs.tokens if 'inv:' in t.feature.name])}, C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon} H:{state.hearts}")
+        inv_token_count = len([t for t in obs.tokens if "inv:" in t.feature.name])
+        logger.debug(
+            f"  📦 INV_READ (step {step}, phase={phase}): found_inv={bool(inv)}, "
+            f"tokens_count={inv_token_count}, C:{state.carbon} O:{state.oxygen} "
+            f"G:{state.germanium} Si:{state.silicon} H:{state.hearts}"
+        )
 
         if state.carbon > 0 or state.oxygen > 0 or state.germanium > 0 or state.silicon > 0 or state.hearts > 0:
-            logger.warning(f"  📦 INVENTORY UPDATE (step {step}, phase={phase}): C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon} H:{state.hearts}")
+            logger.warning(
+                f"  📦 INVENTORY UPDATE (step {step}, phase={phase}): "
+                f"C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon} H:{state.hearts}"
+            )
     except (AttributeError, KeyError, TypeError):
         pass
 

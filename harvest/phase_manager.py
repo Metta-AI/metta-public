@@ -304,9 +304,9 @@ class PhaseManager:
             if has_resources:
                 # Check if assembler is known and not blocked
                 assembler_pos = state.discovery.stations.assembler
-                assembler_blocked = state.assembler_blocked_until_step > state.step_count
+                assembler_not_blocked = state.assembler_blocked_until_step <= state.step_count
 
-                if state.discovery.stations.assembler is not None and state.assembler_blocked_until_step <= state.step_count:
+                if state.discovery.stations.assembler is not None and assembler_not_blocked:
                     # CRITICAL: Craft immediately if we have resources and energy!
                     # Only require minimum energy to craft (1-3 depending on distance)
                     if state.energy >= min_energy_threshold:
@@ -329,8 +329,8 @@ class PhaseManager:
                 else:
                     # Assembler unknown - explore to find it
                     self._logger.warning(
-                        f"  PHASE: Have all resources but assembler position unknown, "
-                        f"exploring to find it. Transitioning to GATHER."
+                        "  PHASE: Have all resources but assembler position unknown, "
+                        "exploring to find it. Transitioning to GATHER."
                     )
                     return HarvestPhase.GATHER
 
@@ -397,9 +397,7 @@ class PhaseManager:
                     return HarvestPhase.ASSEMBLE
             else:
                 # Don't have assembler yet, keep gathering to find it
-                self._logger.warning(
-                    "  ⚠️ NO ASSEMBLER: Have all resources but assembler position unknown!"
-                )
+                self._logger.warning("  ⚠️ NO ASSEMBLER: Have all resources but assembler position unknown!")
                 return HarvestPhase.GATHER
 
         # Check recharge AFTER resource check (so agents with all resources craft first!)
