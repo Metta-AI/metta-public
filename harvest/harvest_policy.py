@@ -1354,20 +1354,28 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                             f"(uncertainty={uncertainty:.1f})"
                         )
                 else:
-                    # Use dead reckoning as fallback when triangulation unavailable
-                    # Trust that move actions generally succeed unless hitting walls
-                    old_pos = (state.row, state.col)
-                    state.row += dr
-                    state.col += dc
+                    # Use dead reckoning with move verification
+                    # Only update position if move likely succeeded
+                    move_succeeded = self.position_tracker.verify_move(state, direction, move_deltas)
 
-                    # Clamp to bounds
-                    state.row = max(0, min(state.map_height - 1, state.row))
-                    state.col = max(0, min(state.map_width - 1, state.col))
+                    if move_succeeded:
+                        old_pos = (state.row, state.col)
+                        state.row += dr
+                        state.col += dc
 
-                    if (state.row, state.col) != old_pos:
+                        # Clamp to bounds
+                        state.row = max(0, min(state.map_height - 1, state.row))
+                        state.col = max(0, min(state.map_width - 1, state.col))
+
+                        if (state.row, state.col) != old_pos:
+                            self._logger.debug(
+                                f"  DEAD RECKONING: Position {old_pos} → ({state.row}, {state.col}) "
+                                f"(move verified, no triangulation)"
+                            )
+                    else:
+                        # Move failed - hold position
                         self._logger.debug(
-                            f"  DEAD RECKONING: Position {old_pos} → ({state.row}, {state.col}) "
-                            f"(no triangulation, no particle filter - trusting move action)"
+                            f"  DEAD RECKONING: Move {direction} FAILED - holding position ({state.row}, {state.col})"
                         )
                     state.steps_since_last_triangulation += 1
 
