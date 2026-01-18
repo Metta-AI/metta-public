@@ -65,7 +65,9 @@ def resolve_policy_slots(
             raise ValueError(f"Duplicate policy slot id '{slot.id}'")
         slot_lookup[slot.id] = len(slot_lookup)
 
-    resolved_agent_map = list(agent_slot_map) if agent_slot_map is not None else [slots[0].id for _ in range(num_agents)]
+    resolved_agent_map = (
+        list(agent_slot_map) if agent_slot_map is not None else [slots[0].id for _ in range(num_agents)]
+    )
     if len(resolved_agent_map) != num_agents:
         raise ValueError(f"agent_slot_map must have length num_agents ({num_agents}); got {len(resolved_agent_map)}")
 
