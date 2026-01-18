@@ -39,6 +39,7 @@ from metta.setup.tools.publish import cmd_publish
 from metta.setup.tools.test_runner.test_cpp import app as cpp_test_runner_app
 from metta.setup.tools.test_runner.test_nim import app as nim_test_runner_app
 from metta.setup.tools.test_runner.test_python import app as python_test_runner_app
+from metta.setup.tools.fleet import app as fleet_app
 from metta.setup.utils import (
     debug,
     error,
@@ -723,6 +724,7 @@ def cmd_run_monitor(ctx: typer.Context) -> None:
 
 
 app.add_typer(observatory_app, name="observatory")
+app.add_typer(fleet_app, name="fleet")
 app.add_typer(book_app, name="book")
 app.add_typer(codebase_app, name="codebase")
 app.add_typer(python_test_runner_app, name="pytest")
