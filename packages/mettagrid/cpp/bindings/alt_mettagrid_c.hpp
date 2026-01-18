@@ -25,6 +25,7 @@
 #include "core/types.hpp"
 #include "objects/assembler.hpp"
 #include "objects/chest.hpp"
+#include "objects/collective.hpp"
 #include "systems/clipper.hpp"
 #include "systems/packed_coordinate.hpp"
 
@@ -92,6 +93,7 @@ public:
   py::none set_inventory(GridObjectId agent_id, const std::unordered_map<InventoryItem, InventoryQuantity>& inventory);
   py::array_t<float> get_episode_rewards();
   py::dict get_episode_stats();
+  py::dict get_collective_inventories();
   py::list action_success_py();
 
   using Actions = py::array_t<ActionType, py::array::c_style>;
@@ -151,6 +153,10 @@ private:
 
   // Global systems
   std::unique_ptr<Clipper> _clipper;
+
+  // Collective objects - owned by MettaGrid
+  std::vector<std::unique_ptr<Collective>> _collectives;
+  std::unordered_map<std::string, Collective*> _collectives_by_name;
 
   void init_action_handlers(const GameConfig& game_config);
   void add_agent(Agent* agent);
