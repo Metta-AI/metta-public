@@ -163,11 +163,7 @@ def _fetch_smart_plug_status(config_path: Path, keys: Optional[list[str]] = None
         response.raise_for_status()
         data = response.json() if response.content else []
 
-    status_by_id = {
-        item["id"]: item
-        for item in data
-        if isinstance(item, dict) and item.get("id")
-    }
+    status_by_id = {item["id"]: item for item in data if isinstance(item, dict) and item.get("id")}
 
     results: list[SmartPlugStatus] = []
     for device in devices:
@@ -240,7 +236,7 @@ def _build_wandb_tags(host: str, recipe: str, job_id: str, extra_tags: Optional[
 
 def _shell_path(path: str) -> str:
     if path.startswith("~"):
-        return f"\"$HOME{path[1:]}\""
+        return f'"$HOME{path[1:]}"'
     return shlex.quote(path)
 
 
@@ -385,9 +381,7 @@ def cmd_status(
                     "last_updated_at": status.last_updated_at.isoformat() if status.last_updated_at else None,
                     "watts": status.watts,
                     "run_url": status.run_url,
-                    "ssh_ok": _check_ssh(_format_ssh_target(status.host, ssh_user), 5)
-                    if ssh_check
-                    else None,
+                    "ssh_ok": _check_ssh(_format_ssh_target(status.host, ssh_user), 5) if ssh_check else None,
                 }
             )
         console.print(json.dumps(payload, indent=2))
@@ -435,9 +429,7 @@ def cmd_start(
         Optional[list[str]],
         typer.Option("--tag", help="Extra WandB tags (repeatable)"),
     ] = None,
-    inject_tags: Annotated[
-        bool, typer.Option("--wandb-tags/--no-wandb-tags", help="Inject WandB tags")
-    ] = True,
+    inject_tags: Annotated[bool, typer.Option("--wandb-tags/--no-wandb-tags", help="Inject WandB tags")] = True,
     repo: Annotated[str, typer.Option("--repo", help="Repo path on remote host")] = "~/metta",
     ssh_user: Annotated[Optional[str], typer.Option("--ssh-user", help="SSH user (default: metta)")] = "metta",
     ssh_check: Annotated[
@@ -470,10 +462,7 @@ def cmd_start(
     log_path = _shell_path(f"{log_dir.rstrip('/')}/fleet-{job_id}.log")
 
     if detach:
-        remote_cmd = (
-            f"mkdir -p {log_dir_path} && cd {repo_path} && "
-            f"nohup {remote_cmd} > {log_path} 2>&1 &"
-        )
+        remote_cmd = f"mkdir -p {log_dir_path} && cd {repo_path} && nohup {remote_cmd} > {log_path} 2>&1 &"
     else:
         remote_cmd = f"cd {repo_path} && {remote_cmd}"
 
@@ -533,9 +522,7 @@ def cmd_stop(
 @app.command(name="power-cycle")
 def cmd_power_cycle(
     host: Annotated[str, typer.Option("--host", "-H", help="Host to power cycle")],
-    wait_seconds: Annotated[
-        int, typer.Option("--wait", help="Seconds to wait before turning back on")
-    ] = 60,
+    wait_seconds: Annotated[int, typer.Option("--wait", help="Seconds to wait before turning back on")] = 60,
     smart_plug_config: Annotated[
         Optional[Path],
         typer.Option(
