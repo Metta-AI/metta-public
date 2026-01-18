@@ -416,7 +416,7 @@ def cmd_start(
     group: Optional[str] = typer.Option(None, "--group", help="WandB group"),
     tag: Optional[list[str]] = typer.Option(None, "--tag", help="Extra WandB tags (repeatable)"),
     inject_tags: bool = typer.Option(True, "--wandb-tags/--no-wandb-tags", help="Inject WandB tags"),
-    repo: str = typer.Option("~/Code/dummyspace/metta", "--repo", help="Repo path on remote host"),
+    repo: str = typer.Option("~/metta", "--repo", help="Repo path on remote host"),
     ssh_user: Optional[str] = typer.Option("metta", "--ssh-user", help="SSH user (default: metta)"),
     ssh_check: bool = typer.Option(True, "--ssh-check/--no-ssh-check", help="Check SSH before dispatch"),
     detach: bool = typer.Option(True, "--detach/--no-detach", help="Run via nohup in background"),
@@ -454,7 +454,8 @@ def cmd_start(
         console.print(f"SSH check failed for {ssh_target}")
         raise typer.Exit(1)
 
-    cmd = ["ssh", ssh_target, "bash", "-lc", remote_cmd]
+    remote_shell_cmd = f"bash -lc {shlex.quote(remote_cmd)}"
+    cmd = ["ssh", ssh_target, remote_shell_cmd]
     if dry_run:
         console.print(" ".join(shlex.quote(part) for part in cmd))
         return
