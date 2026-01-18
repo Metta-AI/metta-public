@@ -311,8 +311,7 @@ class PathFollowMethod(Method):
     def decompose(self, context: TaskContext) -> list[Task]:
         """Decompose into sequence of move tasks.
 
-        Note: Actual pathfinding happens in the planner, not here.
-        This method assumes a path will be computed externally.
+        Actual pathfinding happens in the planner, not here.
         """
         # Return empty - planner will compute path and inject moves
         return []

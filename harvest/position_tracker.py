@@ -67,15 +67,14 @@ class PositionTracker:
         if not obs.tokens:
             return False
 
-        # CRITICAL: If agent has been stuck for too long, reset navigation state
-        # but DON'T clear discovered objects - agents should never forget extractors/stations
+        # If agent has been stuck for too long, reset navigation state
+        # but preserve discovered objects (extractors/stations)
         if state.nav.total_steps_without_motion > 100:
             self._logger.warning(
                 f"  STUCK RECOVERY: {state.nav.total_steps_without_motion} steps without motion! "
                 f"Clearing navigation state but keeping discovered objects"
             )
-            # DON'T clear discoveries - agents must remember where resources are!
-            # Only reset navigation/triangulation counters
+            # Preserve discoveries; only reset navigation/triangulation counters
             state.triangulation_failure_count = 0
             NavigationStateManager.reset_failure_counters(state.nav)
 
@@ -110,7 +109,7 @@ class PositionTracker:
                         f"  TRIANGULATION FAILURE: Same position {triangulated_pos} for 20+ triangulations!"
                         f" Resetting triangulation but keeping discovered objects"
                     )
-                    # DON'T clear discoveries - keep extractor/station memory
+                    # Preserve discoveries; keep extractor/station memory
                     state.triangulation_failure_count = 0
                     return False  # Force dead reckoning
             else:
@@ -124,7 +123,7 @@ class PositionTracker:
                         f"  TRIANGULATION: Corrected position {old_pos} → {triangulated_pos} (drift: {distance} cells)"
                     )
 
-                # DON'T clear discoveries even on severe drift - agents must remember resources
+                # Preserve discoveries even on severe drift; agents must remember resources
                 if distance > 10:
                     self._logger.warning(
                         f"  TRIANGULATION: Severe drift ({distance} cells) but keeping discovered objects"
@@ -149,7 +148,7 @@ class PositionTracker:
                 f"  TRIANGULATION FAILURE: {state.triangulation_failure_count} consecutive failures!"
                 f" Clearing map but keeping discovered objects"
             )
-            # DON'T clear discoveries - agents must remember extractors/stations forever
+            # Preserve discoveries; agents must remember extractors/stations
             state.triangulation_failure_count = 0
 
             # Also clear the map - it has wrong wall positions from drift
@@ -348,7 +347,7 @@ class PositionTracker:
         # 1. Agent at max energy (no energy cost visible)
         # 2. Agent didn't actually move
         # Can't reliably verify either way, fall through to landmark verification
-        # DON'T return False immediately - let landmarks decide
+        # Let landmarks decide before returning False
         return False
 
     def _store_landmarks(self, state: HarvestState, obs: AgentObservation, tag_names: dict[int, str]):

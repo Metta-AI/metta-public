@@ -420,7 +420,7 @@ class PhaseExecutor:
 
         impassable_keywords = ["wall", "charger", "assembler", "chest", "extractor", "agent"]
 
-        # Note: obs_r and obs_c are in standard (row, col) convention here (function params)
+        # obs_r and obs_c are in standard (row, col) convention here (function params)
         for tok in obs.tokens:
             if tok.feature.name == "tag" and tok.location == (obs_c, obs_r):
                 tag_name = self.tag_names.get(tok.value, "").lower()
@@ -1164,7 +1164,7 @@ class PhaseExecutor:
         # Observation-driven nav checks for walls and avoids them
         belief_conf = state.belief.position.confidence if state.belief else 0.0
         if belief_conf < 0.30:
-            # Note: If position confidence improved, reset search pattern so we can use normal nav
+            # If position confidence improved, reset search pattern to use normal nav
             pass  # Logic below handles low confidence case
         else:
             # Position confidence is good - reset search pattern if active
@@ -1396,7 +1396,7 @@ class PhaseExecutor:
             state.nav.consecutive_failed_moves = 0
             state.nav.cached_path = None
             state.nav.cached_path_target = None
-            # Note: Position will be updated by triangulation in next observation processing
+            # Position will be updated by triangulation in next observation processing
 
         # NAV FAILURE RECOVERY: Smart recovery that uses discovered knowledge
         if state.nav.nav_failure_recovery_active:
@@ -2000,7 +2000,7 @@ class PhaseExecutor:
                     )
 
         # STUCK DETECTION: If agent has 3/4 resources but missing one for extended period, force exploration
-        # IMPORTANT: Don't trigger if agent is actively working on a partial resource (e.g., Si:15/30)
+        # Don't trigger if agent is actively working on a partial resource (e.g., Si:15/30)
         if resources_complete >= 3:
             # Check if agent has a valid claim for the incomplete resource
             has_valid_claim_for_partial = False
@@ -2556,8 +2556,7 @@ class PhaseExecutor:
             # If we're adjacent (distance == 1), try direct move into assembler
             if manhattan_dist == 1 and position_confidence >= 0.30:
                 # VIBE COORDINATION: Check if we need teammates with matching vibes
-                # This is required for missions like vibe_check where protocols need ≥2 matching vibes
-                # IMPORTANT: Only enforce coordination if we have teammates (don't block solo missions)
+                # Only enforce coordination if we have teammates (don't block solo missions)
                 current_vibe = state.current_glyph
                 has_teammates = len(state.teammates) > 0
 
@@ -3151,9 +3150,7 @@ class PhaseExecutor:
             else:
                 abundant_extractors.append(extractor)
 
-        # NOTE: Don't filter by cooldown_remaining - the value is unreliable (often shows 255)
-        # The game engine will reject the action if truly on cooldown, and the agent will retry
-        # Just use all available extractors and let the game handle cooldowns
+        # Don't filter by cooldown_remaining (unreliable value); let game engine handle cooldowns
         available_scarce = scarce_extractors
         available_abundant = abundant_extractors
 

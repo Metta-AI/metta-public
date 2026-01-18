@@ -85,7 +85,7 @@ class DiscoveryStateManager:
     def mark_all_stations_uncertain(discovery: DiscoveryState) -> None:
         """Mark all station positions as uncertain due to position drift.
 
-        CRITICAL: Don't clear positions! Keep them for approximate navigation.
+        Preserve positions for approximate navigation.
         The agent can still navigate toward uncertain positions and re-discover
         landmarks visually. This is FAR better than forgetting them entirely.
 
@@ -170,8 +170,7 @@ class DiscoveryStateManager:
     ) -> None:
         """Register a discovered charger.
 
-        Note: discovered_chargers is derived from charger_info.keys(),
-        so adding to charger_info automatically updates discovered_chargers.
+        Adding to charger_info automatically updates discovered_chargers.
 
         Args:
             discovery: Discovery state

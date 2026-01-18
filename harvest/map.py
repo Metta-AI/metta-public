@@ -271,19 +271,16 @@ class MapManager:
     def mark_dead_end(self, row: int, col: int):
         """Mark a position as a dead-end for pathfinding purposes.
 
-        IMPORTANT: We track dead-ends in self.dead_ends set for routing decisions,
-        but we DON'T mark them as DEAD_END in the grid. The grid should only
-        contain physical reality (walls, objects). Dead-ends are navigation metadata
-        that pathfinding can check separately. If we mark them in the grid as DEAD_END,
-        the agent can't traverse back through them and traps itself.
+        Dead-ends are tracked in self.dead_ends set but not marked in the grid.
+        The grid contains only physical reality (walls, objects). Marking dead-ends
+        in the grid would prevent the agent from traversing back through them.
 
         Args:
             row: Cell row
             col: Cell column
         """
         if self._is_valid_position(row, col):
-            # DON'T modify grid - keep it as whatever it actually is (FREE, WALL, etc.)
-            # Only track in the dead_ends set for pathfinding to avoid
+            # Keep grid unchanged; only track in dead_ends set for pathfinding
             self.dead_ends.add((row, col))
 
     def mark_wall(self, row: int, col: int):
@@ -301,8 +298,8 @@ class MapManager:
         """
         if self._is_valid_position(row, col):
             current_type = self.grid[row][col]
-            # Mark as wall ONLY for UNKNOWN and FREE cells
-            # DON'T overwrite stations (chargers/assemblers/chests) or extractors - they are valid targets!
+            # Mark as wall only for UNKNOWN and FREE cells
+            # Preserve stations and extractors (valid targets)
             if current_type in (MapCellType.UNKNOWN, MapCellType.FREE):
                 was_unknown = current_type == MapCellType.UNKNOWN
                 old_type = current_type.name
@@ -330,9 +327,9 @@ class MapManager:
 
         cell_type = self.grid[row][col]
 
-        # DEAD_END is just a marker, NOT a physical obstacle!
-        # The bug: Agent marks cells as DEAD_END, then can't walk back = fake "trapped"
-        # In a static map, if agent walked TO a position, it can walk BACK!
+        # DEAD_END is just a marker, not a physical obstacle
+        # Marking cells as DEAD_END prevents agents from walking back through them
+        # In a static map, if agent walked to a position, it can walk back
         #
         # Non-traversable cells:
         # - UNKNOWN: Can't path through unexplored territory

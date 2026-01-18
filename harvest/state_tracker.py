@@ -83,13 +83,11 @@ class StateTracker:
                     DiscoveryStateManager.register_charger(state.discovery, world_pos, ChargerInfo(position=world_pos))
                     self._logger.info(f"  ★ DISCOVERED charger at {world_pos}")
 
-            # Note: Extractor discovery is handled by ObjectDiscovery.discover_objects_from_observation()
-            # which creates proper ExtractorInfo objects in state.discovery.extractors
+            # Extractor discovery handled by ObjectDiscovery.discover_objects_from_observation()
 
             # Discover assembler
             if "assembler" in tag_name:
-                # ALWAYS update last_assembler_seen_step when assembler is visible
-                # This is critical for tethering - keeps agent aware of assembler location
+                # Update last_assembler_seen_step when assembler is visible (critical for tethering)
                 state.last_assembler_seen_step = state.step_count
 
                 # Only update assembler_area_position when belief confidence is HIGH

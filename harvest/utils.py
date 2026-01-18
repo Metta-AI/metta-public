@@ -131,8 +131,8 @@ def create_object_state(
 ) -> ObjectState:
     """Create an ObjectState from collected features.
 
-    Note: Objects can have multiple tags (e.g., "wall" + "green" vibe).
-    We use the first tag as the primary object name.
+    Objects can have multiple tags (e.g., "wall" + "green" vibe).
+    Uses the first tag as the primary object name.
     """
     # Get tags list (now stored as "tags" instead of "tag")
     tags_value = features.get("tags", [])
@@ -190,9 +190,7 @@ def read_inventory_from_obs(
                 resource_name = feature_name[4:]  # Remove "inv:" prefix
                 inv[resource_name] = tok.value
 
-    # CRITICAL FIX: If no inventory found at center, search all tokens for inventory
-    # This handles the case where agent is inside a building and inventory tokens
-    # might be sent from a different location or with different metadata
+    # If no inventory found at center, search all tokens for inventory
     if not inv:
         for tok in obs.tokens:
             feature_name = tok.feature.name
@@ -200,9 +198,7 @@ def read_inventory_from_obs(
                 resource_name = feature_name[4:]  # Remove "inv:" prefix
                 inv[resource_name] = tok.value
 
-    # CRITICAL FIX: Only update inventory if tokens were found!
-    # If no inventory tokens in observation, preserve existing state instead of resetting to 0.
-    # This prevents inventory loss when agent is in certain states (recharging, inside buildings, etc.)
+    # Only update inventory if tokens were found to preserve state
     if inv:
         state.energy = inv.get("energy", state.energy)
         state.carbon = inv.get("carbon", state.carbon)
@@ -272,7 +268,7 @@ def parse_observation(
     nearby_objects = {
         pos: create_object_state(features, tag_names=tag_names)
         for pos, features in position_features.items()
-        if "tags" in features  # Note: stored as "tags" (plural) to support multiple tags per object
+        if "tags" in features  # Stored as "tags" (plural) to support multiple tags per object
     }
 
     return ParsedObservation(
@@ -321,8 +317,8 @@ def update_agent_position(
     Position is tracked relative to origin (starting position), using only movement deltas.
     No dependency on simulation.grid_objects().
 
-    IMPORTANT: When using objects (extractors, stations), the agent "moves into" them but doesn't
-    actually change position. We detect this by checking the using_object_this_step flag.
+    When using objects (extractors, stations), the agent "moves into" them but doesn't
+    actually change position. Detected using the using_object_this_step flag.
     """
     # If last action was a move and we're not using an object, update position
     # We assume the move succeeded unless we were using an object

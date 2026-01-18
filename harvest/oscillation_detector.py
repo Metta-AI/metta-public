@@ -5,8 +5,8 @@ Detects when navigation/pathfinding is failing, causing agents to:
 - Stay in small areas (pathfinding unable to find paths to farther targets)
 - Make no exploration progress (exploration strategy ineffective)
 
-Note: Agents CANNOT get physically stuck in cogames - moves into obstacles
-simply fail. What appears as "stuck" is actually repeated navigation failures."""
+Agents cannot get physically stuck in cogames - moves into obstacles simply fail.
+What appears as "stuck" is actually repeated navigation failures."""
 
 from __future__ import annotations
 

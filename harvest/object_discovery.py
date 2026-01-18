@@ -57,14 +57,8 @@ class ObjectDiscovery:
             self._logger.debug(f"  DISCOVERY: No tokens in observation (step {state.step_count})")
             return
 
-        # CRITICAL: Check belief confidence before storing discoveries
-        # When confidence is low, our position estimate is unreliable, so world
-        # coordinates calculated from observation positions will be WRONG.
-        # HOWEVER: For initial discovery (when assembler/chest is None), we need
-        # to be more lenient - some early-game exploration always has low conf.
-        # Use different thresholds:
-        # - Initial discovery: >= 0.15 (need SOME confidence, but allow early-game)
-        # - Update existing: >= 0.30 (more strict to prevent corruption)
+        # Check belief confidence before storing discoveries
+        # Use different thresholds for initial discovery vs updates
         belief_conf = state.belief.position.confidence if state.belief else 0.0
         assembler_known = state.discovery.stations.assembler is not None
         chest_known = state.discovery.stations.chest is not None
@@ -96,9 +90,7 @@ class ObjectDiscovery:
             world_row = obs_row - self._obs_hr + state.row
             world_col = obs_col - self._obs_wr + state.col
 
-            # CRITICAL FIX: Reject objects with invalid positions (position drift detection)
-            # If position has drifted, calculated world positions will be wrong
-            # Don't discover objects with negative or out-of-bounds positions
+            # Reject objects with invalid positions (position drift detection)
             if world_row < 0 or world_row >= state.map_height or world_col < 0 or world_col >= state.map_width:
                 self._logger.warning(
                     f"  DRIFT: Rejecting {tag_name} at invalid position ({world_row}, {world_col}) - "
@@ -107,11 +99,8 @@ class ObjectDiscovery:
                 )
                 continue
 
-            # Discover stations
-            # NOTE: Use different confidence thresholds for initial discovery vs update:
-            # - Initial discovery (assembler/chest is None): allow at lower confidence (0.15)
-            # - Update existing: require higher confidence (0.30) to prevent corruption
-            # Chargers are OK at any confidence since we use multiple and deduplicate.
+            # Discover stations with confidence thresholds
+            # Chargers use deduplication; assembler/chest use different thresholds for initial vs update
             if "charger" in tag_name:
                 self._discover_charger(state, world_row, world_col)
             elif "assembler" in tag_name:
@@ -146,12 +135,8 @@ class ObjectDiscovery:
                     )
                     self._discover_chest(state, world_row, world_col)
 
-            # Discover extractors
-            # CRITICAL FIX: Apply belief confidence check to extractors too!
-            # When belief_conf is very low (< 0.10), world coordinates are WRONG.
-            # Discovering extractors at wrong positions causes agents to navigate to phantom extractors.
-            # Use a LOW threshold (0.10) since extractors are less critical than stations.
-            # If extractor already discovered nearby, we'll deduplicate and update state anyway.
+            # Discover extractors with confidence threshold
+            # Low threshold (0.10) since extractors are less critical and deduplication handles nearby discoveries
             elif "carbon_extractor" in tag_name:
                 if belief_conf >= 0.10:
                     self._discover_extractor(state, world_row, world_col, "carbon", tok.location)
@@ -229,9 +214,7 @@ class ObjectDiscovery:
 
         # Only keep ONE assembler position - always use most recent observation
         if state.discovery.stations.assembler != pos:
-            # CRITICAL: Detect position drift via conflicting station positions
-            # If we discover the SAME station at a different position, our position
-            # estimate has drifted.
+            # Detect position drift via conflicting station positions
             if state.discovery.stations.assembler is not None:
                 old_pos = state.discovery.stations.assembler
                 distance = abs(pos[0] - old_pos[0]) + abs(pos[1] - old_pos[1])
@@ -276,7 +259,7 @@ class ObjectDiscovery:
 
         # Only keep ONE chest position - always use most recent observation
         if state.discovery.stations.chest != pos:
-            # CRITICAL: Detect position drift via conflicting station positions
+            # Detect position drift via conflicting station positions
             if state.discovery.stations.chest is not None:
                 old_pos = state.discovery.stations.chest
                 distance = abs(pos[0] - old_pos[0]) + abs(pos[1] - old_pos[1])

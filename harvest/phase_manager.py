@@ -77,9 +77,8 @@ class PhaseManager:
         # Calculate estimated total cells first
         estimated_total_cells = state.map_height * state.map_width
 
-        # CRITICAL: Use ACTUAL map size, not just station distances
+        # Use actual map size, not just station distances
         # Station distances can be misleading on large maps with clustered stations
-        # Fallback to explored count if stations not yet discovered
         if max_station_distance == 0:
             explored_count = map_manager.get_explored_cell_count()
             # Use very conservative thresholds - assume larger map if unsure
@@ -135,19 +134,15 @@ class PhaseManager:
         Returns:
             True if should enter recharge
         """
-        # CRITICAL FIX: If agent has all resources to craft, NEVER force recharge!
-        # Agent should attempt crafting even with low energy since it has everything needed
+        # If agent has all resources to craft, skip forced recharge
         if self._has_crafting_resources(state):
             self._logger.debug(
                 f"  PHASE: Has all resources for crafting - NOT entering RECHARGE (energy={state.energy})"
             )
             return False
 
-        # CRITICAL: If in ASSEMBLE phase with all resources, DON'T recharge!
-        # Agent just escaped RECHARGE via opportunistic crafting - let it complete crafting first!
-        # Otherwise it will yo-yo between ASSEMBLE and RECHARGE forever
-        # BUT: Only skip recharge if energy >= threshold (enough buffer for navigation)
-        # EXCEPTION: If adjacent to assembler, even energy=1 is enough to craft!
+        # In ASSEMBLE phase with all resources, allow crafting completion before recharging
+        # to prevent oscillation between ASSEMBLE and RECHARGE phases
         if state.phase == HarvestPhase.ASSEMBLE and self._has_crafting_resources(state):
             # Check if we're adjacent to the assembler (distance <= 2)
             assembler_pos = state.discovery.stations.assembler
@@ -252,7 +247,7 @@ class PhaseManager:
             # prioritize completing the mission over optimal energy management
             has_resources = self._has_crafting_resources(state)
 
-            # Log stuck状态 for debugging - ALWAYS log when has resources!
+            # Log stuck state for debugging when has resources
             if has_resources and steps_in_recharge > 10:
                 self._logger.warning(
                     f"  ⚠️  RECHARGE WITH RESOURCES: {steps_in_recharge} steps, "
@@ -269,13 +264,8 @@ class PhaseManager:
                     f"assembler_blocked_until={state.assembler_blocked_until_step}, current_step={state.step_count}"
                 )
 
-            # CRITICAL FIX: Opportunistic crafting when stuck with resources
-            # If stuck for 30 steps with all resources, transition to ASSEMBLE
-            # AGGRESSIVE: Lower thresholds much faster to prevent agents getting permanently stuck
-            # in RECHARGE with low energy when they have all resources
-            # ULTRA-AGGRESSIVE: Start with threshold=1 immediately if stuck with all resources!
-            # Position tracking failure on large maps means agents can't navigate to charger
-            # They get stuck with energy=1-2 forever. Better to let them try crafting with low energy.
+            # Opportunistic crafting when stuck with resources
+            # Lower energy threshold when agent has all resources to prevent getting stuck in RECHARGE
             min_energy_threshold = 1 if has_resources else 3
             if steps_in_recharge > 30 and has_resources:
                 # Stuck for 30+ steps with all resources - accept ZERO energy, just escape!
@@ -299,16 +289,14 @@ class PhaseManager:
                     f"lowering threshold to {min_energy_threshold}"
                 )
 
-            # CRITICAL FIX: If we have all resources, prioritize crafting IMMEDIATELY!
-            # Don't wait for 30+ steps - the agent might cycle in/out of RECHARGE
+            # Prioritize crafting immediately when all resources are available
             if has_resources:
                 # Check if assembler is known and not blocked
                 assembler_pos = state.discovery.stations.assembler
                 assembler_not_blocked = state.assembler_blocked_until_step <= state.step_count
 
                 if state.discovery.stations.assembler is not None and assembler_not_blocked:
-                    # CRITICAL: Craft immediately if we have resources and energy!
-                    # Only require minimum energy to craft (1-3 depending on distance)
+                    # Craft immediately if we have resources and minimum energy
                     if state.energy >= min_energy_threshold:
                         self._logger.info(
                             f"  🎯 PHASE: IMMEDIATE CRAFTING - Have all resources, energy={state.energy}, "
@@ -346,8 +334,7 @@ class PhaseManager:
                 return HarvestPhase.RECHARGE
             # Else: fully charged, can proceed to other phases below
 
-        # CRITICAL: Check resources BEFORE recharge! Agents with all resources should craft, not recharge!
-        # If we have hearts, deliver them
+        # Check resources before recharge; agents with all resources should craft
         if state.hearts > 0:
             if state.discovery.stations.chest is not None:
                 return HarvestPhase.DELIVER
@@ -360,9 +347,7 @@ class PhaseManager:
         if has_resources:
             # Check if assembler is temporarily blacklisted due to timeout
             if state.assembler_blocked_until_step > state.step_count:
-                # CRITICAL FIX: Always clear blacklist when agent has all resources!
-                # Compass navigation in ASSEMBLE phase can handle low position confidence.
-                # Blocking ASSEMBLE entry prevents crafting on large maps where confidence → 0.
+                # Clear blacklist when agent has all resources (compass navigation can handle low confidence)
                 steps_remaining = state.assembler_blocked_until_step - state.step_count
                 position_confidence = state.belief.position.confidence if state.belief else 0.0
                 self._logger.warning(
@@ -385,11 +370,7 @@ class PhaseManager:
                     # Position is certain - ready to craft!
                     position_confidence = state.belief.position.confidence if state.belief else 0.0
 
-                    # CRITICAL FIX: REMOVED position_conf < 0.05 check that blocked ASSEMBLE entry!
-                    # The observation-based crafting code in do_assemble() can handle lost position (conf=0.00)
-                    # It checks if assembler is visible in observation and uses obs-relative navigation
-                    # Blocking ASSEMBLE entry causes agents to stay in GATHER forever on large maps
-                    # where position tracking fails but observation-based navigation still works!
+                    # Observation-based crafting can handle low position confidence
                     self._logger.info(
                         f"  ✅ PHASE: Ready to craft! Has resources and assembler "
                         f"at {state.discovery.stations.assembler}, position_conf={position_confidence:.2f}"

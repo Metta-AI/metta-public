@@ -79,9 +79,7 @@ class BeliefUpdater:
             belief.position.predict(dr, dc)
 
         # Step 2: Position update from triangulation
-        # Note: The main harvest_policy.py handles triangulation directly
-        # and calls belief.position.update_from_triangulation()
-        # This method is kept for completeness but triangulation is handled externally
+        # Triangulation is handled in harvest_policy.py via belief.position.update_from_triangulation()
         _triangulation_succeeded = self._update_position_from_triangulation(belief, obs, state, tag_names)
 
         # Step 3: Particle filter is handled separately in harvest_policy.py

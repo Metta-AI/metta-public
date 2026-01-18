@@ -134,7 +134,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._logger.info(f"=== HarvestPolicy Agent {agent_id} initialized ===")
 
         # Initialize managers (existing architecture)
-        # Note: _tag_names will be properly initialized in initial_agent_state with tag_id_to_name
+        # _tag_names will be initialized in initial_agent_state with tag_id_to_name
         self._tag_names: dict[int, str] = {}
         self.exploration = ExplorationManager(self._obs_hr, self._obs_wr, self._tag_names, self._rng)
         self.energy = EnergyManager()
@@ -211,7 +211,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             logger=self._logger,
             rng=self._rng,
         )
-        self.use_particle_filter = True  # Enable particle filter for position tracking
+        self.use_particle_filter = False  # DISABLED: observation is ground truth, no particle filter needed
 
         # Initialize pathfinding manager
         self.pathfinding_manager = PathfindingManager(self._logger, self._move_deltas)
@@ -1294,8 +1294,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             if triangulated:
                 state.steps_since_last_triangulation = 0
 
-                # NOTE: Severe drift handling removed - now handled in position blending below
-                # The particle filter acts as a gatekeeper against bad triangulation jumps
+                # Severe drift handling moved to position blending with particle filter
         else:
             state.steps_since_last_triangulation += 1
 
