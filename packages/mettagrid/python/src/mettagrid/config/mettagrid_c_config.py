@@ -29,6 +29,7 @@ from mettagrid.mettagrid_c import HandlerConfig as CppHandlerConfig
 from mettagrid.mettagrid_c import InventoryConfig as CppInventoryConfig
 from mettagrid.mettagrid_c import LimitDef as CppLimitDef
 from mettagrid.mettagrid_c import MoveActionConfig as CppMoveActionConfig
+from mettagrid.mettagrid_c import NearCollectiveFilterConfig as CppNearCollectiveFilterConfig
 from mettagrid.mettagrid_c import ObjectTypeFilterConfig as CppObjectTypeFilterConfig
 from mettagrid.mettagrid_c import Protocol as CppProtocol
 from mettagrid.mettagrid_c import ResourceDeltaMutationConfig as CppResourceDeltaMutationConfig
@@ -121,6 +122,14 @@ def _convert_handlers(
                     cpp_filter.entity = convert_entity_ref(filter_config.target)
                     cpp_filter.collective_id = collective_name_to_id[collective_name]
                     cpp_handler.add_collective_filter(cpp_filter)
+
+            elif filter_type == "near_collective":
+                # Near collective filter checks if target is NOT aligned to collective but near it
+                cpp_filter = CppNearCollectiveFilterConfig()
+                cpp_filter.entity = convert_entity_ref(filter_config.target)
+                cpp_filter.collective = filter_config.collective
+                cpp_filter.radius = filter_config.radius
+                cpp_handler.add_near_collective_filter(cpp_filter)
 
         # Convert mutations using shared utility
         convert_mutations(

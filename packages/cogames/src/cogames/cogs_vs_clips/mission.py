@@ -34,6 +34,8 @@ from mettagrid.config.action_config import (
     TransferActionConfig,
     VibeTransfer,
 )
+from mettagrid.config.event_config import EventConfig, periodic
+from mettagrid.config.filter_config import BelongsToCollective, NearCollective, isNeutral
 from mettagrid.config.mettagrid_config import (
     AgentConfig,
     AgentRewards,
@@ -44,6 +46,7 @@ from mettagrid.config.mettagrid_config import (
     MettaGridConfig,
     ResourceLimitsConfig,
 )
+from mettagrid.config.mutation_config import AlignToCollective, RemoveAlignment
 from mettagrid.config.vibes import Vibe
 from mettagrid.map_builder.map_builder import AnyMapBuilderConfig
 
@@ -302,6 +305,12 @@ class CogsGuardMission(Config):
     collective_initial_silicon: int = Field(default=10)
     collective_initial_heart: int = Field(default=5)
 
+    # Clips Behavior
+    clips_scramble_interval: int = Field(default=50)
+    clips_scramble_radius: int = Field(default=10)
+    clips_align_interval: int = Field(default=100)
+    clips_align_radius: int = Field(default=10)
+
     # Station configs
     wall: CvCWallConfig = Field(default_factory=CvCWallConfig)
 
@@ -370,6 +379,28 @@ class CogsGuardMission(Config):
                     ),
                 ),
                 "clips": CollectiveConfig(),
+            },
+            events={
+                "cogs_to_neutral": EventConfig(
+                    name="cogs_to_neutral",
+                    timesteps=periodic(
+                        start=self.clips_scramble_interval,
+                        period=self.clips_scramble_interval,
+                        end=self.max_steps,
+                    ),
+                    filters=[NearCollective("clips", radius=self.clips_scramble_radius), BelongsToCollective("cogs")],
+                    mutations=[RemoveAlignment()],
+                ),
+                "neutral_to_clips": EventConfig(
+                    name="neutral_to_clips",
+                    timesteps=periodic(
+                        start=self.clips_align_interval,
+                        period=self.clips_align_interval,
+                        end=self.max_steps,
+                    ),
+                    filters=[NearCollective("clips", radius=self.clips_align_radius), isNeutral()],
+                    mutations=[AlignToCollective("clips")],
+                ),
             },
         )
 

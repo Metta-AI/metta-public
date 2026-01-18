@@ -119,6 +119,28 @@ class CollectiveFilter(Filter):
     collective: str = Field(description="Name of collective the object must belong to")
 
 
+class NearCollectiveFilter(Filter):
+    """Filter that checks if target is NOT aligned to a collective but near it.
+
+    This is useful for "expansion" mechanics where a collective absorbs nearby
+    neutral or enemy objects. The filter passes if:
+    - Target is NOT aligned to the specified collective, AND
+    - Target is within the specified radius of an object that IS aligned to that collective
+
+    Example:
+        NearCollectiveFilter(collective="clips", radius=2)
+        # Affects objects not aligned to clips that are within 2 tiles of clips territory
+    """
+
+    filter_type: Literal["near_collective"] = "near_collective"
+    target: HandlerTarget = Field(
+        default=HandlerTarget.TARGET,
+        description="Entity to check the filter against",
+    )
+    collective: str = Field(description="Collective to check proximity to (target must NOT belong to this)")
+    radius: int = Field(default=1, description="Chebyshev distance (square radius) to check for collective presence")
+
+
 AnyFilter = Annotated[
     Union[
         Annotated[VibeFilter, Tag("vibe")],
@@ -126,6 +148,7 @@ AnyFilter = Annotated[
         Annotated[AlignmentFilter, Tag("alignment")],
         Annotated[ObjectTypeFilter, Tag("object_type")],
         Annotated[CollectiveFilter, Tag("collective")],
+        Annotated[NearCollectiveFilter, Tag("near_collective")],
     ],
     Discriminator("filter_type"),
 ]
@@ -192,6 +215,22 @@ def BelongsToCollective(collective: str) -> CollectiveFilter:
     return CollectiveFilter(collective=collective)
 
 
+# Helper for NearCollectiveFilter
+def NearCollective(collective: str, radius: int = 1) -> NearCollectiveFilter:
+    """Filter: target is NOT aligned to collective but within radius of it.
+
+    This is useful for expansion mechanics where a collective absorbs nearby objects.
+    The filter passes if:
+    - Target is NOT aligned to the specified collective, AND
+    - Target is within radius tiles of an object aligned to that collective
+
+    Args:
+        collective: Name of the collective to check proximity to
+        radius: Chebyshev distance (square radius) to check for collective presence
+    """
+    return NearCollectiveFilter(collective=collective, radius=radius)
+
+
 # Re-export all filter-related types
 __all__ = [
     # Enums
@@ -205,6 +244,7 @@ __all__ = [
     "AlignmentFilter",
     "ObjectTypeFilter",
     "CollectiveFilter",
+    "NearCollectiveFilter",
     "AnyFilter",
     # Filter helpers
     "isAligned",
@@ -218,4 +258,5 @@ __all__ = [
     "TargetCollectiveHas",
     "HasTag",
     "BelongsToCollective",
+    "NearCollective",
 ]

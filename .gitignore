@@ -5,6 +5,7 @@ resources
 # Environment and IDE
 .claude/tasks
 .claude/analysis
+.memory/
 .envrc
 .env
 .env.*
