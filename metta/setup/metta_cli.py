@@ -17,12 +17,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Optional
 
-import gitta as git
 import typer
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
+import gitta as git
 from metta.common.util.fs import get_repo_root
 from metta.common.util.log_config import init_logging
 from metta.setup.components.base import SetupModuleStatus
