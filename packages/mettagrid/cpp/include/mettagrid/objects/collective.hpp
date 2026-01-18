@@ -22,9 +22,9 @@ public:
   std::string name;
 
   explicit Collective(const CollectiveConfig& cfg,
-                      const std::vector<std::string>* resource_names = nullptr,
-                      const std::unordered_map<std::string, ObservationType>* feature_ids = nullptr)
-      : HasInventory(cfg.inventory_config, resource_names, feature_ids), name(cfg.name) {
+                      [[maybe_unused]] const std::vector<std::string>* resource_names = nullptr,
+                      [[maybe_unused]] const std::unordered_map<std::string, ObservationType>* feature_ids = nullptr)
+      : HasInventory(cfg.inventory_config), name(cfg.name) {
     // Set initial inventory (ignore limits for initial setup)
     for (const auto& [resource, amount] : cfg.initial_inventory) {
       if (amount > 0) {
