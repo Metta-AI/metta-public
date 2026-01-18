@@ -22,7 +22,7 @@ class CogsguardTeacherPolicy(MultiAgentPolicy):
         role_vibes: Optional[Sequence[str]] = None,
     ) -> None:
         super().__init__(policy_env_info, device=device)
-        self._delegate = CogsguardAgentsMultiPolicy(policy_env_info, device=device)
+        self._delegate = CogsguardAgentsMultiPolicy(policy_env_info)
         self._num_agents = policy_env_info.num_agents
         self._action_names = list(policy_env_info.action_names)
         self._action_name_to_index = {name: idx for idx, name in enumerate(self._action_names)}
