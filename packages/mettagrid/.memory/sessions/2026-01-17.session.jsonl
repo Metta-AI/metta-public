@@ -1,2 +1,0 @@
-{"ts": "2026-01-17T20:50:34.811575", "tool": "Bash", "session_id": "72778c8d-f81e-4bbb-9a04-d13c5bd76688", "command": "uv run pytest packages/mettagrid/tests/ packages/cogames/tests/ -v --benchmark-disable -x 2>&1 | tail -50", "exit_code": 0}
-{"ts": "2026-01-17T21:00:50.082446", "tool": "Bash", "session_id": "72778c8d-f81e-4bbb-9a04-d13c5bd76688", "command": "tail -80 /private/tmp/claude/-Users-daveey-code-metta/tasks/b3cc36a.output 2>/dev/null", "exit_code": 0}

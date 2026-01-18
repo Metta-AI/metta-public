@@ -190,6 +190,51 @@ private:
   CollectiveFilterConfig _config;
 };
 
+/**
+ * NearCollectiveFilter: Check if entity is NOT aligned to a collective but near it
+ * Passes if target is NOT aligned to the specified collective AND is within radius
+ * of an object that IS aligned to that collective.
+ * This is useful for "expansion" mechanics where a collective absorbs nearby neutral/enemy objects.
+ */
+class NearCollectiveFilter : public Filter {
+public:
+  // Callback type for checking if within radius of a collective
+  // Takes: GridObject* target, collective name, radius
+  // Returns: true if target is within radius of any object aligned to that collective
+  using NearCallback = std::function<bool(GridObject*, const std::string&, int)>;
+
+  explicit NearCollectiveFilter(const NearCollectiveFilterConfig& config) : _config(config) {}
+
+  // Set the callback for checking proximity (called during filter setup)
+  void set_near_callback(NearCallback callback) { _is_near_collective = std::move(callback); }
+
+  bool passes(const HandlerContext& ctx) const override {
+    // Get GridObject to access collective
+    GridObject* grid_obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
+    if (grid_obj == nullptr) {
+      return false;
+    }
+
+    // Check if target is NOT aligned to the specified collective
+    Collective* coll = grid_obj->getCollective();
+    if (coll != nullptr && coll->name == _config.collective) {
+      // Target is aligned to this collective, so filter fails
+      return false;
+    }
+
+    // Check if target is within radius of the collective
+    if (_is_near_collective) {
+      return _is_near_collective(grid_obj, _config.collective, _config.radius);
+    }
+
+    // If no near callback is set, filter fails
+    return false;
+  }
+
+private:
+  NearCollectiveFilterConfig _config;
+  NearCallback _is_near_collective = nullptr;
+};
 }  // namespace mettagrid
 
 #endif  // PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_FILTERS_FILTER_HPP_

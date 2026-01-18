@@ -72,13 +72,20 @@ struct CollectiveFilterConfig {
   int collective_id = -1;  // ID (index) of the collective the object must belong to (-1 = unset)
 };
 
+struct NearCollectiveFilterConfig {
+  EntityRef entity = EntityRef::target;
+  std::string collective;  // Collective to check proximity to
+  int radius = 1;          // Radius (chebyshev distance) to check
+};
+
 // Variant type for all filter configs
 using FilterConfig = std::variant<VibeFilterConfig,
                                   ResourceFilterConfig,
                                   AlignmentFilterConfig,
                                   TagFilterConfig,
                                   ObjectTypeFilterConfig,
-                                  CollectiveFilterConfig>;
+                                  CollectiveFilterConfig,
+                                  NearCollectiveFilterConfig>;
 
 // ============================================================================
 // Mutation Configs

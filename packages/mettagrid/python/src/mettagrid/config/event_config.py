@@ -69,7 +69,7 @@ class EventConfig(Config):
     Note:
         Filters target GridObjects, not agents. Use ObjectTypeFilter to select
         by object type, CollectiveFilter to select by collective membership,
-        or BoundaryFilter to select objects adjacent to specific collectives.
+        or NearCollectiveFilter to select objects near specific collectives.
     """
 
     name: str = Field(description="Unique name for this event")

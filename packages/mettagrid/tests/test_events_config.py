@@ -4,11 +4,11 @@
 
 from mettagrid.config.event_config import EventConfig, once, periodic
 from mettagrid.config.filter_config import (
-    AtBoundary,
     BelongsToCollective,
-    BoundaryFilter,
     CollectiveFilter,
     HasTag,
+    NearCollective,
+    NearCollectiveFilter,
     ObjectTypeFilter,
 )
 from mettagrid.config.mettagrid_config import GameConfig, MettaGridConfig
@@ -99,31 +99,36 @@ class TestCollectiveFilter:
         assert data["collective"] == "team_red"
 
 
-class TestBoundaryFilter:
-    """Tests for BoundaryFilter configuration."""
+class TestNearCollectiveFilter:
+    """Tests for NearCollectiveFilter configuration."""
 
-    def test_boundary_filter_creation(self):
-        """Test creating BoundaryFilter directly."""
-        f = BoundaryFilter(collective_a="cogs", collective_b="clips")
-        assert f.filter_type == "boundary"
-        assert f.collective_a == "cogs"
-        assert f.collective_b == "clips"
+    def test_near_collective_filter_creation(self):
+        """Test creating NearCollectiveFilter directly."""
+        f = NearCollectiveFilter(collective="clips", radius=2)
+        assert f.filter_type == "near_collective"
+        assert f.collective == "clips"
+        assert f.radius == 2
 
-    def test_at_boundary_helper(self):
-        """Test AtBoundary helper function."""
-        f = AtBoundary("allies", "enemies")
-        assert isinstance(f, BoundaryFilter)
-        assert f.filter_type == "boundary"
-        assert f.collective_a == "allies"
-        assert f.collective_b == "enemies"
+    def test_near_collective_helper(self):
+        """Test NearCollective helper function."""
+        f = NearCollective("cogs", radius=3)
+        assert isinstance(f, NearCollectiveFilter)
+        assert f.filter_type == "near_collective"
+        assert f.collective == "cogs"
+        assert f.radius == 3
 
-    def test_boundary_filter_serialization(self):
-        """Test BoundaryFilter serialization."""
-        f = BoundaryFilter(collective_a="team_a", collective_b="team_b")
+    def test_near_collective_default_radius(self):
+        """Test NearCollective with default radius."""
+        f = NearCollective("team_a")
+        assert f.radius == 1
+
+    def test_near_collective_filter_serialization(self):
+        """Test NearCollectiveFilter serialization."""
+        f = NearCollectiveFilter(collective="team_a", radius=2)
         data = f.model_dump()
-        assert data["filter_type"] == "boundary"
-        assert data["collective_a"] == "team_a"
-        assert data["collective_b"] == "team_b"
+        assert data["filter_type"] == "near_collective"
+        assert data["collective"] == "team_a"
+        assert data["radius"] == 2
 
 
 class TestAlignToCollectiveMutation:
@@ -229,16 +234,16 @@ class TestEventConfig:
     def test_event_config_serialization(self):
         """Test EventConfig serialization."""
         event = EventConfig(
-            name="boundary_event",
+            name="proximity_event",
             timesteps=[50, 100],
-            filters=[AtBoundary("cogs", "clips")],
-            mutations=[LogStat("boundary.touched")],
+            filters=[NearCollective("cogs", radius=2)],
+            mutations=[LogStat("proximity.touched")],
         )
         data = event.model_dump()
-        assert data["name"] == "boundary_event"
+        assert data["name"] == "proximity_event"
         assert data["timesteps"] == [50, 100]
         assert len(data["filters"]) == 1
-        assert data["filters"][0]["filter_type"] == "boundary"
+        assert data["filters"][0]["filter_type"] == "near_collective"
         assert len(data["mutations"]) == 1
         assert data["mutations"][0]["mutation_type"] == "stats"
 
@@ -272,17 +277,17 @@ class TestEventsInGameConfig:
                     filters=[],
                     mutations=[LogStat("tick.marker")],
                 ),
-                "boundary_check": EventConfig(
-                    name="boundary_check",
+                "proximity_check": EventConfig(
+                    name="proximity_check",
                     timesteps=once(250),
-                    filters=[AtBoundary("team_a", "team_b")],
+                    filters=[NearCollective("team_a", radius=2)],
                     mutations=[AlignToCollective("neutral")],
                 ),
             },
         )
         assert len(config.events) == 2
         assert config.events["periodic_stat"].name == "periodic_stat"
-        assert config.events["boundary_check"].name == "boundary_check"
+        assert config.events["proximity_check"].name == "proximity_check"
 
     def test_game_config_events_serialization(self):
         """Test GameConfig events serialization."""
@@ -331,7 +336,7 @@ class TestFilterPolymorphism:
             filters=[
                 HasTag("charger"),
                 BelongsToCollective("cogs"),
-                AtBoundary("team_a", "team_b"),
+                NearCollective("team_b", radius=2),
             ],
             mutations=[],
         )
@@ -339,7 +344,7 @@ class TestFilterPolymorphism:
         assert len(data["filters"]) == 3
         assert data["filters"][0]["filter_type"] == "object_type"
         assert data["filters"][1]["filter_type"] == "collective"
-        assert data["filters"][2]["filter_type"] == "boundary"
+        assert data["filters"][2]["filter_type"] == "near_collective"
 
     def test_mixed_filters_deserialization(self):
         """Test deserialization restores correct filter types."""
@@ -349,7 +354,7 @@ class TestFilterPolymorphism:
             filters=[
                 HasTag("charger"),
                 BelongsToCollective("cogs"),
-                AtBoundary("team_a", "team_b"),
+                NearCollective("team_a", radius=1),
             ],
             mutations=[],
         )
@@ -358,7 +363,7 @@ class TestFilterPolymorphism:
         assert len(restored.filters) == 3
         assert isinstance(restored.filters[0], ObjectTypeFilter)
         assert isinstance(restored.filters[1], CollectiveFilter)
-        assert isinstance(restored.filters[2], BoundaryFilter)
+        assert isinstance(restored.filters[2], NearCollectiveFilter)
 
 
 class TestMutationPolymorphism:
