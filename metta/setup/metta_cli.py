@@ -17,12 +17,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Optional
 
+import gitta as git
 import typer
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
-
-import gitta as git
 from metta.common.util.fs import get_repo_root
 from metta.common.util.log_config import init_logging
 from metta.setup.components.base import SetupModuleStatus
@@ -39,7 +38,6 @@ from metta.setup.tools.publish import cmd_publish
 from metta.setup.tools.test_runner.test_cpp import app as cpp_test_runner_app
 from metta.setup.tools.test_runner.test_nim import app as nim_test_runner_app
 from metta.setup.tools.test_runner.test_python import app as python_test_runner_app
-from metta.setup.tools.fleet import app as fleet_app
 from metta.setup.utils import (
     debug,
     error,
@@ -723,8 +721,23 @@ def cmd_run_monitor(ctx: typer.Context) -> None:
     )
 
 
+@app.command(
+    name="fleet",
+    help="Dispatch and monitor jobs across the Metta fleet.",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+    add_help_option=False,
+)
+def cmd_fleet(ctx: typer.Context) -> None:
+    from metta.setup.tools import fleet
+
+    fleet.app(
+        prog_name="metta fleet",
+        standalone_mode=False,
+        args=list(ctx.args),
+    )
+
+
 app.add_typer(observatory_app, name="observatory")
-app.add_typer(fleet_app, name="fleet")
 app.add_typer(book_app, name="book")
 app.add_typer(codebase_app, name="codebase")
 app.add_typer(python_test_runner_app, name="pytest")

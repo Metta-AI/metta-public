@@ -8,11 +8,10 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Annotated, Optional
 
 import httpx
 import typer
-import wandb
 from dateutil import parser
 from rich.console import Console
 from rich.table import Table
@@ -246,11 +245,15 @@ def _shell_path(path: str) -> str:
 
 
 def _ensure_wandb_key() -> None:
+    import wandb
+
     if not wandb.api.api_key:
         raise RuntimeError("WandB API key not found. Run 'metta install wandb' first.")
 
 
 def _fetch_runs(entity: str, project: str, fetch_limit: int):
+    import wandb
+
     api = wandb.Api(timeout=60)
     return api.runs(f"{entity}/{project}", order="-created_at", per_page=fetch_limit)
 
@@ -304,20 +307,25 @@ def _derive_status(
 
 @app.command(name="status")
 def cmd_status(
-    hosts: Optional[list[str]] = typer.Option(None, "--host", "-H", help="Host to inspect (repeatable)."),
-    entity: str = typer.Option(METTA_WANDB_ENTITY, "--entity", "-e", help="WandB entity"),
-    project: str = typer.Option(METTA_WANDB_PROJECT, "--project", "-p", help="WandB project"),
-    fetch_limit: int = typer.Option(200, "--fetch-limit", help="Max runs to fetch from WandB"),
-    stale_minutes: int = typer.Option(20, "--stale-min", help="Minutes without heartbeat to mark stalled"),
-    power: bool = typer.Option(False, "--power", help="Include smart plug wattage"),
-    smart_plug_config: Optional[Path] = typer.Option(
-        None,
-        "--smart-plug-config",
-        help="Path to smart_plugs.json (defaults to ~/.config/metta/smart_plugs.json)",
-    ),
-    ssh_check: bool = typer.Option(False, "--ssh-check", help="Check SSH reachability"),
-    ssh_user: Optional[str] = typer.Option("metta", "--ssh-user", help="SSH user (default: metta)"),
-    json_output: bool = typer.Option(False, "--json", help="Emit JSON instead of table"),
+    hosts: Annotated[
+        Optional[list[str]],
+        typer.Option("--host", "-H", help="Host to inspect (repeatable)."),
+    ] = None,
+    entity: Annotated[str, typer.Option("--entity", "-e", help="WandB entity")] = METTA_WANDB_ENTITY,
+    project: Annotated[str, typer.Option("--project", "-p", help="WandB project")] = METTA_WANDB_PROJECT,
+    fetch_limit: Annotated[int, typer.Option("--fetch-limit", help="Max runs to fetch from WandB")] = 200,
+    stale_minutes: Annotated[int, typer.Option("--stale-min", help="Minutes without heartbeat to mark stalled")] = 20,
+    power: Annotated[bool, typer.Option("--power", help="Include smart plug wattage")] = False,
+    smart_plug_config: Annotated[
+        Optional[Path],
+        typer.Option(
+            "--smart-plug-config",
+            help="Path to smart_plugs.json (defaults to ~/.config/metta/smart_plugs.json)",
+        ),
+    ] = None,
+    ssh_check: Annotated[bool, typer.Option("--ssh-check", help="Check SSH reachability")] = False,
+    ssh_user: Annotated[Optional[str], typer.Option("--ssh-user", help="SSH user (default: metta)")] = "metta",
+    json_output: Annotated[bool, typer.Option("--json", help="Emit JSON instead of table")] = False,
 ) -> None:
     _ensure_wandb_key()
 
@@ -330,7 +338,13 @@ def cmd_status(
         raise typer.Exit(1)
 
     runs_by_host, run_hosts = _collect_host_runs(entity, project, hosts, fetch_limit)
-    resolved_hosts = _resolve_hosts(hosts, config_path if config_path.exists() else None, power, smart_plug_status, run_hosts)
+    resolved_hosts = _resolve_hosts(
+        hosts,
+        config_path if config_path.exists() else None,
+        power,
+        smart_plug_status,
+        run_hosts,
+    )
 
     if not resolved_hosts and not runs_by_host:
         console.print("No hosts found. Provide --host or ensure smart_plug_config exists.")
@@ -410,18 +424,32 @@ def cmd_status(
 )
 def cmd_start(
     ctx: typer.Context,
-    host: str = typer.Option(..., "--host", "-H", help="Host to dispatch to"),
-    recipe: str = typer.Option(..., "--recipe", "-r", help="Tool path (e.g., recipes.experiment.arena.train)"),
-    run_id: Optional[str] = typer.Option(None, "--run", help="Run id (optional)"),
-    group: Optional[str] = typer.Option(None, "--group", help="WandB group"),
-    tag: Optional[list[str]] = typer.Option(None, "--tag", help="Extra WandB tags (repeatable)"),
-    inject_tags: bool = typer.Option(True, "--wandb-tags/--no-wandb-tags", help="Inject WandB tags"),
-    repo: str = typer.Option("~/metta", "--repo", help="Repo path on remote host"),
-    ssh_user: Optional[str] = typer.Option("metta", "--ssh-user", help="SSH user (default: metta)"),
-    ssh_check: bool = typer.Option(True, "--ssh-check/--no-ssh-check", help="Check SSH before dispatch"),
-    detach: bool = typer.Option(True, "--detach/--no-detach", help="Run via nohup in background"),
-    log_dir: str = typer.Option("~/metta_logs", "--log-dir", help="Remote log directory"),
-    dry_run: bool = typer.Option(False, "--dry-run", help="Print the command without executing"),
+    host: Annotated[str, typer.Option("--host", "-H", help="Host to dispatch to")],
+    recipe: Annotated[
+        str,
+        typer.Option("--recipe", "-r", help="Tool path (e.g., recipes.experiment.arena.train)"),
+    ],
+    run_id: Annotated[Optional[str], typer.Option("--run", help="Run id (optional)")] = None,
+    group: Annotated[Optional[str], typer.Option("--group", help="WandB group")] = None,
+    tag: Annotated[
+        Optional[list[str]],
+        typer.Option("--tag", help="Extra WandB tags (repeatable)"),
+    ] = None,
+    inject_tags: Annotated[
+        bool, typer.Option("--wandb-tags/--no-wandb-tags", help="Inject WandB tags")
+    ] = True,
+    repo: Annotated[str, typer.Option("--repo", help="Repo path on remote host")] = "~/metta",
+    ssh_user: Annotated[Optional[str], typer.Option("--ssh-user", help="SSH user (default: metta)")] = "metta",
+    ssh_check: Annotated[
+        bool,
+        typer.Option("--ssh-check/--no-ssh-check", help="Check SSH before dispatch"),
+    ] = True,
+    detach: Annotated[
+        bool,
+        typer.Option("--detach/--no-detach", help="Run via nohup in background"),
+    ] = True,
+    log_dir: Annotated[str, typer.Option("--log-dir", help="Remote log directory")] = "~/metta_logs",
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Print the command without executing")] = False,
 ) -> None:
     job_id = run_id or f"{host}-{uuid.uuid4().hex[:8]}"
     tags = _build_wandb_tags(host, recipe, job_id, tag) if inject_tags else []
@@ -469,11 +497,11 @@ def cmd_start(
 
 @app.command(name="stop")
 def cmd_stop(
-    run_id: Optional[str] = typer.Option(None, "--run", help="WandB run id"),
-    host: Optional[str] = typer.Option(None, "--host", help="Host name"),
-    entity: str = typer.Option(METTA_WANDB_ENTITY, "--entity", "-e", help="WandB entity"),
-    project: str = typer.Option(METTA_WANDB_PROJECT, "--project", "-p", help="WandB project"),
-    fetch_limit: int = typer.Option(200, "--fetch-limit", help="Max runs to fetch from WandB"),
+    run_id: Annotated[Optional[str], typer.Option("--run", help="WandB run id")] = None,
+    host: Annotated[Optional[str], typer.Option("--host", help="Host name")] = None,
+    entity: Annotated[str, typer.Option("--entity", "-e", help="WandB entity")] = METTA_WANDB_ENTITY,
+    project: Annotated[str, typer.Option("--project", "-p", help="WandB project")] = METTA_WANDB_PROJECT,
+    fetch_limit: Annotated[int, typer.Option("--fetch-limit", help="Max runs to fetch from WandB")] = 200,
 ) -> None:
     _ensure_wandb_key()
 
@@ -489,6 +517,8 @@ def cmd_stop(
             console.print(f"No run found for host {host}")
             raise typer.Exit(1)
 
+    import wandb
+
     api = wandb.Api(timeout=60)
     run = api.run(f"{entity}/{project}/{run_id}")
     tags = list(getattr(run, "tags", []) or [])
@@ -502,13 +532,17 @@ def cmd_stop(
 
 @app.command(name="power-cycle")
 def cmd_power_cycle(
-    host: str = typer.Option(..., "--host", "-H", help="Host to power cycle"),
-    wait_seconds: int = typer.Option(60, "--wait", help="Seconds to wait before turning back on"),
-    smart_plug_config: Optional[Path] = typer.Option(
-        None,
-        "--smart-plug-config",
-        help="Path to smart_plugs.json (defaults to ~/.config/metta/smart_plugs.json)",
-    ),
+    host: Annotated[str, typer.Option("--host", "-H", help="Host to power cycle")],
+    wait_seconds: Annotated[
+        int, typer.Option("--wait", help="Seconds to wait before turning back on")
+    ] = 60,
+    smart_plug_config: Annotated[
+        Optional[Path],
+        typer.Option(
+            "--smart-plug-config",
+            help="Path to smart_plugs.json (defaults to ~/.config/metta/smart_plugs.json)",
+        ),
+    ] = None,
 ) -> None:
     config_path = smart_plug_config or Path("~/.config/metta/smart_plugs.json").expanduser()
     if not config_path.exists():
