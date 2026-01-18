@@ -1354,11 +1354,22 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                             f"(uncertainty={uncertainty:.1f})"
                         )
                 else:
-                    # NO dead reckoning - hold position until triangulation can verify
-                    self._logger.debug(
-                        f"  POSITION: Holding at ({state.row}, {state.col}) (no triangulation, no particle filter)"
-                    )
-                    state.steps_since_last_triangulation = 999
+                    # Use dead reckoning as fallback when triangulation unavailable
+                    # Trust that move actions generally succeed unless hitting walls
+                    old_pos = (state.row, state.col)
+                    state.row += dr
+                    state.col += dc
+
+                    # Clamp to bounds
+                    state.row = max(0, min(state.map_height - 1, state.row))
+                    state.col = max(0, min(state.map_width - 1, state.col))
+
+                    if (state.row, state.col) != old_pos:
+                        self._logger.debug(
+                            f"  DEAD RECKONING: Position {old_pos} → ({state.row}, {state.col}) "
+                            f"(no triangulation, no particle filter - trusting move action)"
+                        )
+                    state.steps_since_last_triangulation += 1
 
         return triangulated
 
