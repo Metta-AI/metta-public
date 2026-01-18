@@ -538,10 +538,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             elif map_cell == MapCellType.UNKNOWN:
                 state.occupancy[r][c] = CellType.FREE.value  # Treat unknown as free for pathfinding
             else:
-                # Stations and extractors get special STATION designation
-                # Pathfinding can route TO them but not THROUGH them
-                # Agents move into station cells to use them
-                state.occupancy[r][c] = CellType.STATION.value
+                # Stations and extractors are OBSTACLES for pathfinding
+                # They block movement - you interact with them when ADJACENT
+                # NOT by moving into them (moves into them fail)
+                state.occupancy[r][c] = CellType.OBSTACLE.value
 
         # Clear updated cells set after syncing (ready for next step)
         self.map_manager.updated_cells.clear()

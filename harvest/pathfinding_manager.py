@@ -309,44 +309,188 @@ class PathfindingManager:
     def navigate_to_position(
         self, state: HarvestState, target: tuple[int, int], reach_adjacent: bool = False, obs=None
     ) -> Optional[Action]:
-        """Navigate to a position.
+        """Navigate to a position using pathfinding + observation.
 
-        Finds path and returns next move action.
-        Now validates moves against observation to prevent walking into walls.
+        HYBRID APPROACH:
+        - Pathfinding: Identifies target and computes ideal route
+        - Observation: Chooses immediate move based on what agent can SEE
+        - Trust observation completely for walls and obstacles
 
         Args:
             state: Agent state
             target: Target position
             reach_adjacent: If True, stop adjacent to target
-            obs: Optional observation for validating moves against reality
+            obs: Observation for determining safe moves
 
         Returns:
-            Next move action, or None if no path found or move blocked by wall
+            Next move action, or None if no safe path available
         """
+        current_pos = (state.row, state.col)
+
+        # Check if we're already at target
+        if reach_adjacent:
+            manhattan = abs(current_pos[0] - target[0]) + abs(current_pos[1] - target[1])
+            if manhattan == 1:
+                return None  # Already adjacent
+        elif current_pos == target:
+            return None  # Already at target
+
+        # Use pathfinding to determine TARGET and ideal direction
         path = self.find_path_to_goal(state, target, reach_adjacent=reach_adjacent)
 
+        if not path:
+            # No path found - can't navigate
+            return None
+
+        self._logger.debug(f"  🗺️  PATHFINDING: Target {target}, path length={len(path)}")
+
+        # Determine PREFERRED direction from pathfinding
+        preferred_direction = None
         if path:
-            self._logger.debug(f"  🗺️  PATHFINDING: Found path to {target}, length={len(path)}")
-            action = self.get_next_move_from_path(state, path)
+            next_pos_from_path = path[0] if current_pos not in path else (path[path.index(current_pos) + 1] if path.index(current_pos) + 1 < len(path) else None)
+            if next_pos_from_path:
+                dr = next_pos_from_path[0] - current_pos[0]
+                dc = next_pos_from_path[1] - current_pos[1]
+                preferred_direction = self._delta_to_direction(dr, dc)
 
-            # Validate move against observation - don't walk into walls!
-            if action and obs:
-                direction = action.name.replace("move_", "")
-                tag_names = getattr(state, 'tag_names', {})
+        # Use OBSERVATION to pick safe move towards target
+        if obs:
+            tag_names = getattr(state, 'tag_names', {})
+            safe_directions = self._get_safe_directions_from_obs(obs, tag_names)
 
-                # Check if move is safe (not into wall)
-                if not self._is_direction_safe(direction, obs, tag_names):
-                    self._logger.debug(f"  🚫 PATHFINDING BLOCKED: {direction} would hit wall")
-                    return None
+            if not any(safe_directions.values()):
+                self._logger.debug(f"  🚫 NAV: No safe directions in observation")
+                return None
 
-            return action
+            # Pick best safe direction that moves towards target
+            chosen_direction = self._pick_best_direction_towards_target(
+                current_pos, target, safe_directions, preferred_direction
+            )
 
-        return None
+            if chosen_direction:
+                self._logger.debug(f"  🧭 OBS-GUIDED NAV: Moving {chosen_direction} towards {target}")
+                return Action(name=f"move_{chosen_direction}")
+            else:
+                self._logger.debug(f"  🚫 NAV: No safe direction towards target")
+                return None
+        else:
+            # No observation - fall back to path-based move (less safe)
+            if preferred_direction and self._is_direction_safe(preferred_direction, obs, getattr(state, 'tag_names', {})):
+                return Action(name=f"move_{preferred_direction}")
+            return None
+
+    def _get_safe_directions_from_obs(self, obs, tag_names: dict) -> dict[str, bool]:
+        """Get safe directions based on observation.
+
+        Walls, extractors, and stations ALL block movement.
+        You interact with extractors/stations by being ADJACENT, not by moving into them.
+
+        Args:
+            obs: Agent observation
+            tag_names: Tag name mapping
+
+        Returns:
+            Dict of {direction: is_safe}
+        """
+        safe = {"north": True, "south": True, "east": True, "west": True}
+        offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
+
+        for direction, (dr, dc) in offsets.items():
+            target_r, target_c = 5 + dr, 5 + dc  # Agent at obs center (5,5)
+
+            # Check for obstacles at target cell
+            for tok in obs.tokens:
+                if tok.feature.name == "tag":
+                    col, row = tok.location
+                    if row == target_r and col == target_c:
+                        tag = tag_names.get(tok.value, "").lower()
+                        # Walls block movement
+                        if "wall" in tag:
+                            safe[direction] = False
+                            break
+                        # Extractors and stations also block movement
+                        # (you use them when adjacent, not by moving into them)
+                        if any(word in tag for word in ["extractor", "assembler", "chest", "charger"]):
+                            safe[direction] = False
+                            break
+
+        return safe
+
+    def _pick_best_direction_towards_target(
+        self,
+        current_pos: tuple[int, int],
+        target: tuple[int, int],
+        safe_directions: dict[str, bool],
+        preferred_direction: Optional[str] = None
+    ) -> Optional[str]:
+        """Pick best safe direction that moves towards target.
+
+        Strategy:
+        1. If pathfinding's preferred direction is safe, use it
+        2. Otherwise, pick safe direction that reduces Manhattan distance
+        3. Prioritize directions that move closer to target
+
+        Args:
+            current_pos: Current position
+            target: Target position
+            safe_directions: Which directions are safe from observation
+            preferred_direction: Preferred direction from pathfinding
+
+        Returns:
+            Best direction, or None if no safe direction moves towards target
+        """
+        # If preferred direction is safe, use it
+        if preferred_direction and safe_directions.get(preferred_direction, False):
+            return preferred_direction
+
+        # Calculate deltas to target
+        dr_to_target = target[0] - current_pos[0]
+        dc_to_target = target[1] - current_pos[1]
+
+        # Build list of directions sorted by how much they help reach target
+        direction_scores = []
+
+        offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
+
+        for direction, (dr, dc) in offsets.items():
+            if not safe_directions.get(direction, False):
+                continue  # Skip unsafe directions
+
+            # Score: how much does this direction reduce Manhattan distance?
+            # Higher score = better alignment with target
+            score = 0
+
+            # Moving in right vertical direction?
+            if dr_to_target < 0 and dr < 0:  # Need north, moving north
+                score += 2
+            elif dr_to_target > 0 and dr > 0:  # Need south, moving south
+                score += 2
+
+            # Moving in right horizontal direction?
+            if dc_to_target < 0 and dc < 0:  # Need west, moving west
+                score += 2
+            elif dc_to_target > 0 and dc > 0:  # Need east, moving east
+                score += 2
+
+            # Moving away from target in either axis? Penalize
+            if (dr_to_target < 0 and dr > 0) or (dr_to_target > 0 and dr < 0):
+                score -= 1
+            if (dc_to_target < 0 and dc > 0) or (dc_to_target > 0 and dc < 0):
+                score -= 1
+
+            direction_scores.append((score, direction))
+
+        if not direction_scores:
+            return None  # No safe directions
+
+        # Sort by score (highest first) and return best
+        direction_scores.sort(reverse=True, key=lambda x: x[0])
+        return direction_scores[0][1]
 
     def _is_direction_safe(self, direction: str, obs, tag_names: dict) -> bool:
-        """Check if moving in direction is safe (not into wall).
+        """Check if moving in direction is safe (not blocked by obstacle).
 
-        Walls block movement. Extractors/stations/free cells allow movement.
+        Walls, extractors, and stations ALL block movement.
 
         Args:
             direction: Direction to move
@@ -354,8 +498,11 @@ class PathfindingManager:
             tag_names: Tag name mapping
 
         Returns:
-            True if safe (not a wall), False if wall blocks
+            True if safe (no obstacle), False if blocked
         """
+        if not obs:
+            return True  # No obs, assume safe
+
         offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
 
         if direction not in offsets:
@@ -364,14 +511,18 @@ class PathfindingManager:
         dr, dc = offsets[direction]
         target_r, target_c = 5 + dr, 5 + dc  # Agent at obs center (5,5)
 
-        # Check for walls at target cell
+        # Check for obstacles at target cell
         for tok in obs.tokens:
             if tok.feature.name == "tag":
                 col, row = tok.location
                 if row == target_r and col == target_c:
                     tag = tag_names.get(tok.value, "").lower()
+                    # Walls block
                     if "wall" in tag:
-                        return False  # Wall blocks
+                        return False
+                    # Extractors and stations also block
+                    if any(word in tag for word in ["extractor", "assembler", "chest", "charger"]):
+                        return False
 
         return True  # Safe to move
 
