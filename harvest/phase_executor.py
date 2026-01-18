@@ -128,7 +128,6 @@ class PhaseExecutor:
         obs_hr = self.station_finder._obs_hr  # = 5
         obs_wr = self.station_finder._obs_wr  # = 5
 
-        # DEBUG: Log observation center
         if state and state.step_count % 100 == 0:
             self._logger.debug(f"  🔍 SAFETY: obs_center=({obs_hr}, {obs_wr}), checking adjacent cells")
 
@@ -145,8 +144,6 @@ class PhaseExecutor:
             target_obs_r = obs_hr + dr
             target_obs_c = obs_wr + dc
 
-            # CRITICAL: ObservationToken.location is (col, row) NOT (row, col)!
-            # This is why we were getting 95% move failures - we were checking wrong cells!
             target_location = (target_obs_c, target_obs_r)  # (col, row) format
 
             # Fast path: use parsed_tokens if available (O(1) lookup)
@@ -167,7 +164,6 @@ class PhaseExecutor:
             else:
                 # Slow path: iterate through all tokens (O(n) where n = ~121)
                 for tok in obs.tokens:
-                    # CRITICAL BUG FIX: tok.location is (col, row) not (row, col)!
                     if tok.feature.name == "tag" and tok.location == target_location:
                         tag_name = self.tag_names.get(tok.value, "").lower()
                         # Block on walls and other agents ONLY
@@ -256,9 +252,6 @@ class PhaseExecutor:
     ) -> tuple[str, str]:
         """Validate a move action against observation to prevent walking into obstacles.
 
-        This is the critical validation layer that prevents the 40%+ move failure rate.
-        We have observations showing walls, so there's NO excuse for trying to walk through them.
-
         Args:
             state: Current state
             obs: Current observation
@@ -297,7 +290,7 @@ class PhaseExecutor:
         target_obs_r = agent_obs_r + dr
         target_obs_c = agent_obs_c + dc
 
-        # CRITICAL: Check for WALLS and OTHER AGENTS!
+        # Check for WALLS and OTHER AGENTS
         # - Walls: Block completely (no purpose)
         # - Other agents: Block completely (collision)
         # - Stations/extractors: ALLOW (agents use them by moving into them - triggers onUse)
@@ -345,7 +338,7 @@ class PhaseExecutor:
             # Check if this alternative is also blocked (wall or agent)
             alt_is_blocked = False
             for tok in obs.tokens:
-    
+
                 if tok.feature.name == "tag" and tok.location == (alt_target_c, alt_target_r):
                     alt_tag_name = self.tag_names.get(tok.value, "").lower()
                     if "wall" in alt_tag_name or "agent" in alt_tag_name:
@@ -374,7 +367,7 @@ class PhaseExecutor:
             obs: Current observation
 
         Returns:
-            Observation position (obs_r, obs_c) of assembler, or None if not found.
+            Observation position (obs_row, obs_col) of assembler, or None if not found.
             The agent is at position (obs_hr, obs_wr) in the observation (center).
         """
         if not obs.tokens:
@@ -388,7 +381,7 @@ class PhaseExecutor:
                 tag_names_seen.append(tag_name)
                 if "assembler" in tag_name:
                     self._logger.warning(f"  🔍 FOUND ASSEMBLER in obs at {tok.location}!")
-                    return tok.location  # Returns (obs_r, obs_c)
+                    return tok.location  # Returns (obs_row, obs_col)
 
         # DEBUG: Log what we saw if no assembler
         if tag_names_seen:
@@ -425,12 +418,10 @@ class PhaseExecutor:
         if not obs.tokens:
             return False
 
-        # CRITICAL: Include "agent" to prevent moving into other agents!
-        # This was causing 40%+ move failures when validation redirected into teammates.
         impassable_keywords = ["wall", "charger", "assembler", "chest", "extractor", "agent"]
 
+        # Note: obs_r and obs_c are in standard (row, col) convention here (function params)
         for tok in obs.tokens:
-
             if tok.feature.name == "tag" and tok.location == (obs_c, obs_r):
                 tag_name = self.tag_names.get(tok.value, "").lower()
                 for keyword in impassable_keywords:
@@ -492,7 +483,6 @@ class PhaseExecutor:
         obs_center = 5
 
         # Find useful objects in observation
-        # CRITICAL: Keep ALL visible extractors, not just last one - prevents oscillation!
         visible_extractors_all = {
             "carbon": [],
             "oxygen": [],
@@ -508,23 +498,23 @@ class PhaseExecutor:
                 continue
 
             tag_name = self.tag_names.get(tok.value, "").lower()
-            obs_r, obs_c = tok.location
+            obs_col, obs_row = tok.location
 
             # Check for extractors - keep ALL of them, not just last!
             if "carbon_extractor" in tag_name:
-                visible_extractors_all["carbon"].append((obs_r, obs_c))
+                visible_extractors_all["carbon"].append((obs_row, obs_col))
             elif "oxygen_extractor" in tag_name:
-                visible_extractors_all["oxygen"].append((obs_r, obs_c))
+                visible_extractors_all["oxygen"].append((obs_row, obs_col))
             elif "germanium_extractor" in tag_name:
-                visible_extractors_all["germanium"].append((obs_r, obs_c))
+                visible_extractors_all["germanium"].append((obs_row, obs_col))
             elif "silicon_extractor" in tag_name:
-                visible_extractors_all["silicon"].append((obs_r, obs_c))
+                visible_extractors_all["silicon"].append((obs_row, obs_col))
             elif "charger" in tag_name:
-                visible_charger = (obs_r, obs_c)
+                visible_charger = (obs_row, obs_col)
             elif "assembler" in tag_name:
-                visible_assembler = (obs_r, obs_c)
+                visible_assembler = (obs_row, obs_col)
             elif "chest" in tag_name:
-                visible_chest = (obs_r, obs_c)
+                visible_chest = (obs_row, obs_col)
 
         # Pick the CLOSEST extractor of each type (prevents oscillation between distant extractors)
         visible_extractors = {}
@@ -608,7 +598,7 @@ class PhaseExecutor:
             zero_with_extractors.sort(key=lambda x: x[1], reverse=True)  # Largest deficit first
             discovered_not_visible.sort(key=lambda x: x[1])  # Smallest deficit first
 
-            # CRITICAL: Priority order to ensure ALL resources are collected:
+            # Priority order to ensure ALL resources are collected:
             # 1. Resources at ZERO inventory (must collect these first!)
             # 2. Resources partially gathered (finish what we started, but lower priority than zeros)
             # 3. Discovered-but-not-visible (explore for them)
@@ -708,7 +698,7 @@ class PhaseExecutor:
         dc = target_c - obs_center
         manhattan_dist = abs(dr) + abs(dc)
 
-        # CRITICAL: If target is ADJACENT (distance 1), MOVE INTO IT to interact!
+        # If target is ADJACENT (distance 1), MOVE INTO IT to interact!
         # The assembler/chest/extractor onUse() is triggered when agent moves INTO the cell.
         if manhattan_dist == 1:
             # Determine direction to move into target
@@ -880,9 +870,6 @@ class PhaseExecutor:
         dr, dc = direction_deltas[state.nav.search_pattern_direction_idx]
 
         # Check if direction is blocked by obstacles during navigation
-        # CRITICAL: Context-aware obstacle avoidance
-        # - When searching for assembler: Only avoid walls (allow moving toward assembler!)
-        # - When searching for extractors: Avoid walls and assembler/chest/charger
         check_r = obs_center + dr
         check_c = obs_center + dc
         is_blocked = False
@@ -921,7 +908,7 @@ class PhaseExecutor:
                 # Check if alternative is also blocked (context-aware)
                 alt_is_blocked = False
                 for tok in obs.tokens:
-        
+
                     if tok.feature.name == "tag" and tok.location == (alt_check_c, alt_check_r):
                         alt_tag_name = self.tag_names.get(tok.value, "").lower()
 
@@ -1067,9 +1054,6 @@ class PhaseExecutor:
             - "noop": Stay in place and interact with adjacent station
             - "vibe:<name>": Change vibe
         """
-        # CRITICAL OVERRIDE: If in ASSEMBLE phase with all resources adjacent to assembler,
-        # ALWAYS move into assembler regardless of energy, recovery mode, or anything else!
-        # This prevents agents from getting stuck recharging on a charger next to the assembler.
         if state.phase == HarvestPhase.ASSEMBLE:
             has_resources = self._has_all_resources(state)
             self._logger.debug(f"  🔍 OVERRIDE: phase=ASSEMBLE, has_resources={has_resources}")
@@ -1081,7 +1065,7 @@ class PhaseExecutor:
                 self._logger.debug(f"  🔍 OVERRIDE: obs_assembler_pos={obs_assembler_pos}")
 
                 if obs_assembler_pos is not None:
-                    obs_r, obs_c = obs_assembler_pos
+                    obs_row, obs_c = obs_assembler_pos
                     obs_hr = self.station_finder._obs_hr
                     obs_wr = self.station_finder._obs_wr
                     dr = obs_r - obs_hr  # Row offset from center (agent position)
@@ -1177,10 +1161,6 @@ class PhaseExecutor:
         # Update teammate observations before executing phase
         self.team_coordinator.update_teammate_observations(state, obs)
 
-        # CRITICAL: When position tracking is LOW, abandon world-coordinate navigation
-        # Switch to observation-driven navigation that only uses what's VISIBLE
-        # Raised threshold from 0.01 to 0.30: even with conf=0.10, position is wrong enough
-        # that pathfinding walks into walls repeatedly (82% move failure!)
         # Observation-driven nav checks for walls and avoids them
         belief_conf = state.belief.position.confidence if state.belief else 0.0
         if belief_conf < 0.30:
@@ -1188,8 +1168,6 @@ class PhaseExecutor:
             pass  # Logic below handles low confidence case
         else:
             # Position confidence is good - reset search pattern if active
-            # CRITICAL FIX: Don't reset if we're in GATHER phase exploring for undiscovered extractors!
-            # The search pattern should continue until we actually find extractors
             has_undiscovered = False
             if state.phase == HarvestPhase.GATHER:
                 recipe = state.discovery.heart_recipe or {"carbon": 1, "oxygen": 1, "germanium": 1, "silicon": 1}
@@ -1225,12 +1203,12 @@ class PhaseExecutor:
                 and state.discovery.stations.assembler is not None
                 and self._has_all_resources(state)
             ):
-                # CRITICAL FIX: Use observation to find assembler - observation is ground truth!
+                # Use observation to find assembler - observation is ground truth!
                 # Don't trust stored coordinates or blind navigation when position is lost.
                 obs_assembler_pos = self._find_assembler_obs_relative(obs)
 
                 if obs_assembler_pos is not None:
-                    obs_r, obs_c = obs_assembler_pos
+                    obs_row, obs_c = obs_assembler_pos
                     obs_hr = self.station_finder._obs_hr
                     obs_wr = self.station_finder._obs_wr
                     dr = obs_r - obs_hr  # Row offset from center (agent position)
@@ -1238,7 +1216,7 @@ class PhaseExecutor:
                     obs_dist = abs(dr) + abs(dc)
 
                     self._logger.debug(
-                        f"  👁️  LOW CONF ASSEMBLER: Found at obs({obs_r}, {obs_c}), "
+                        f"  👁️  LOW CONF ASSEMBLER: Found at obs({obs_row}, {obs_col}), "
                         f"relative ({dr}, {dc}), dist={obs_dist}, conf={belief_conf:.2f}"
                     )
 
@@ -1259,7 +1237,7 @@ class PhaseExecutor:
                             direction = "east"
 
                         self._logger.info(
-                            f"  🔧 LOW CONF OBS CRAFTING: Adjacent to assembler at obs({obs_r}, {obs_c}), "
+                            f"  🔧 LOW CONF OBS CRAFTING: Adjacent to assembler at obs({obs_row}, {obs_col}), "
                             f"moving {direction} to trigger onUse()"
                         )
                         return self._make_move(state, obs, direction, "obs_low_conf_crafting_at_assembler")
@@ -1331,7 +1309,7 @@ class PhaseExecutor:
                         self._logger.warning("  🔍 Assembler not visible, using systematic search pattern")
                         return self._systematic_search_pattern(state, obs, "searching_for_assembler_lost")
 
-                    # CRITICAL: If adjacent to assembler (distance 1), MOVE INTO IT to trigger crafting!
+                    # If adjacent to assembler (distance 1), MOVE INTO IT to trigger crafting!
                     if manhattan_dist == 1:
                         if dr == -1:
                             direction = "north"
@@ -1379,9 +1357,6 @@ class PhaseExecutor:
                 return obs_nav_action
 
             # If observation-driven nav finds nothing useful, check if we need to EXPLORE
-            # CRITICAL FIX: When in GATHER phase with undiscovered resources, use systematic
-            # search pattern instead of random movement. Random movement bounces around the
-            # same area without making progress toward discovering extractors on large maps.
             if state.phase == HarvestPhase.GATHER:
                 # Check if we have undiscovered resources (no extractors found yet)
                 extractor_counts = {
@@ -1449,11 +1424,6 @@ class PhaseExecutor:
             action, reason = self.do_recharge(state, obs)
         else:
             return "noop", f"Unknown phase: {state.phase}"
-
-        # NEW ARCHITECTURE: Validation now happens PROACTIVELY in _make_move()
-        # All moves go through get_safe_directions() which checks observation FIRST
-        # This prevents wall collisions at the source instead of catching them reactively
-        # Result: 0% wall collisions (impossible to walk into visible walls)
 
         return action, reason
 
@@ -1567,8 +1537,6 @@ class PhaseExecutor:
 
         # If we have SOME resources but are MISSING others, force search for missing
         if missing_resources and resources_with_inventory > 0:
-            # FORCE exploration for missing resources - keep searching until we find them
-            # (will eventually transition out of GATHER when all resources collected)
             self._logger.debug(
                 f"  🎯 FORCE SEARCH: Have {resources_with_inventory}/4 resources "
                 f"(C:{state.carbon} O:{state.oxygen} G:{state.germanium} Si:{state.silicon}), "
@@ -1711,7 +1679,7 @@ class PhaseExecutor:
                             # Unblock after 100 steps
                             DiscoveryStateManager.unblock_extractor(state.discovery, extractor.position)
 
-                    # CRITICAL FIX: Don't skip extractors with cooldown!
+                    # Don't skip extractors with cooldown!
                     # On machina_1, all extractors show cooldown=255 (likely initialization issue)
                     if extractor.cooldown_remaining > 100:
                         self._logger.debug(
@@ -1936,7 +1904,6 @@ class PhaseExecutor:
 
         # ASSEMBLER TETHERING: If we've discovered extractors for all resources and haven't seen
         # assembler in a while, navigate back toward assembler area to prevent wandering too far.
-        # This is critical for ensuring we can find the assembler when gathering is complete.
         resources_complete = sum([not needed_resources[k] for k in needed_resources])
         total_gathered = state.carbon + state.oxygen + state.germanium + state.silicon
         total_needed = recipe_carbon + recipe_oxygen + recipe_germanium + recipe_silicon
@@ -1990,7 +1957,7 @@ class PhaseExecutor:
             if obs_assembler:
                 # Assembler is visible - update tracking and navigate toward it
                 state.last_assembler_seen_step = state.step_count
-                obs_r, obs_c = obs_assembler
+                obs_row, obs_c = obs_assembler
                 obs_hr = self.station_finder._obs_hr
                 obs_wr = self.station_finder._obs_wr
                 dr = obs_r - obs_hr
@@ -2152,16 +2119,12 @@ class PhaseExecutor:
                     return "noop", "claim_failed_extractor_taken"
 
         # No unclaimed extractors available - check if exploration is necessary
-        # EFFICIENCY FIX: Don't explore if we've already found extractors for all needed resources
-        # This prevents excessive wandering and reduces "no landmarks visible" failures
 
         # Check if we have discovered ENOUGH extractors for all needed resource types
         # Don't explore if we have multiple extractors per resource (some will free up soon)
         need_to_explore = False
 
-        # CRITICAL FIX: Check ALL resources, not just until we find one that needs exploration
-        # Previous bug: break statement caused agent to skip checking later resources in priority list
-        # Result: agents would collect silicon/carbon but never check if oxygen extractors were discovered
+        # Check all resources
         resources_needing_exploration = []
         for resource_type in resource_priority:
             # Count discovered extractors (from map_manager)
@@ -2279,11 +2242,6 @@ class PhaseExecutor:
                     "nav_failure_recovery_new_direction",
                 )
 
-        # OSCILLATION FIX: Check committed exploration strategy FIRST
-        # before trying to find new frontier targets. This prevents rapid
-        # switching between frontier and directional exploration.
-
-        # CRITICAL: Abandon commitments if repeatedly failing to move
         # This prevents wasting 30+ steps walking into walls
         if state.nav.consecutive_failed_moves >= 3:
             if state.committed_frontier_target is not None:
@@ -2330,8 +2288,6 @@ class PhaseExecutor:
             )
 
         # 3. No active commitment - choose a NEW strategy and commit to it
-        # CRITICAL FIX: When we have undiscovered resources, use SYSTEMATIC SEARCH instead of frontier exploration
-        # Check which resources have no discovered extractors
         undiscovered_resources = []
         for resource_name, needed in needed_resources.items():
             if needed:
@@ -2399,14 +2355,12 @@ class PhaseExecutor:
         Returns:
             Tuple of (action_name, reason)
         """
-        # OBSERVATION VERIFICATION: Check if assembler is visible in observation
-        # This is more reliable than blind coordinates when position tracking is weak
         obs_assembler_pos = self._find_assembler_obs_relative(obs)
         position_confidence = state.belief.position.confidence if state.belief else 0.0
 
         if obs_assembler_pos is not None and self._has_all_resources(state):
             # Assembler IS visible in observation - use observation-based movement (most reliable)
-            obs_r, obs_c = obs_assembler_pos
+            obs_row, obs_c = obs_assembler_pos
             obs_hr = self.station_finder._obs_hr
             obs_wr = self.station_finder._obs_wr
             dr = obs_r - obs_hr
@@ -2438,7 +2392,7 @@ class PhaseExecutor:
                     direction = "west" if dc < 0 else "east"
                 return self._make_move(state, obs, direction, f"obs_navigate_to_assembler_dist_{obs_dist}")
 
-        # CRITICAL: If assembler not visible but we have all resources, SEARCH for it!
+        # assembler not visible but we have all resources, SEARCH for it!
         # Don't rely on coordinates - they're unreliable. Use systematic visual search.
         if self._has_all_resources(state):
             self._logger.warning(
@@ -2452,9 +2406,6 @@ class PhaseExecutor:
 
         if not in_queue:
             # Enter the queue - use correct resource check that validates ALL recipe items
-            # CRITICAL FIX: Was only checking carbon+oxygen, ignoring germanium+silicon!
-            # This caused agents to enter queue without all resources, waste time in ASSEMBLE,
-            # attempt crafting repeatedly, timeout, and never succeed
             has_all_resources = self._has_all_resources(state)
             self.team_coordinator.enter_craft_queue(state, has_all_resources)
 
@@ -2508,16 +2459,11 @@ class PhaseExecutor:
         # It's our turn - navigate to assembler and craft
         current_pos = (state.row, state.col)
 
-        # CRITICAL FIX: ALWAYS use observation-driven navigation when assembler is visible!
-        # Observation is GROUND TRUTH - it shows actual relative positions regardless of drift.
-        # Position confidence can be 1.00 but WRONG (drift stabilized at wrong position).
-        # Only fall back to map-based navigation when assembler is NOT visible.
-
         # First, scan observation for assembler (returns observation-relative position)
         obs_assembler_pos = self._find_assembler_obs_relative(obs)
 
         if obs_assembler_pos is not None:
-            obs_r, obs_c = obs_assembler_pos
+            obs_row, obs_c = obs_assembler_pos
             # Calculate relative position from observation center (agent is at center)
             # Observation half-radii are stored in station_finder
             obs_hr = self.station_finder._obs_hr
@@ -2527,16 +2473,16 @@ class PhaseExecutor:
             obs_dist = abs(dr) + abs(dc)
 
             self._logger.debug(
-                f"  👁️  OBS ASSEMBLER: Found at obs({obs_r}, {obs_c}), relative ({dr}, {dc}), dist={obs_dist}"
+                f"  👁️  OBS ASSEMBLER: Found at obs({obs_row}, {obs_col}), relative ({dr}, {dc}), dist={obs_dist}"
             )
 
             # Update discovered position from observation (correct any drift)
-            world_r = state.row + dr
-            world_c = state.col + dc
-            world_pos = (world_r, world_c)
+            world_row = state.row + dr
+            world_col = state.col + dc
+            world_pos = (world_row, world_col)
             stored_pos = state.discovery.stations.assembler
             if stored_pos != world_pos:
-                drift = abs(stored_pos[0] - world_r) + abs(stored_pos[1] - world_c) if stored_pos else 0
+                drift = abs(stored_pos[0] - world_row) + abs(stored_pos[1] - world_col) if stored_pos else 0
                 if drift > 0:
                     self._logger.info(
                         f"  🔧 CORRECTED: Assembler position {stored_pos} → {world_pos} (drift: {drift} cells)"
@@ -2562,7 +2508,7 @@ class PhaseExecutor:
                     direction = "east"
 
                 self._logger.info(
-                    f"  🔧 OBS CRAFTING: Adjacent to assembler at obs({obs_r}, {obs_c}), "
+                    f"  🔧 OBS CRAFTING: Adjacent to assembler at obs({obs_row}, {obs_col}), "
                     f"moving {direction} to trigger onUse()"
                 )
                 return self._make_move(state, obs, direction, "obs_crafting_at_assembler")
@@ -2586,9 +2532,6 @@ class PhaseExecutor:
             manhattan_dist = abs(current_pos[0] - assembler_pos[0]) + abs(current_pos[1] - assembler_pos[1])
             position_confidence = state.belief.position.confidence if state.belief else 0.0
 
-            # CRITICAL FIX: When position confidence is TOO LOW on large maps,
-            # stored coordinates are unreliable. Use observation-driven navigation instead.
-            # This prevents the agent from wasting energy on failed pathfinding to wrong coordinates.
             if position_confidence < 0.30:
                 # Position tracking is too weak to trust coordinates
                 # Use observation-driven navigation to search for assembler
@@ -2611,9 +2554,6 @@ class PhaseExecutor:
                 return action_name, reason
 
             # If we're adjacent (distance == 1), try direct move into assembler
-            # POSITION TRUST CHECK: Only use direct move if we have reasonable position confidence
-            # Note: We use 0.30 threshold to allow attempts even with moderate uncertainty,
-            # but combined with pathfinding + observation-based navigation, this is safer
             if manhattan_dist == 1 and position_confidence >= 0.30:
                 # VIBE COORDINATION: Check if we need teammates with matching vibes
                 # This is required for missions like vibe_check where protocols need ≥2 matching vibes
@@ -2699,9 +2639,6 @@ class PhaseExecutor:
                         return alt_action, "navigate_to_assembler_avoiding_teammate"
                 return action_name, f"navigate_to_assembler_{assembler_pos}"
             else:
-                # CRITICAL: Pathfinding failed to assembler
-                # DON'T clear assembler - it's real! The map is corrupted, not the assembler position
-                # IMMEDIATELY move using observation - don't wait for counters
                 self._logger.warning(
                     f"  🚫 PATH BLOCKED: Assembler at {assembler_pos} unreachable, clearing map and moving"
                 )
@@ -2758,8 +2695,6 @@ class PhaseExecutor:
         # Find chest in observation or map
         current_pos = (state.row, state.col)
 
-        # CRITICAL FIX: ALWAYS check observation for chest position first
-        # Position drift means discovered position may be wrong. Observation is ground truth.
         chest_pos = self.station_finder.find_chest_in_observation(obs, self.tag_names, current_pos)
 
         if chest_pos:
@@ -2835,8 +2770,6 @@ class PhaseExecutor:
                             return alt_action, "navigate_to_chest_avoiding_teammate"
                     return action_name, f"navigate_to_chest_{chest_pos}"
                 else:
-                    # DELIVERY PATHFINDING FAILED: Don't wait for counters - immediately move
-                    # Clear map around chest and agent, then use observation to move
                     self._logger.warning(f"  🚨 DELIVERY PATH BLOCKED: Chest at {chest_pos} unreachable")
 
                     # Clear dead-ends in radius around chest to help future pathfinding
@@ -2845,8 +2778,6 @@ class PhaseExecutor:
                             pos = (chest_pos[0] + dr, chest_pos[1] + dc)
                             state.nav.dead_end_positions.discard(pos)
 
-                    # IMMEDIATELY move using observation - don't sit still waiting for counters
-                    # The agent can ALWAYS move - sitting still is lazy coding
                     action_name, reason = self._immediate_observation_move(state, obs, "chest_path_blocked")
                     return action_name, reason
         else:
@@ -2882,7 +2813,7 @@ class PhaseExecutor:
         # Use the selected charger from state (should be set by phase_manager or energy manager)
         current_pos = (state.row, state.col)
 
-        # CRITICAL FIX: ALWAYS check observation first to handle position drift
+        # ALWAYS check observation first to handle position drift
         # If charger visible in current observation, use that position (most accurate)
         # Otherwise fall back to stored target or discovered chargers
         charger_pos: tuple[int, int] | None = None
@@ -2908,7 +2839,7 @@ class PhaseExecutor:
             state.current_recharge_target = charger_pos
 
         if charger_pos:
-            # CRITICAL: Check observation to see if we're ACTUALLY on/near a charger
+            # Check observation to see if we're ACTUALLY on/near a charger
             # When position is lost (belief_conf=0.00), current_pos is wrong, so we can't rely on it
             # Instead, check if charger is visible in observation at agent's position or adjacent
             obs_center = 5  # Agent is always at (5,5) in 11×11 observation
@@ -2919,9 +2850,9 @@ class PhaseExecutor:
                     if tok.feature.name == "tag":
                         tag_name = self.tag_names.get(tok.value, "").lower()
                         if "charger" in tag_name:
-                            obs_r, obs_c = tok.location
+                            obs_col, obs_row = tok.location
                             # Check if charger is at agent position or adjacent (distance ≤ 1)
-                            distance = abs(obs_r - obs_center) + abs(obs_c - obs_center)
+                            distance = abs(obs_row - obs_center) + abs(obs_col - obs_center)
                             if distance <= 1:
                                 charger_at_or_near_agent_in_obs = True
                                 break
@@ -2989,7 +2920,7 @@ class PhaseExecutor:
             self._logger.debug(f"  🧠 SMART GATHER RECOVERY: Skipping - belief_conf={belief_conf:.2f} too low")
             return None  # Let agent explore and re-localize
 
-        # CRITICAL: If agent has been stuck in recovery for 20+ steps with high confidence,
+        # If agent has been stuck in recovery for 20+ steps with high confidence,
         # pathfinding-based recovery is FAILING (blocked path, wrong position, etc.)
         # Fall back to observation-based movement immediately
         if state.nav.nav_failure_recovery_active:
@@ -3071,8 +3002,6 @@ class PhaseExecutor:
                     self._logger.info(f"  🧠 SMART RECOVERY: Alternative path to {resource_type} at {pos}")
                     return action.name, f"smart_recovery_alt_to_{resource_type}_at_{pos}"
 
-        # ALL pathfinding failed - try observation-driven navigation first
-        # This will look for extractors in observation window and navigate to them
         self._logger.warning("  🧠 SMART RECOVERY: All pathfinding failed, trying observation-driven nav")
         obs_action = self._observation_driven_navigation(state, obs)
         if obs_action:
@@ -3095,16 +3024,11 @@ class PhaseExecutor:
         Returns:
             Tuple of (action_name, reason) or None if no smart recovery possible
         """
-        # DON'T USE SMART RECOVERY when belief confidence is too low
-        # Position estimate is unreliable, so navigation will fail
         belief_conf = state.belief.position.confidence if state.belief else 0.0
         if belief_conf < 0.3:
             self._logger.debug(f"  🧠 SMART ASSEMBLE RECOVERY: Skipping - belief_conf={belief_conf:.2f} too low")
             return None  # Let agent explore and re-localize
 
-        # CRITICAL: If agent has been stuck in recovery for 20+ steps with high confidence,
-        # pathfinding-based recovery is FAILING (blocked path, wrong position, etc.)
-        # Fall back to observation-based movement immediately
         if state.nav.nav_failure_recovery_active:
             recovery_duration = state.step_count - state.nav.nav_failure_recovery_start_step
             if recovery_duration >= 20:
@@ -3116,8 +3040,6 @@ class PhaseExecutor:
                     state, obs, f"smart_assemble_recovery_stuck_{recovery_duration}s"
                 )
 
-        # CRITICAL: Check observation for assembler FIRST - there may be multiple assemblers
-        # and we might be at a different one than the stored position
         current_pos = (state.row, state.col)
         obs_assembler_pos = self.station_finder.find_assembler_in_observation(obs, self.tag_names, current_pos)
 
