@@ -115,19 +115,19 @@ class TestCollectiveFilterInHandler:
 
     def test_handler_with_multiple_filters_including_collective(self):
         """Handler can mix CollectiveFilter with other filter types."""
-        from mettagrid.config.filter_config import ObjectTypeFilter
+        from mettagrid.config.filter_config import TagFilter
 
         handler = Handler(
             radius=2,
             filters=[
                 CollectiveFilter(collective="cogs"),
-                ObjectTypeFilter(tag="charger"),
+                TagFilter(tags=["charger"]),
             ],
             mutations=[ResourceDeltaMutation(target=EntityTarget.TARGET, deltas={"energy": 5})],
         )
         assert len(handler.filters) == 2
         assert isinstance(handler.filters[0], CollectiveFilter)
-        assert isinstance(handler.filters[1], ObjectTypeFilter)
+        assert isinstance(handler.filters[1], TagFilter)
 
     def test_handler_with_collective_filter_serialization(self):
         """Handler with CollectiveFilter should serialize correctly."""

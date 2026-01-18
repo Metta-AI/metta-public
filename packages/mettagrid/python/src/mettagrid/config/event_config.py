@@ -8,7 +8,7 @@ Example:
     EventConfig(
         name="periodic_damage",
         timesteps=periodic(start=100, period=50, end=1000),
-        filters=[ObjectTypeFilter(object_type="enemy")],
+        filters=[TagFilter(tags=["enemy"])],
         mutations=[ResourceDeltaMutation(target=EntityTarget.TARGET, deltas={"hp": -10})]
     )
 """
@@ -67,9 +67,8 @@ class EventConfig(Config):
         mutations: List of mutations to apply to matching objects
 
     Note:
-        Filters target GridObjects, not agents. Use ObjectTypeFilter to select
-        by object type, CollectiveFilter to select by collective membership,
-        or BoundaryFilter to select objects adjacent to specific collectives.
+        Filters target GridObjects, not agents. Use TagFilter to select
+        by object tags, or CollectiveFilter to select by collective membership.
     """
 
     name: str = Field(description="Unique name for this event")

@@ -302,6 +302,12 @@ class CogsGuardMission(Config):
     collective_initial_silicon: int = Field(default=10)
     collective_initial_heart: int = Field(default=5)
 
+    # Clips Behavior
+    clips_scramble_interval: int = Field(default=50)
+    clips_scramble_radius: int = Field(default=10)
+    clips_align_interval: int = Field(default=100)
+    clips_align_radius: int = Field(default=10)
+
     # Station configs
     wall: CvCWallConfig = Field(default_factory=CvCWallConfig)
 
@@ -371,6 +377,8 @@ class CogsGuardMission(Config):
                 ),
                 "clips": CollectiveConfig(),
             },
+            # Events removed - previously used NearCollective filter which was removed
+            events={},
         )
 
         env = MettaGridConfig(game=game)

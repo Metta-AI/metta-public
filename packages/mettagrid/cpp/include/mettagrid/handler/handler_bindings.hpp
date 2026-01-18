@@ -55,11 +55,6 @@ inline void bind_handler_config(py::module& m) {
       .def_readwrite("entity", &TagFilterConfig::entity)
       .def_readwrite("required_tag_ids", &TagFilterConfig::required_tag_ids);
 
-  py::class_<ObjectTypeFilterConfig>(m, "ObjectTypeFilterConfig")
-      .def(py::init<>())
-      .def_readwrite("entity", &ObjectTypeFilterConfig::entity)
-      .def_readwrite("tag_id", &ObjectTypeFilterConfig::tag_id);
-
   py::class_<CollectiveFilterConfig>(m, "CollectiveFilterConfig")
       .def(py::init<>())
       .def_readwrite("entity", &CollectiveFilterConfig::entity)
@@ -121,10 +116,6 @@ inline void bind_handler_config(py::module& m) {
       .def(
           "add_tag_filter",
           [](HandlerConfig& self, const TagFilterConfig& cfg) { self.filters.push_back(cfg); },
-          py::arg("filter"))
-      .def(
-          "add_object_type_filter",
-          [](HandlerConfig& self, const ObjectTypeFilterConfig& cfg) { self.filters.push_back(cfg); },
           py::arg("filter"))
       .def(
           "add_collective_filter",

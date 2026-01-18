@@ -81,23 +81,23 @@ class AlignmentFilter(Filter):
     )
 
 
-class ObjectTypeFilter(Filter):
-    """Filter that checks if the target has a specific tag.
+class TagFilter(Filter):
+    """Filter that checks if the target has any of the specified tags.
 
     This is useful for events that should only affect certain object types.
     Objects are tagged via their `tags` field in GridObjectConfig.
 
     Example:
-        ObjectTypeFilter(tag="assembler")  # only affects objects with "assembler" tag
-        ObjectTypeFilter(tag="collective:cogs")  # only affects objects in cogs collective
+        TagFilter(tags=["assembler"])  # only affects objects with "assembler" tag
+        TagFilter(tags=["agent", "chest"])  # affects objects with either tag
     """
 
-    filter_type: Literal["object_type"] = "object_type"
+    filter_type: Literal["tag"] = "tag"
     target: HandlerTarget = Field(
         default=HandlerTarget.TARGET,
         description="Entity to check the filter against",
     )
-    tag: str = Field(description="Tag that the object must have")
+    tags: list[str] = Field(description="Tags - object must have at least one of these")
 
 
 class CollectiveFilter(Filter):
@@ -124,7 +124,7 @@ AnyFilter = Annotated[
         Annotated[VibeFilter, Tag("vibe")],
         Annotated[ResourceFilter, Tag("resource")],
         Annotated[AlignmentFilter, Tag("alignment")],
-        Annotated[ObjectTypeFilter, Tag("object_type")],
+        Annotated[TagFilter, Tag("tag")],
         Annotated[CollectiveFilter, Tag("collective")],
     ],
     Discriminator("filter_type"),
@@ -180,10 +180,10 @@ def TargetCollectiveHas(resources: dict[str, int]) -> ResourceFilter:
     return ResourceFilter(target=HandlerTarget.TARGET_COLLECTIVE, resources=resources)
 
 
-# Helper for ObjectTypeFilter
-def HasTag(tag: str) -> ObjectTypeFilter:
-    """Filter: target has the specified tag."""
-    return ObjectTypeFilter(tag=tag)
+# Helper for TagFilter
+def HasTags(tags: list[str]) -> TagFilter:
+    """Filter: target has at least one of the specified tags."""
+    return TagFilter(tags=tags)
 
 
 # Helper for CollectiveFilter
@@ -203,7 +203,7 @@ __all__ = [
     "VibeFilter",
     "ResourceFilter",
     "AlignmentFilter",
-    "ObjectTypeFilter",
+    "TagFilter",
     "CollectiveFilter",
     "AnyFilter",
     # Filter helpers
@@ -216,6 +216,6 @@ __all__ = [
     "TargetHas",
     "ActorCollectiveHas",
     "TargetCollectiveHas",
-    "HasTag",
+    "HasTags",
     "BelongsToCollective",
 ]

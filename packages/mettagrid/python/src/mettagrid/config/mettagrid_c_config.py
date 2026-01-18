@@ -29,10 +29,10 @@ from mettagrid.mettagrid_c import HandlerConfig as CppHandlerConfig
 from mettagrid.mettagrid_c import InventoryConfig as CppInventoryConfig
 from mettagrid.mettagrid_c import LimitDef as CppLimitDef
 from mettagrid.mettagrid_c import MoveActionConfig as CppMoveActionConfig
-from mettagrid.mettagrid_c import ObjectTypeFilterConfig as CppObjectTypeFilterConfig
 from mettagrid.mettagrid_c import Protocol as CppProtocol
 from mettagrid.mettagrid_c import ResourceDeltaMutationConfig as CppResourceDeltaMutationConfig
 from mettagrid.mettagrid_c import ResourceFilterConfig as CppResourceFilterConfig
+from mettagrid.mettagrid_c import TagFilterConfig as CppTagFilterConfig
 from mettagrid.mettagrid_c import TransferActionConfig as CppTransferActionConfig
 from mettagrid.mettagrid_c import VibeFilterConfig as CppVibeFilterConfig
 from mettagrid.mettagrid_c import VibeTransferEffect as CppVibeTransferEffect
@@ -51,7 +51,12 @@ def _convert_alignment_condition(alignment) -> CppAlignmentCondition:
 
 
 def _convert_handlers(
-    handlers_dict, resource_name_to_id, limit_name_to_resource_ids, vibe_name_to_id, collective_name_to_id=None
+    handlers_dict,
+    resource_name_to_id,
+    limit_name_to_resource_ids,
+    vibe_name_to_id,
+    collective_name_to_id=None,
+    tag_name_to_id=None,
 ):
     """Convert Python Handler dict to C++ HandlerConfig list.
 
@@ -61,12 +66,15 @@ def _convert_handlers(
         limit_name_to_resource_ids: Dict mapping limit names to lists of resource IDs
         vibe_name_to_id: Dict mapping vibe names to IDs
         collective_name_to_id: Dict mapping collective names to IDs
+        tag_name_to_id: Dict mapping tag names to IDs
 
     Returns:
         List of CppHandlerConfig objects
     """
     if collective_name_to_id is None:
         collective_name_to_id = {}
+    if tag_name_to_id is None:
+        tag_name_to_id = {}
     cpp_handlers = []
 
     for handler_name, handler in handlers_dict.items():
@@ -99,19 +107,16 @@ def _convert_handlers(
                     cpp_filter.vibe_id = vibe_name_to_id[filter_config.vibe]
                     cpp_handler.add_vibe_filter(cpp_filter)
 
-            elif filter_type == "object_type":
-                # Object type filter uses tag name to filter by object type
-                # We need to look up the tag ID from the tag name
-                tag_name = filter_config.tag
-                # Tags are stored by name, look up in tags list (if available)
-                # For now, we'll pass the tag string hash as an ID
-                # This will need to be reconciled with actual tag IDs at runtime
-                cpp_filter = CppObjectTypeFilterConfig()
+            elif filter_type == "tag":
+                # Tag filter checks if target has any of the specified tags
+                cpp_filter = CppTagFilterConfig()
                 cpp_filter.entity = convert_entity_ref(filter_config.target)
-                # Use hash of tag name as ID (this is a placeholder - actual implementation
-                # should use proper tag name to ID mapping)
-                cpp_filter.tag_id = hash(tag_name) % (2**31)
-                cpp_handler.add_object_type_filter(cpp_filter)
+                # Convert tag names to IDs using tag_name_to_id mapping
+                # Note: This will need tag_name_to_id passed in
+                cpp_filter.required_tag_ids = [
+                    tag_name_to_id[tag] for tag in filter_config.tags if tag in tag_name_to_id
+                ]
+                cpp_handler.add_tag_filter(cpp_filter)
 
             elif filter_type == "collective":
                 # Collective filter checks if target belongs to a specific collective
@@ -505,6 +510,7 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
                     limit_name_to_resource_ids,
                     vibe_name_to_id,
                     collective_name_to_id,
+                    tag_name_to_id,
                 )
             if object_config.on_update_handlers:
                 cpp_config.on_update_handlers = _convert_handlers(
@@ -513,6 +519,7 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
                     limit_name_to_resource_ids,
                     vibe_name_to_id,
                     collective_name_to_id,
+                    tag_name_to_id,
                 )
             if object_config.aoe_handlers:
                 cpp_config.aoe_handlers = _convert_handlers(
@@ -521,6 +528,7 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
                     limit_name_to_resource_ids,
                     vibe_name_to_id,
                     collective_name_to_id,
+                    tag_name_to_id,
                 )
 
             # Convert aoes (AOEEffectConfig) to AOE handlers
