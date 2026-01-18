@@ -67,15 +67,15 @@ class StateTracker:
             tag_name = self._tag_names.get(tok.value, "").lower()
 
             # Convert observation position to world position
-            obs_r, obs_c = tok.location
-            world_r = obs_r - self._obs_hr + state.row
-            world_c = obs_c - self._obs_wr + state.col
+            obs_col, obs_row = tok.location
+            world_row = obs_row - self._obs_hr + state.row
+            world_col = obs_col - self._obs_wr + state.col
 
             # Check bounds
-            if not (0 <= world_r < state.map_height and 0 <= world_c < state.map_width):
+            if not (0 <= world_row < state.map_height and 0 <= world_col < state.map_width):
                 continue
 
-            world_pos = (world_r, world_c)
+            world_pos = (world_row, world_col)
 
             # Discover chargers - charger_info is single source of truth
             if "charger" in tag_name:
@@ -131,9 +131,9 @@ class StateTracker:
         # Mark all cells in observation as explored
         for obs_r in range(2 * self._obs_hr + 1):
             for obs_c in range(2 * self._obs_wr + 1):
-                world_r = obs_r - self._obs_hr + state.row
-                world_c = obs_c - self._obs_wr + state.col
+                world_row = obs_r - self._obs_hr + state.row
+                world_col = obs_c - self._obs_wr + state.col
 
                 # Check bounds
-                if 0 <= world_r < state.map_height and 0 <= world_c < state.map_width:
-                    state.explored_cells.add((world_r, world_c))
+                if 0 <= world_row < state.map_height and 0 <= world_col < state.map_width:
+                    state.explored_cells.add((world_row, world_col))

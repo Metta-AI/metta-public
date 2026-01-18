@@ -28,10 +28,29 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Position:
-    """Grid position with row and column coordinates."""
+    """Grid position with row and column coordinates.
+
+    Supports tuple-like indexing for backward compatibility:
+    - pos[0] returns row
+    - pos[1] returns col
+    """
 
     row: int
     col: int
+
+    def __getitem__(self, index: int) -> int:
+        """Allow tuple-like indexing: pos[0] = row, pos[1] = col."""
+        if index == 0:
+            return self.row
+        elif index == 1:
+            return self.col
+        else:
+            raise IndexError(f"Position index out of range: {index}")
+
+    def __iter__(self):
+        """Allow tuple unpacking: row, col = pos."""
+        yield self.row
+        yield self.col
 
 
 @dataclass(frozen=True)

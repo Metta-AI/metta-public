@@ -243,18 +243,18 @@ def parse_observation(
     position_features: dict[tuple[int, int], dict[str, Union[int, list[int], dict[str, int]]]] = {}
 
     for tok in obs.tokens:
-        obs_r, obs_c = tok.location
+        obs_col, obs_row = tok.location
         feature_name = tok.feature.name
         value = tok.value
 
         # Skip center location - that's inventory/global obs, obtained via agent.inventory
-        if obs_r == obs_hr and obs_c == obs_wr:
+        if obs_row == obs_hr and obs_col == obs_wr:
             continue
 
         # Convert observation-relative coords to world coords
         if state.row >= 0 and state.col >= 0:
-            r = obs_r - obs_hr + state.row
-            c = obs_c - obs_wr + state.col
+            r = obs_row - obs_hr + state.row
+            c = obs_col - obs_wr + state.col
 
             if 0 <= r < state.map_height and 0 <= c < state.map_width:
                 process_feature_at_position(

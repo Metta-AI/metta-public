@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from .constants import FeatureNames
 from .discovery_state_manager import DiscoveryStateManager
+from .particle_filter import Position
 from .state import ChargerInfo
 from .types import ExtractorInfo
 
@@ -89,19 +90,19 @@ class ObjectDiscovery:
                 continue
 
             tag_name = tag_names.get(tok.value, "").lower()
-            obs_r, obs_c = tok.location
+            obs_col, obs_row = tok.location
 
             # Convert observation position to world position
-            world_r = obs_r - self._obs_hr + state.row
-            world_c = obs_c - self._obs_wr + state.col
+            world_row = obs_row - self._obs_hr + state.row
+            world_col = obs_col - self._obs_wr + state.col
 
             # CRITICAL FIX: Reject objects with invalid positions (position drift detection)
             # If position has drifted, calculated world positions will be wrong
             # Don't discover objects with negative or out-of-bounds positions
-            if world_r < 0 or world_r >= state.map_height or world_c < 0 or world_c >= state.map_width:
+            if world_row < 0 or world_row >= state.map_height or world_col < 0 or world_col >= state.map_width:
                 self._logger.warning(
-                    f"  DRIFT: Rejecting {tag_name} at invalid position ({world_r}, {world_c}) - "
-                    f"agent_pos=({state.row}, {state.col}), obs_pos=({obs_r}, {obs_c}), "
+                    f"  DRIFT: Rejecting {tag_name} at invalid position ({world_row}, {world_col}) - "
+                    f"agent_pos=({state.row}, {state.col}), obs_pos=({obs_row}, {obs_col}), "
                     f"map_bounds=(0-{state.map_height - 1}, 0-{state.map_width - 1})"
                 )
                 continue
@@ -112,37 +113,38 @@ class ObjectDiscovery:
             # - Update existing: require higher confidence (0.30) to prevent corruption
             # Chargers are OK at any confidence since we use multiple and deduplicate.
             if "charger" in tag_name:
-                self._discover_charger(state, world_r, world_c)
+                self._discover_charger(state, world_row, world_col)
             elif "assembler" in tag_name:
                 # Determine threshold based on whether we already have an assembler
                 threshold = update_threshold if assembler_known else initial_threshold
                 if belief_conf < threshold:
                     self._logger.debug(
                         f"  DISCOVERY: SKIPPING assembler {'update' if assembler_known else 'initial'} at "
-                        f"obs({obs_r}, {obs_c}) → world({world_r}, {world_c}) "
+                        f"obs({obs_row}, {obs_col}) → world({world_row}, {world_col}) "
                         f"due to low belief confidence ({belief_conf:.2f} < {threshold:.2f})"
                     )
                 else:
                     self._logger.debug(
-                        f"  DISCOVERY: Found assembler tag at obs({obs_r}, {obs_c}) → world({world_r}, {world_c}) "
-                        f"(belief_conf={belief_conf:.2f}, {'update' if assembler_known else 'initial'})"
+                        f"  DISCOVERY: Found assembler tag at obs({obs_row}, {obs_col}) → "
+                        f"world({world_row}, {world_col}) (belief_conf={belief_conf:.2f}, "
+                        f"{'update' if assembler_known else 'initial'})"
                     )
-                    self._discover_assembler(state, world_r, world_c)
+                    self._discover_assembler(state, world_row, world_col)
             elif "chest" in tag_name:
                 # Determine threshold based on whether we already have a chest
                 threshold = update_threshold if chest_known else initial_threshold
                 if belief_conf < threshold:
                     self._logger.debug(
                         f"  DISCOVERY: SKIPPING chest {'update' if chest_known else 'initial'} at "
-                        f"obs({obs_r}, {obs_c}) → world({world_r}, {world_c}) "
+                        f"obs({obs_row}, {obs_col}) → world({world_row}, {world_col}) "
                         f"due to low belief confidence ({belief_conf:.2f} < {threshold:.2f})"
                     )
                 else:
                     self._logger.debug(
-                        f"  DISCOVERY: Found chest tag at obs({obs_r}, {obs_c}) → world({world_r}, {world_c}) "
+                        f"  DISCOVERY: Found chest tag at obs({obs_row}, {obs_col}) → world({world_row}, {world_col}) "
                         f"(belief_conf={belief_conf:.2f}, {'update' if chest_known else 'initial'})"
                     )
-                    self._discover_chest(state, world_r, world_c)
+                    self._discover_chest(state, world_row, world_col)
 
             # Discover extractors
             # CRITICAL FIX: Apply belief confidence check to extractors too!
@@ -152,16 +154,16 @@ class ObjectDiscovery:
             # If extractor already discovered nearby, we'll deduplicate and update state anyway.
             elif "carbon_extractor" in tag_name:
                 if belief_conf >= 0.10:
-                    self._discover_extractor(state, world_r, world_c, "carbon", tok.location)
+                    self._discover_extractor(state, world_row, world_col, "carbon", tok.location)
             elif "oxygen_extractor" in tag_name:
                 if belief_conf >= 0.10:
-                    self._discover_extractor(state, world_r, world_c, "oxygen", tok.location)
+                    self._discover_extractor(state, world_row, world_col, "oxygen", tok.location)
             elif "germanium_extractor" in tag_name:
                 if belief_conf >= 0.10:
-                    self._discover_extractor(state, world_r, world_c, "germanium", tok.location)
+                    self._discover_extractor(state, world_row, world_col, "germanium", tok.location)
             elif "silicon_extractor" in tag_name:
                 if belief_conf >= 0.10:
-                    self._discover_extractor(state, world_r, world_c, "silicon", tok.location)
+                    self._discover_extractor(state, world_row, world_col, "silicon", tok.location)
 
     def _discover_charger(self, state: HarvestState, row: int, col: int):
         """Discover a charger station.
@@ -171,7 +173,7 @@ class ObjectDiscovery:
             row: Charger row
             col: Charger column
         """
-        pos = (row, col)
+        pos = Position(row, col)
 
         # Check if we've already discovered this charger (with proximity tolerance for position drift)
         # If we discover a charger within 3 cells of an existing one, it's likely the same
@@ -205,7 +207,7 @@ class ObjectDiscovery:
             row: Assembler row
             col: Assembler column
         """
-        pos = (row, col)
+        pos = Position(row, col)
 
         # Update assembler tracking for tethering
         state.last_assembler_seen_step = state.step_count
@@ -270,7 +272,7 @@ class ObjectDiscovery:
             row: Chest row
             col: Chest column
         """
-        pos = (row, col)
+        pos = Position(row, col)
 
         # Only keep ONE chest position - always use most recent observation
         if state.discovery.stations.chest != pos:

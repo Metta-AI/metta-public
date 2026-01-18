@@ -160,12 +160,12 @@ class BeliefUpdater:
             for landmark_world_pos, landmark_name in known_landmarks.items():
                 landmark_type = landmark_name.lower()
                 if landmark_type in tag_name:
-                    obs_r, obs_c = obs_pos
-                    world_r, world_c = landmark_world_pos
+                    obs_row, obs_col = obs_pos
+                    world_row, world_col = landmark_world_pos
 
                     # Calculate implied agent position from this landmark
-                    implied_r = world_r - (obs_r - self._obs_hr)
-                    implied_c = world_c - (obs_c - self._obs_wr)
+                    implied_r = world_row - (obs_row - self._obs_hr)
+                    implied_c = world_col - (obs_col - self._obs_wr)
                     implied_pos = (implied_r, implied_c)
 
                     # Distance from current belief
@@ -225,12 +225,12 @@ class BeliefUpdater:
                 continue
 
             tag_name = tag_names.get(tok.value, "").lower()
-            obs_r, obs_c = tok.location
+            obs_col, obs_row = tok.location
 
             # Convert observation position to world position
-            world_r = agent_row + (obs_r - self._obs_hr)
-            world_c = agent_col + (obs_c - self._obs_wr)
-            world_pos = (world_r, world_c)
+            world_row = agent_row + (obs_row - self._obs_hr)
+            world_col = agent_col + (obs_col - self._obs_wr)
+            world_pos = (world_row, world_col)
 
             # Check for stations
             if "assembler" in tag_name:

@@ -489,16 +489,50 @@ class PathfindingManager:
                 )
                 continue  # Skip this direction entirely
 
-            # Score based on adjacent unknown cells
+            # BOLD EXPLORATION: Look far ahead (5 cells = edge of 11x11 vision)
+            # Count unknown cells in a cone extending in this direction
             score = 0
-            for look_dr in [-1, 0, 1]:
-                for look_dc in [-1, 0, 1]:
-                    look_r = target_r + look_dr
-                    look_c = target_c + look_dc
+            vision_range = 5  # Agent can see 5 cells in each direction (11x11 grid)
 
-                    if 0 <= look_r < map_manager.map_height and 0 <= look_c < map_manager.map_width:
-                        if map_manager.grid[look_r][look_c] == MapCellType.UNKNOWN:
-                            score += 1
+            # Look along the direction for up to vision_range cells
+            for distance in range(1, vision_range + 1):
+                # Position along the main direction axis
+                look_r = target_r + (dr * distance)
+                look_c = target_c + (dc * distance)
+
+                if not (0 <= look_r < map_manager.map_height and 0 <= look_c < map_manager.map_width):
+                    break  # Out of bounds
+
+                cell_type = map_manager.grid[look_r][look_c]
+
+                # Stop at walls (can't explore beyond them)
+                if cell_type == MapCellType.WALL:
+                    break
+
+                # Count unknown cells - weight closer cells more heavily
+                if cell_type == MapCellType.UNKNOWN:
+                    # Closer unknown cells are more valuable (inverse distance weighting)
+                    weight = (vision_range - distance + 1) * 10
+                    score += weight
+
+                # Also check cells perpendicular to direction (cone shape)
+                # This gives bonus for directions with more frontier area
+                cone_width = min(2, distance)  # Cone widens as we look further
+                for perp_offset in range(-cone_width, cone_width + 1):
+                    if dr != 0:  # Moving vertically, check horizontal offsets
+                        perp_r = look_r
+                        perp_c = look_c + perp_offset
+                    else:  # Moving horizontally, check vertical offsets
+                        perp_r = look_r + perp_offset
+                        perp_c = look_c
+
+                    if (perp_r, perp_c) == (look_r, look_c):
+                        continue  # Already counted center cell
+
+                    if 0 <= perp_r < map_manager.map_height and 0 <= perp_c < map_manager.map_width:
+                        if map_manager.grid[perp_r][perp_c] == MapCellType.UNKNOWN:
+                            # Perpendicular cells get half weight
+                            score += (vision_range - distance + 1) * 5
 
             # ANTI-OSCILLATION: Penalize direction reversal, but not too heavily
             # Check both last_exploration_direction (from exploration manager)
@@ -652,9 +686,11 @@ class PathfindingManager:
                         break
 
         if best_direction:
-            # Commit to this direction to avoid oscillation, but not too long to avoid traps
+            # BOLD EXPLORATION: Commit for 8 steps to reach edge of 11x11 vision (5 cells)
+            # Agent can see 5 cells ahead, so walking 8 steps ensures it explores the full visible range
+            # before re-evaluating (accounts for obstacles requiring slight detours)
             state.committed_exploration_direction = best_direction
-            state.committed_direction_steps = 5  # Short commitment to allow quick pivot from dead ends
+            state.committed_direction_steps = 8  # Increased from 5 to encourage bold exploration
             # Track for anti-oscillation in future direction choices
             state.last_exploration_direction = best_direction
 

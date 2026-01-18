@@ -116,16 +116,16 @@ class MapManager:
                 tag_name = self._tag_names.get(tok.value, "").lower()
 
                 # Convert observation position to world position
-                obs_r, obs_c = tok.location
-                world_r = obs_r - self._obs_hr + state.row
-                world_c = obs_c - self._obs_wr + state.col
+                obs_col, obs_row = tok.location
+                world_row = obs_row - self._obs_hr + state.row
+                world_col = obs_col - self._obs_wr + state.col
 
                 # Check bounds
-                if not self._is_valid_position(world_r, world_c):
+                if not self._is_valid_position(world_row, world_col):
                     continue
 
                 # Update map cell based on tag type
-                self._update_cell(world_r, world_c, tag_name)
+                self._update_cell(world_row, world_col, tag_name)
 
         # Also mark all visible cells as explored (FREE if no object)
         self._mark_visible_cells_as_explored(state)
@@ -256,16 +256,16 @@ class MapManager:
         """
         for obs_r in range(2 * self._obs_hr + 1):
             for obs_c in range(2 * self._obs_wr + 1):
-                world_r = obs_r - self._obs_hr + state.row
-                world_c = obs_c - self._obs_wr + state.col
+                world_row = obs_r - self._obs_hr + state.row
+                world_col = obs_c - self._obs_wr + state.col
 
-                if not self._is_valid_position(world_r, world_c):
+                if not self._is_valid_position(world_row, world_col):
                     continue
 
                 # If cell is UNKNOWN, mark as FREE (no objects seen there)
-                if self.grid[world_r][world_c] == MapCellType.UNKNOWN:
-                    self.grid[world_r][world_c] = MapCellType.FREE
-                    self.updated_cells.add((world_r, world_c))
+                if self.grid[world_row][world_col] == MapCellType.UNKNOWN:
+                    self.grid[world_row][world_col] = MapCellType.FREE
+                    self.updated_cells.add((world_row, world_col))
                     self._explored_count += 1
 
     def mark_dead_end(self, row: int, col: int):

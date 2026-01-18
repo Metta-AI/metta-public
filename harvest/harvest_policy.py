@@ -320,12 +320,12 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 continue
 
             # This is a wall in observation
-            obs_r, obs_c = tok.location
-            world_r = believed_r + (obs_r - self._obs_hr)
-            world_c = believed_c + (obs_c - self._obs_wr)
+            obs_col, obs_row = tok.location
+            world_row = believed_r + (obs_row - self._obs_hr)
+            world_col = believed_c + (obs_col - self._obs_wr)
 
             # Check if this world position is valid
-            if not (0 <= world_r < state.map_height and 0 <= world_c < state.map_width):
+            if not (0 <= world_row < state.map_height and 0 <= world_col < state.map_width):
                 # Believed position would place observation outside map bounds!
                 # This is STRONG evidence of wrong position
                 mismatches += 10  # Heavy penalty for out-of-bounds
@@ -333,7 +333,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 continue
 
             # Check what the map says should be at this position
-            map_cell = self.map_manager.grid[world_r][world_c]
+            map_cell = self.map_manager.grid[world_row][world_col]
             total_walls_checked += 1
 
             if map_cell == MapCellType.WALL:
@@ -442,22 +442,22 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
             # Get tag name (lowercase once, store for reuse)
             tag_name = self._tag_names.get(tok.value, "").lower()
-            obs_r, obs_c = tok.location
-            world_r = obs_r - self._obs_hr + state.row
-            world_c = obs_c - self._obs_wr + state.col
+            obs_col, obs_row = tok.location
+            world_row = obs_row - self._obs_hr + state.row
+            world_col = obs_col - self._obs_wr + state.col
 
             # Create token info with all pre-computed values
             token_info = TokenInfo(
-                obs_row=obs_r,
-                obs_col=obs_c,
-                world_row=world_r,
-                world_col=world_c,
+                obs_row=obs_row,
+                obs_col=obs_col,
+                world_row=world_row,
+                world_col=world_col,
                 tag_name=tag_name,
                 raw_value=tok.value,
             )
 
             # Add to position index for O(1) lookup
-            pos_key = (obs_r, obs_c)
+            pos_key = (obs_row, obs_col)
             if pos_key not in parsed.position_index:
                 parsed.position_index[pos_key] = []
             parsed.position_index[pos_key].append(token_info)

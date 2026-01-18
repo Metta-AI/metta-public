@@ -197,13 +197,13 @@ class TeamCoordinator:
             if tok.feature.name == "agent_id" and tok.value != self._agent_id:
                 # Found another agent!
                 agent_id = tok.value
-                obs_r, obs_c = tok.location
+                obs_col, obs_row = tok.location
 
                 # Convert to world position
                 # Assuming obs is centered with obs_hr, obs_wr offsets
                 obs_hr = obs.height // 2
                 obs_wr = obs.width // 2
-                world_pos = (obs_r - obs_hr + state.row, obs_c - obs_wr + state.col)
+                world_pos = (obs_row - obs_hr + state.row, obs_col - obs_wr + state.col)
 
                 agent_positions[world_pos] = agent_id
 
@@ -219,11 +219,11 @@ class TeamCoordinator:
             }
 
             # Scan for vibe, inventory, energy at this position
-            obs_r = pos[0] - state.row + obs.height // 2
-            obs_c = pos[1] - state.col + obs.width // 2
+            obs_row = pos[0] - state.row + obs.height // 2
+            obs_col = pos[1] - state.col + obs.width // 2
 
             for tok in obs.tokens:
-                if tok.location != (obs_r, obs_c):
+                if tok.location != (obs_col, obs_row):
                     continue
 
                 if tok.feature.name == "glyph":

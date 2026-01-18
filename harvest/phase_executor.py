@@ -1065,11 +1065,11 @@ class PhaseExecutor:
                 self._logger.debug(f"  🔍 OVERRIDE: obs_assembler_pos={obs_assembler_pos}")
 
                 if obs_assembler_pos is not None:
-                    obs_row, obs_c = obs_assembler_pos
+                    obs_row, obs_col = obs_assembler_pos
                     obs_hr = self.station_finder._obs_hr
                     obs_wr = self.station_finder._obs_wr
-                    dr = obs_r - obs_hr  # Row offset from center (agent position)
-                    dc = obs_c - obs_wr  # Col offset from center
+                    dr = obs_row - obs_hr  # Row offset from center (agent position)
+                    dc = obs_col - obs_wr  # Col offset from center
                     obs_dist = abs(dr) + abs(dc)
                     self._logger.debug(f"  🔍 OVERRIDE: assembler_dist={obs_dist}, dr={dr}, dc={dc}")
 
@@ -1208,11 +1208,11 @@ class PhaseExecutor:
                 obs_assembler_pos = self._find_assembler_obs_relative(obs)
 
                 if obs_assembler_pos is not None:
-                    obs_row, obs_c = obs_assembler_pos
+                    obs_row, obs_col = obs_assembler_pos
                     obs_hr = self.station_finder._obs_hr
                     obs_wr = self.station_finder._obs_wr
-                    dr = obs_r - obs_hr  # Row offset from center (agent position)
-                    dc = obs_c - obs_wr  # Col offset from center
+                    dr = obs_row - obs_hr  # Row offset from center (agent position)
+                    dc = obs_col - obs_wr  # Col offset from center
                     obs_dist = abs(dr) + abs(dc)
 
                     self._logger.debug(
@@ -1957,11 +1957,11 @@ class PhaseExecutor:
             if obs_assembler:
                 # Assembler is visible - update tracking and navigate toward it
                 state.last_assembler_seen_step = state.step_count
-                obs_row, obs_c = obs_assembler
+                obs_col, obs_row = obs_assembler
                 obs_hr = self.station_finder._obs_hr
                 obs_wr = self.station_finder._obs_wr
-                dr = obs_r - obs_hr
-                dc = obs_c - obs_wr
+                dr = obs_row - obs_hr
+                dc = obs_col - obs_wr
                 dist = abs(dr) + abs(dc)
 
                 if dist > 1:
@@ -2360,11 +2360,11 @@ class PhaseExecutor:
 
         if obs_assembler_pos is not None and self._has_all_resources(state):
             # Assembler IS visible in observation - use observation-based movement (most reliable)
-            obs_row, obs_c = obs_assembler_pos
+            obs_col, obs_row = obs_assembler_pos
             obs_hr = self.station_finder._obs_hr
             obs_wr = self.station_finder._obs_wr
-            dr = obs_r - obs_hr
-            dc = obs_c - obs_wr
+            dr = obs_row - obs_hr
+            dc = obs_col - obs_wr
             obs_dist = abs(dr) + abs(dc)
 
             if obs_dist == 0:
@@ -2463,13 +2463,13 @@ class PhaseExecutor:
         obs_assembler_pos = self._find_assembler_obs_relative(obs)
 
         if obs_assembler_pos is not None:
-            obs_row, obs_c = obs_assembler_pos
+            obs_col, obs_row = obs_assembler_pos
             # Calculate relative position from observation center (agent is at center)
             # Observation half-radii are stored in station_finder
             obs_hr = self.station_finder._obs_hr
             obs_wr = self.station_finder._obs_wr
-            dr = obs_r - obs_hr  # Row offset from center
-            dc = obs_c - obs_wr  # Col offset from center
+            dr = obs_row - obs_hr  # Row offset from center
+            dc = obs_col - obs_wr  # Col offset from center
             obs_dist = abs(dr) + abs(dc)
 
             self._logger.debug(

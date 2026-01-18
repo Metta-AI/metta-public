@@ -271,7 +271,7 @@ class PositionTracker:
             # Find this landmark in current observation
             for tok in state.current_obs.tokens:
                 if tok.feature.name == "tag" and tok.value == tag_id:
-                    curr_obs_r, curr_obs_c = tok.location
+                    curr_obs_c, curr_obs_r = tok.location
 
                     # Calculate how landmark shifted in observation
                     landmark_delta = (curr_obs_r - prev_obs_r, curr_obs_c - prev_obs_c)
@@ -385,15 +385,15 @@ class PositionTracker:
                     "silicon_extractor",
                 ]
             ):
-                obs_r, obs_c = tok.location
+                obs_col, obs_row = tok.location
 
                 # Calculate Manhattan distance from observation center
-                dist_from_center = abs(obs_r - self._obs_hr) + abs(obs_c - self._obs_wr)
+                dist_from_center = abs(obs_row - self._obs_hr) + abs(obs_col - self._obs_wr)
 
                 # Only keep landmarks within 3 cells of center
                 # This ensures they stay visible across moves
                 if dist_from_center <= 3:
-                    landmarks.append(((obs_r, obs_c), tok.value, dist_from_center))
+                    landmarks.append(((obs_row, obs_col), tok.value, dist_from_center))
 
         # Sort by distance (closest first), keep 5 closest landmarks
         landmarks.sort(key=lambda x: x[2])
@@ -502,13 +502,13 @@ class PositionTracker:
             best_position = None
             best_distance = float("inf")
 
-            obs_r, obs_c = obs_pos
+            obs_col, obs_row = obs_pos
             for landmark_world_pos, landmark_name in matching_landmarks:
-                world_r, world_c = landmark_world_pos
+                world_row, world_col = landmark_world_pos
 
                 # Calculate implied agent position from this landmark
-                implied_r = world_r - (obs_r - self._obs_hr)
-                implied_c = world_c - (obs_c - self._obs_wr)
+                implied_r = world_row - (obs_row - self._obs_hr)
+                implied_c = world_col - (obs_col - self._obs_wr)
                 implied_pos = (implied_r, implied_c)
 
                 # Distance from current position estimate
