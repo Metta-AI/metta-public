@@ -642,7 +642,7 @@ class PhaseExecutor:
                         f"but discovered at {closest_pos} - using pathfinding to navigate!"
                     )
                     # Ask pathfinding to navigate there (reach_adjacent=True to get close enough to use)
-                    nav_action = self.pathfinding_manager.navigate_to_position(state, closest_pos, True)
+                    nav_action = self.pathfinding_manager.navigate_to_position(state, closest_pos, True, obs=obs)
                     if nav_action:
                         # Return a special marker to signal pathfinding action
                         # We'll return this via a different path
@@ -810,7 +810,7 @@ class PhaseExecutor:
 
             if extractors:
                 closest_pos = min(extractors, key=lambda pos: abs(pos[0] - state.row) + abs(pos[1] - state.col))
-                nav_action = self.pathfinding_manager.navigate_to_position(state, closest_pos, True)
+                nav_action = self.pathfinding_manager.navigate_to_position(state, closest_pos, True, obs=obs)
                 if nav_action:
                     return nav_action.name, target_name
 
@@ -1547,7 +1547,7 @@ class PhaseExecutor:
             # Use systematic search for missing resources
             target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
             if target:
-                action_obj = self.pathfinding_manager.navigate_to_position(state, target)
+                action_obj = self.pathfinding_manager.navigate_to_position(state, target, obs=obs)
                 if action_obj:
                     return action_obj.name, f"force_search_for_missing_{','.join(missing_resources)}"
             # Fall through to observation-based movement if pathfinding fails
@@ -1721,7 +1721,7 @@ class PhaseExecutor:
             )
         else:
             # Navigate ADJACENT to the extractor
-            action_obj = self.pathfinding_manager.navigate_to_position(state, extractor_pos, reach_adjacent=True)
+            action_obj = self.pathfinding_manager.navigate_to_position(state, extractor_pos, reach_adjacent=True, obs=obs)
             if action_obj:
                 action_name = action_obj.name
                 # Check for teammate collision
@@ -1976,7 +1976,7 @@ class PhaseExecutor:
             assembler_pos = state.discovery.stations.assembler
             if assembler_pos and belief_conf >= 0.15:
                 # Use pathfinding if confidence is reasonable
-                action_obj = self.pathfinding_manager.navigate_to_position(state, assembler_pos, reach_adjacent=True)
+                action_obj = self.pathfinding_manager.navigate_to_position(state, assembler_pos, reach_adjacent=True, obs=obs)
                 if action_obj:
                     return action_obj.name, f"tether_pathfind_to_assembler_{steps_since_assembler}_steps_away"
 
@@ -2188,7 +2188,7 @@ class PhaseExecutor:
 
                     # If we're more than 10 cells from our last known good position, try to return
                     if dist_from_last_crumb > 10:
-                        action_obj = self.pathfinding_manager.navigate_to_position(state, last_crumb)
+                        action_obj = self.pathfinding_manager.navigate_to_position(state, last_crumb, obs=obs)
                         if action_obj:
                             self._logger.warning(
                                 f"  LOST NAV: Returning to breadcrumb {last_crumb} (dist={dist_from_last_crumb})"
@@ -2200,7 +2200,7 @@ class PhaseExecutor:
                 if state.energy < 150 and state.discovery.stations.charger:
                     # Navigate to charger to recharge while waiting
                     charger_pos = state.discovery.stations.charger
-                    action_obj = self.pathfinding_manager.navigate_to_position(state, charger_pos)
+                    action_obj = self.pathfinding_manager.navigate_to_position(state, charger_pos, obs=obs)
                     if action_obj:
                         return action_obj.name, "recharging_while_waiting_for_extractors"
                     else:
@@ -2261,7 +2261,7 @@ class PhaseExecutor:
 
         # 1. If we have a committed frontier target, continue pursuing it
         if state.committed_frontier_target is not None:
-            action = self.pathfinding_manager.navigate_to_position(state, state.committed_frontier_target)
+            action = self.pathfinding_manager.navigate_to_position(state, state.committed_frontier_target, obs=obs)
             if action:
                 state.frontier_target_commitment_steps += 1
                 # Clear commitment after 10 steps or if we reached it (reduced from 20 for faster response)
@@ -2314,7 +2314,7 @@ class PhaseExecutor:
             # Commit to this frontier target for multiple steps
             state.committed_frontier_target = target
             state.frontier_target_commitment_steps = 0
-            action = self.pathfinding_manager.navigate_to_position(state, target)
+            action = self.pathfinding_manager.navigate_to_position(state, target, obs=obs)
             if action:
                 return action.name, "new_frontier_commitment"
 
@@ -2443,7 +2443,7 @@ class PhaseExecutor:
                     state, self.map_manager, self.exploration_manager
                 )
                 if target:
-                    action_obj = self.pathfinding_manager.navigate_to_position(state, target)
+                    action_obj = self.pathfinding_manager.navigate_to_position(state, target, obs=obs)
                     if action_obj:
                         return action_obj.name, "exploring_for_assembler"
                     else:
@@ -2665,7 +2665,7 @@ class PhaseExecutor:
             # Can't find assembler - explore
             target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
             if target:
-                action_obj = self.pathfinding_manager.navigate_to_position(state, target)
+                action_obj = self.pathfinding_manager.navigate_to_position(state, target, obs=obs)
                 if action_obj:
                     return action_obj.name, "exploring_for_assembler"
                 else:
@@ -2783,7 +2783,7 @@ class PhaseExecutor:
             # Can't find chest - explore
             target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
             if target:
-                action_obj = self.pathfinding_manager.navigate_to_position(state, target)
+                action_obj = self.pathfinding_manager.navigate_to_position(state, target, obs=obs)
                 if action_obj:
                     return action_obj.name, "exploring_for_chest"
                 else:
@@ -2867,7 +2867,7 @@ class PhaseExecutor:
                 return "noop", "recharging_at_charger"
             else:
                 # Navigate to charger
-                action_obj = self.pathfinding_manager.navigate_to_position(state, charger_pos, reach_adjacent=True)
+                action_obj = self.pathfinding_manager.navigate_to_position(state, charger_pos, reach_adjacent=True, obs=obs)
                 if action_obj:
                     action_name = action_obj.name
                     # Check for collision
@@ -2887,7 +2887,7 @@ class PhaseExecutor:
             # Can't find charger - explore
             target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)
             if target:
-                action_obj = self.pathfinding_manager.navigate_to_position(state, target)
+                action_obj = self.pathfinding_manager.navigate_to_position(state, target, obs=obs)
                 if action_obj:
                     return action_obj.name, "exploring_for_charger"
                 else:
@@ -2987,7 +2987,7 @@ class PhaseExecutor:
         )
 
         # Navigate to extractor (reach adjacent since you can't walk on extractors)
-        action = self.pathfinding_manager.navigate_to_position(state, target_pos, reach_adjacent=True)
+        action = self.pathfinding_manager.navigate_to_position(state, target_pos, reach_adjacent=True, obs=obs)
         if action:
             # DON'T end recovery yet - let the agent actually move first
             # Recovery will end naturally when agent makes progress
@@ -2996,7 +2996,7 @@ class PhaseExecutor:
         # Navigation failed - try next closest extractor
         if len(candidate_extractors) > 1:
             for pos, resource_type, _ in candidate_extractors[1:4]:  # Try up to 3 more
-                action = self.pathfinding_manager.navigate_to_position(state, pos, reach_adjacent=True)
+                action = self.pathfinding_manager.navigate_to_position(state, pos, reach_adjacent=True, obs=obs)
                 if action:
                     self._logger.info(f"  🧠 SMART RECOVERY: Alternative path to {resource_type} at {pos}")
                     return action.name, f"smart_recovery_alt_to_{resource_type}_at_{pos}"
@@ -3098,7 +3098,7 @@ class PhaseExecutor:
             f"  🧠 SMART ASSEMBLE RECOVERY: Navigating to assembler at {assembler_pos} (distance={manhattan_dist})"
         )
 
-        action = self.pathfinding_manager.navigate_to_position(state, assembler_pos, reach_adjacent=True)
+        action = self.pathfinding_manager.navigate_to_position(state, assembler_pos, reach_adjacent=True, obs=obs)
         if action:
             return action.name, f"smart_recovery_navigate_to_assembler_{assembler_pos}"
 

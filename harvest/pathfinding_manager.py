@@ -307,27 +307,73 @@ class PathfindingManager:
         return None
 
     def navigate_to_position(
-        self, state: HarvestState, target: tuple[int, int], reach_adjacent: bool = False
+        self, state: HarvestState, target: tuple[int, int], reach_adjacent: bool = False, obs=None
     ) -> Optional[Action]:
         """Navigate to a position.
 
         Finds path and returns next move action.
+        Now validates moves against observation to prevent walking into walls.
 
         Args:
             state: Agent state
             target: Target position
             reach_adjacent: If True, stop adjacent to target
+            obs: Optional observation for validating moves against reality
 
         Returns:
-            Next move action, or None
+            Next move action, or None if no path found or move blocked by wall
         """
         path = self.find_path_to_goal(state, target, reach_adjacent=reach_adjacent)
 
         if path:
+            self._logger.debug(f"  🗺️  PATHFINDING: Found path to {target}, length={len(path)}")
             action = self.get_next_move_from_path(state, path)
+
+            # Validate move against observation - don't walk into walls!
+            if action and obs:
+                direction = action.name.replace("move_", "")
+                tag_names = getattr(state, 'tag_names', {})
+
+                # Check if move is safe (not into wall)
+                if not self._is_direction_safe(direction, obs, tag_names):
+                    self._logger.debug(f"  🚫 PATHFINDING BLOCKED: {direction} would hit wall")
+                    return None
+
             return action
 
         return None
+
+    def _is_direction_safe(self, direction: str, obs, tag_names: dict) -> bool:
+        """Check if moving in direction is safe (not into wall).
+
+        Walls block movement. Extractors/stations/free cells allow movement.
+
+        Args:
+            direction: Direction to move
+            obs: Agent observation
+            tag_names: Tag name mapping
+
+        Returns:
+            True if safe (not a wall), False if wall blocks
+        """
+        offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
+
+        if direction not in offsets:
+            return False
+
+        dr, dc = offsets[direction]
+        target_r, target_c = 5 + dr, 5 + dc  # Agent at obs center (5,5)
+
+        # Check for walls at target cell
+        for tok in obs.tokens:
+            if tok.feature.name == "tag":
+                col, row = tok.location
+                if row == target_r and col == target_c:
+                    tag = tag_names.get(tok.value, "").lower()
+                    if "wall" in tag:
+                        return False  # Wall blocks
+
+        return True  # Safe to move
 
     def is_at_position(self, state: HarvestState, target: tuple[int, int], reach_adjacent: bool = False) -> bool:
         """Check if at target position.
