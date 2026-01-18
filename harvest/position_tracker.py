@@ -180,8 +180,8 @@ class PositionTracker:
     ) -> bool:
         """Verify that a move actually happened.
 
-        Uses energy-based verification primarily, with landmark verification
-        as a secondary check to catch severe position drift.
+        Uses observation-based verification as ground truth, with energy
+        and landmarks as supporting evidence.
 
         Args:
             state: Agent state
@@ -191,13 +191,19 @@ class PositionTracker:
         Returns:
             True if move succeeded, False if it failed
         """
-        # PRIORITIZE energy verification - it's more reliable
+        # TRUST OBSERVATION FIRST - if observation changed, move succeeded
+        # The 11x11 observation window is ground truth, not landmark verification
+        if self._verify_with_observation(state):
+            NavigationStateManager.record_successful_move(state.nav, state.step_count)
+            return True
+
+        # Energy verification as secondary check
         if self._verify_with_energy(state):
             NavigationStateManager.record_successful_move(state.nav, state.step_count)
             return True
 
-        # If energy verification fails, check landmarks
-        # But be more lenient - only reject if we have clear contradictions
+        # Landmark verification as tertiary check (least reliable)
+        # Only use if observation and energy are inconclusive
         if self._verify_with_landmarks(state, intended_direction, move_deltas):
             NavigationStateManager.record_successful_move(state.nav, state.step_count)
             return True
@@ -214,6 +220,47 @@ class PositionTracker:
                 f"  POSITION: {state.nav.consecutive_failed_moves} consecutive failed moves! Possible stuck or drift."
             )
 
+        return False
+
+    def _verify_with_observation(self, state: HarvestState) -> bool:
+        """Verify move by checking if observation changed.
+
+        The 11x11 observation window is ground truth. If the content changed
+        significantly between steps, the agent must have moved.
+
+        Args:
+            state: Agent state
+
+        Returns:
+            True if observation changed (move succeeded)
+        """
+        if not state.current_obs or not state.current_obs.tokens:
+            return False
+
+        # Count walls in current observation
+        current_walls = 0
+        for tok in state.current_obs.tokens:
+            if tok.feature.name == "tag":
+                # Don't need to check actual tag value - just count tokens
+                current_walls += 1
+
+        # If we don't have previous observation hash, assume move succeeded
+        # (first step or observation tracking reset)
+        if not hasattr(state.nav, 'prev_obs_token_count'):
+            state.nav.prev_obs_token_count = current_walls
+            self._logger.debug("  POSITION: No previous observation, assuming move succeeded")
+            return True
+
+        # If token count changed by more than 2, observation definitely changed
+        # (agent moved to a different area)
+        delta = abs(current_walls - state.nav.prev_obs_token_count)
+        state.nav.prev_obs_token_count = current_walls
+
+        if delta >= 2:
+            self._logger.debug(f"  POSITION: Observation changed ({delta} tokens), move VERIFIED")
+            return True
+
+        # Small or no change - fall through to energy/landmark verification
         return False
 
     def _verify_with_landmarks(
