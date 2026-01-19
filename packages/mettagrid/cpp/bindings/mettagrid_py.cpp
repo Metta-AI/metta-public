@@ -3,6 +3,7 @@
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
 
+#include "core/tag_index.hpp"
 #include "handler/handler_bindings.hpp"
 #include "actions/attack.hpp"
 #include "actions/change_vibe.hpp"
@@ -380,6 +381,10 @@ PYBIND11_MODULE(mettagrid_c, m) {
 
   // Handler bindings
   bind_handler_config(m);
+
+  // TagIndex binding
+  py::class_<mettagrid::TagIndex>(m, "TagIndex")
+      .def(py::init<>());
 
   // Export data types from types.hpp
   m.attr("dtype_observations") = dtype_observations();

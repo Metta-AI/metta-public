@@ -489,6 +489,11 @@ class GameConfig:
     clipper: Optional[ClipperConfig]
     token_value_base: int
 
+class TagIndex:
+    """Index for fast lookup of grid objects by tag."""
+
+    def __init__(self) -> None: ...
+
 class MettaGrid:
     obs_width: int
     obs_height: int
