@@ -127,24 +127,40 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._logger = logging.getLogger(f"HarvestPolicy.Agent{agent_id}")
         self._logger.setLevel(logging.WARNING if not self._verbose else logging.DEBUG)
         self._logger.handlers.clear()
+        self._logger.propagate = False  # Don't propagate to root logger
+
+        # Custom formatter with nanosecond precision and period separator
+        import time as time_module
+        import sys
+
+        class NanosecondFormatter(logging.Formatter):
+            def formatTime(self, record, datefmt=None):
+                ct = time_module.localtime(record.created)
+                t = time_module.strftime("%Y-%m-%d %H:%M:%S", ct)
+                nanos = int((record.created % 1) * 1_000_000_000)
+                return f"{t}.{nanos:09d}"
+
+        # Create step filter
+        def add_step_number(record):
+            record.step = self._current_step
+            return True
 
         if self._verbose:
-            # Custom formatter with nanosecond precision and period separator
-            import time as time_module  # Capture in local scope for nested class
-            class NanosecondFormatter(logging.Formatter):
-                def formatTime(self, record, datefmt=None):
-                    ct = time_module.localtime(record.created)
-                    t = time_module.strftime("%Y-%m-%d %H:%M:%S", ct)
-                    nanos = int((record.created % 1) * 1_000_000_000)
-                    return f"{t}.{nanos:09d}"
-
+            # File handler
             fh = logging.FileHandler(ConfigurationDefaults.LOG_FILE_NAME, mode=ConfigurationDefaults.LOG_FILE_MODE)
             fh.setLevel(logging.DEBUG)
             formatter = NanosecondFormatter("%(asctime)s [Step %(step)s] [%(levelname)s] %(message)s")
             fh.setFormatter(formatter)
-            # Add filter to inject step number into each log record
-            fh.addFilter(lambda record: setattr(record, 'step', self._current_step) or True)
+            fh.addFilter(add_step_number)
             self._logger.addHandler(fh)
+
+        # Console handler (always add for consistent format)
+        ch = logging.StreamHandler(sys.stderr)
+        ch.setLevel(logging.DEBUG)
+        console_formatter = NanosecondFormatter("%(asctime)s [Step %(step)s] [%(levelname)s] %(message)s")
+        ch.setFormatter(console_formatter)
+        ch.addFilter(add_step_number)
+        self._logger.addHandler(ch)
 
         self._logger.info(f"=== HarvestPolicy Agent {agent_id} initialized ===")
 
