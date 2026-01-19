@@ -239,7 +239,7 @@ def parse_observation(
     position_features: dict[tuple[int, int], dict[str, Union[int, list[int], dict[str, int]]]] = {}
 
     for tok in obs.tokens:
-        obs_col, obs_row = tok.location
+        obs_row, obs_col = tok.location
         feature_name = tok.feature.name
         value = tok.value
 

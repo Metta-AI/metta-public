@@ -197,7 +197,7 @@ class TeamCoordinator:
             if tok.feature.name == "agent_id" and tok.value != self._agent_id:
                 # Found another agent!
                 agent_id = tok.value
-                obs_col, obs_row = tok.location
+                obs_row, obs_col = tok.location
 
                 # Convert to world position
                 # Assuming obs is centered with obs_hr, obs_wr offsets
@@ -223,7 +223,7 @@ class TeamCoordinator:
             obs_col = pos[1] - state.col + obs.width // 2
 
             for tok in obs.tokens:
-                if tok.location != (obs_col, obs_row):
+                if tok.location != (obs_row, obs_col):
                     continue
 
                 if tok.feature.name == "glyph":

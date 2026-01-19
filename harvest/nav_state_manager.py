@@ -127,7 +127,10 @@ class NavigationStateManager:
             nav: Navigation state
             same_position_count: How many times we've been at this position
         """
-        nav.consecutive_failed_moves = max(nav.consecutive_failed_moves, same_position_count)
+        # Increment counter instead of using max() to avoid getting stuck at history limit
+        # The same_position_count is limited by position_history max_length (10), so using max()
+        # causes the counter to get stuck at 10 and never trigger emergency recovery
+        nav.consecutive_failed_moves += 1
         nav.total_steps_without_motion += 1
 
     @staticmethod

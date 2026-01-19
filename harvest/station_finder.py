@@ -67,7 +67,7 @@ class StationFinder:
             tag_name = tag_names.get(tok.value, "").lower()
 
             if object_type.lower() in tag_name:
-                obs_col, obs_row = tok.location
+                obs_row, obs_col = tok.location
 
                 # Convert to world position
                 world_row = obs_row - self._obs_hr + current_pos[0]
@@ -252,7 +252,7 @@ class StationFinder:
                 continue
 
             # Get world position
-            obs_col, obs_row = tok.location
+            obs_row, obs_col = tok.location
             world_row = obs_row - self._obs_hr + state.row
             world_col = obs_col - self._obs_wr + state.col
             position = (world_row, world_col)
@@ -264,9 +264,9 @@ class StationFinder:
                 continue  # Not discovered yet
 
             # Update state from observation - scan all tokens at this location
-            obs_col, obs_row = tok.location
+            obs_row, obs_col = tok.location
             for t in obs.tokens:
-                if t.location != (obs_col, obs_row):
+                if t.location != (obs_row, obs_col):
                     continue
 
                 feature_name = t.feature.name

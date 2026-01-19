@@ -223,7 +223,7 @@ class BeliefUpdater:
                 continue
 
             tag_name = tag_names.get(tok.value, "").lower()
-            obs_col, obs_row = tok.location
+            obs_row, obs_col = tok.location
 
             # Convert observation position to world position
             world_row = agent_row + (obs_row - self._obs_hr)

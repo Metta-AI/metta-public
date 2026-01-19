@@ -116,7 +116,7 @@ class MapManager:
                 tag_name = self._tag_names.get(tok.value, "").lower()
 
                 # Convert observation position to world position
-                obs_col, obs_row = tok.location
+                obs_row, obs_col = tok.location
                 world_row = obs_row - self._obs_hr + state.row
                 world_col = obs_col - self._obs_wr + state.col
 

@@ -351,7 +351,7 @@ class PositionTracker:
             # Find this landmark in current observation
             for tok in state.current_obs.tokens:
                 if tok.feature.name == "tag" and tok.value == tag_id:
-                    curr_obs_c, curr_obs_r = tok.location
+                    curr_obs_r, curr_obs_c = tok.location
 
                     # Calculate how landmark shifted in observation
                     landmark_delta = (curr_obs_r - prev_obs_r, curr_obs_c - prev_obs_c)

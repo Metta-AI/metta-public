@@ -144,8 +144,8 @@ class PhaseExecutor:
             target_obs_r = obs_hr + dr
             target_obs_c = obs_wr + dc
 
-            # Token locations in observation use (col, row) format
-            target_location = (target_obs_c, target_obs_r)
+            # Token locations use (row, col) format (from PackedCoordinate.unpack)
+            target_location = (target_obs_r, target_obs_c)
 
             # Fast path: use parsed_tokens if available (O(1) lookup)
             if state is not None and state.parsed_tokens is not None:
@@ -302,7 +302,7 @@ class PhaseExecutor:
 
         for tok in obs.tokens:
 
-            if tok.feature.name == "tag" and tok.location == (target_obs_c, target_obs_r):
+            if tok.feature.name == "tag" and tok.location == (target_obs_r, target_obs_c):
                 tag_name = self.tag_names.get(tok.value, "").lower()
                 target_tags.append(tag_name)
                 if "wall" in tag_name:
@@ -341,7 +341,7 @@ class PhaseExecutor:
             alt_is_blocked = False
             for tok in obs.tokens:
 
-                if tok.feature.name == "tag" and tok.location == (alt_target_c, alt_target_r):
+                if tok.feature.name == "tag" and tok.location == (alt_target_r, alt_target_c):
                     alt_tag_name = self.tag_names.get(tok.value, "").lower()
                     if "wall" in alt_tag_name or "agent" in alt_tag_name:
                         alt_is_blocked = True
@@ -571,7 +571,7 @@ class PhaseExecutor:
                 continue
 
             tag_name = self.tag_names.get(tok.value, "").lower()
-            obs_col, obs_row = tok.location
+            obs_row, obs_col = tok.location
 
             # Check for extractors - keep ALL of them, not just last!
             if "carbon_extractor" in tag_name:
@@ -1022,7 +1022,7 @@ class PhaseExecutor:
 
         for tok in obs.tokens:
 
-            if tok.feature.name == "tag" and tok.location == (check_c, check_r):
+            if tok.feature.name == "tag" and tok.location == (check_r, check_c):
                 tag_name = self.tag_names.get(tok.value, "").lower()
 
                 if searching_for_assembler:
@@ -1054,7 +1054,7 @@ class PhaseExecutor:
                 alt_is_blocked = False
                 for tok in obs.tokens:
 
-                    if tok.feature.name == "tag" and tok.location == (alt_check_c, alt_check_r):
+                    if tok.feature.name == "tag" and tok.location == (alt_check_r, alt_check_c):
                         alt_tag_name = self.tag_names.get(tok.value, "").lower()
 
                         if searching_for_assembler:
@@ -1199,6 +1199,34 @@ class PhaseExecutor:
             - "noop": Stay in place and interact with adjacent station
             - "vibe:<name>": Change vibe
         """
+        # CRITICAL OVERRIDE: When completely lost (belief_conf=0.00) and stuck (10+ failed moves),
+        # the simulator has entered an impossible state. Try NOOP for 3 steps to reset, then move.
+        belief_conf = state.belief.position.confidence if state.belief else 1.0
+        if belief_conf < 0.01 and state.nav.consecutive_failed_moves >= 10:
+            # Try NOOPs first (maybe we're in some state that needs resetting)
+            if state.nav.consecutive_failed_moves >= 10 and state.nav.consecutive_failed_moves < 13:
+                self._logger.error(
+                    f"  🚨 SIMULATOR RESET: Stuck {state.nav.consecutive_failed_moves} steps, "
+                    f"trying NOOP to reset state"
+                )
+                return "noop", "simulator_reset_noop"
+
+            self._logger.error(
+                f"  🚨 EMERGENCY MODE: belief_conf={belief_conf:.2f}, stuck={state.nav.consecutive_failed_moves} steps. "
+                f"Using PURE observation movement, bypassing all logic."
+            )
+            # Get safe directions and pick one randomly
+            safe_directions = self.get_safe_directions(obs, state)
+            safe_dirs = [d for d, safe in safe_directions.items() if safe]
+            if safe_dirs:
+                self._rng.shuffle(safe_dirs)
+                direction = safe_dirs[0]
+                self._logger.error(f"  🚨 EMERGENCY: Moving {direction} (pure observation)")
+                return f"move_{direction}", "emergency_obs_movement"
+            else:
+                self._logger.error("  🚨 EMERGENCY: No safe directions, using NOOP")
+                return "noop", "emergency_surrounded"
+
         if state.phase == HarvestPhase.ASSEMBLE:
             has_resources = self._has_all_resources(state)
             self._logger.debug(f"  🔍 OVERRIDE: phase=ASSEMBLE, has_resources={has_resources}")
@@ -1291,7 +1319,7 @@ class PhaseExecutor:
                     # Check if direction has a wall
                     has_wall = False
                     for tok in obs.tokens:
-                        if tok.feature.name == "tag" and tok.location == (target_c, target_r):
+                        if tok.feature.name == "tag" and tok.location == (target_r, target_c):
                             tag_name = self.tag_names.get(tok.value, "").lower()
                             if "wall" in tag_name:
                                 has_wall = True
@@ -1538,10 +1566,10 @@ class PhaseExecutor:
 
         # POSITION DRIFT CORRECTION: If severe drift detected, force position reset
         # This helps recover from position tracking errors that cause cascading failures
+        # NOTE: Don't reset consecutive_failed_moves here - let emergency movement handle it
         if state.nav.consecutive_failed_moves >= RecoveryThresholds.LEVEL_2_STEPS:
             # Clear position drift by forcing triangulation-only position update
             # This discards the potentially wrong dead-reckoning position
-            state.nav.consecutive_failed_moves = 0
             state.nav.cached_path = None
             state.nav.cached_path_target = None
             # Position will be updated by triangulation in next observation processing
@@ -3036,7 +3064,7 @@ class PhaseExecutor:
                     if tok.feature.name == "tag":
                         tag_name = self.tag_names.get(tok.value, "").lower()
                         if "charger" in tag_name:
-                            obs_col, obs_row = tok.location
+                            obs_row, obs_col = tok.location
                             # Check if charger is at agent position or adjacent (distance ≤ 1)
                             distance = abs(obs_row - obs_center) + abs(obs_col - obs_center)
                             if distance <= 1:

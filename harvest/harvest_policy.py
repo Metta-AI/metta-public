@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import random
+import time
 from typing import Literal, Optional
 
 from mettagrid.policy.policy import (
@@ -119,16 +120,30 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._verbose = True
         self._log_every_n_steps = ConfigurationDefaults.LOG_EVERY_N_STEPS
 
-        # Set up logging
+        # Track current step for logging
+        self._current_step = 0
+
+        # Set up logging with custom formatter
         self._logger = logging.getLogger(f"HarvestPolicy.Agent{agent_id}")
         self._logger.setLevel(logging.WARNING if not self._verbose else logging.DEBUG)
         self._logger.handlers.clear()
 
         if self._verbose:
+            # Custom formatter with nanosecond precision and period separator
+            import time as time_module  # Capture in local scope for nested class
+            class NanosecondFormatter(logging.Formatter):
+                def formatTime(self, record, datefmt=None):
+                    ct = time_module.localtime(record.created)
+                    t = time_module.strftime("%Y-%m-%d %H:%M:%S", ct)
+                    nanos = int((record.created % 1) * 1_000_000_000)
+                    return f"{t}.{nanos:09d}"
+
             fh = logging.FileHandler(ConfigurationDefaults.LOG_FILE_NAME, mode=ConfigurationDefaults.LOG_FILE_MODE)
             fh.setLevel(logging.DEBUG)
-            formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
+            formatter = NanosecondFormatter("%(asctime)s [Step %(step)s] [%(levelname)s] %(message)s")
             fh.setFormatter(formatter)
+            # Add filter to inject step number into each log record
+            fh.addFilter(lambda record: setattr(record, 'step', self._current_step) or True)
             self._logger.addHandler(fh)
 
         self._logger.info(f"=== HarvestPolicy Agent {agent_id} initialized ===")
@@ -320,7 +335,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 continue
 
             # This is a wall in observation
-            obs_col, obs_row = tok.location
+            obs_row, obs_col = tok.location
             world_row = believed_r + (obs_row - self._obs_hr)
             world_col = believed_c + (obs_col - self._obs_wr)
 
@@ -442,7 +457,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
             # Get tag name (lowercase once, store for reuse)
             tag_name = self._tag_names.get(tok.value, "").lower()
-            obs_col, obs_row = tok.location
+            obs_row, obs_col = tok.location  # tok.location is (row, col)
             world_row = obs_row - self._obs_hr + state.row
             world_col = obs_col - self._obs_wr + state.col
 
@@ -493,6 +508,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
     def step_with_state(self, obs: AgentObservation, state: HarvestState) -> tuple[Action, HarvestState]:
         """Main step function - delegates to specialized managers."""
         state.step_count += 1
+        # Update step number for logging
+        self._current_step = state.step_count
         state.current_obs = obs
         state.agent_occupancy.clear()
 
