@@ -1265,71 +1265,9 @@ class PhaseExecutor:
                         # Return raw action WITHOUT validation - assembler is meant to be entered
                         return f"move_{direction}", "critical_craft_override_obs"
 
-                # Assembler not visible - NAVIGATE TO CENTER (assembler is near map center!)
-                # Use compass navigation: move toward center (250, 250) while avoiding obstacles
-                # When close to center, switch to expanding search to find assembler
-
-                center_r = state.map_height // 2
-                center_c = state.map_width // 2
-
-                # Calculate direction toward center
-                dr_to_center = center_r - state.row
-                dc_to_center = center_c - state.col
-                distance_to_center = abs(dr_to_center) + abs(dc_to_center)
-
-                self._logger.warning(
-                    f"  🧭 COMPASS NAV: Distance to center=({distance_to_center}), "
-                    f"offset=({dr_to_center},{dc_to_center})"
-                )
-
-                # If we're close to center (within 15 cells), use expanding search pattern
-                # This handles uncertainty in position and searches systematically
-                if distance_to_center <= 15:
-                    self._logger.warning("  🔍 NEAR CENTER: Switching to expanding search")
-                    action, reason = self._systematic_search_pattern(state, obs, "searching_for_assembler_near_center")
-                    return action, reason
-
-                # Far from center - use compass navigation to get closer
-                obs_hr = self.station_finder._obs_hr
-                obs_wr = self.station_finder._obs_wr
-                direction_offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
-
-                # Pick direction that moves us closer to center
-                preferred_directions = []
-                if abs(dr_to_center) > abs(dc_to_center):
-                    # Row difference larger - prioritize N/S movement
-                    if dr_to_center < 0:
-                        preferred_directions = ["north", "east", "west", "south"]
-                    else:
-                        preferred_directions = ["south", "east", "west", "north"]
-                else:
-                    # Col difference larger - prioritize E/W movement
-                    if dc_to_center < 0:
-                        preferred_directions = ["west", "north", "south", "east"]
-                    else:
-                        preferred_directions = ["east", "north", "south", "west"]
-
-                # Try directions in order, only avoiding walls
-                # (Compass nav is used to find assembler, so don't avoid it!)
-                for direction in preferred_directions:
-                    dr, dc = direction_offsets[direction]
-                    target_r = obs_hr + dr
-                    target_c = obs_wr + dc
-
-                    # Check if direction has a wall
-                    has_wall = False
-                    for tok in obs.tokens:
-                        if tok.feature.name == "tag" and tok.location == (target_r, target_c):
-                            tag_name = self.tag_names.get(tok.value, "").lower()
-                            if "wall" in tag_name:
-                                has_wall = True
-                                break
-
-                    if not has_wall:
-                        return self._make_move(state, obs, direction, f"compass_nav_to_center_{direction}")
-
-                # All directions blocked by walls - noop
-                return "noop", "compass_nav_surrounded_by_walls"
+                # Assembler not visible in observation - let do_assemble() handle navigation
+                # It knows the exact assembler position from discovery and can pathfind there
+                # Don't override here - just fall through to normal phase execution
 
         # Update teammate observations before executing phase
         self.team_coordinator.update_teammate_observations(state, obs)
@@ -2768,8 +2706,9 @@ class PhaseExecutor:
                 action_name, reason = self._immediate_observation_move(state, obs, "search_for_assembler_uncertain")
                 return action_name, reason
 
-            # If we're adjacent (distance == 1), try direct move into assembler
-            if manhattan_dist == 1 and position_confidence >= 0.30:
+            # If we're adjacent (distance == 1), move into assembler to craft
+            # Don't check belief confidence - if we're here with all resources, just craft!
+            if manhattan_dist == 1:
                 # VIBE COORDINATION: Check if we need teammates with matching vibes
                 # Only enforce coordination if we have teammates (don't block solo missions)
                 current_vibe = state.current_glyph
