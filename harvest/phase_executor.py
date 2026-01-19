@@ -1263,7 +1263,8 @@ class PhaseExecutor:
 
                     # Only use blind nav if we're moderately confident (conf >= 0.10)
                     # Below 0.10, positions are meaningless - try observation nav first
-                    if belief_conf < 0.10:
+                    # EXCEPT for RECHARGE phase - let do_recharge handle it!
+                    if belief_conf < 0.10 and state.phase != HarvestPhase.RECHARGE:
                         self._logger.warning(
                             f"  🚨 POSITION COMPLETELY LOST (conf={belief_conf:.2f}), "
                             "trying observation-based navigation"
@@ -1387,7 +1388,9 @@ class PhaseExecutor:
 
             # No undiscovered resources or not in GATHER - use random movement
             # Better than falling through to world-coordinate nav with wrong position
-            return self._immediate_observation_move(state, obs, "position_lost_no_visible_targets")
+            # EXCEPT for RECHARGE phase - let do_recharge handle it!
+            if state.phase != HarvestPhase.RECHARGE:
+                return self._immediate_observation_move(state, obs, "position_lost_no_visible_targets")
 
         # POSITION DRIFT CORRECTION: If severe drift detected, force position reset
         # This helps recover from position tracking errors that cause cascading failures
