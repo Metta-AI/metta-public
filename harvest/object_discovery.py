@@ -140,15 +140,31 @@ class ObjectDiscovery:
             elif "carbon_extractor" in tag_name:
                 if belief_conf >= 0.10:
                     self._discover_extractor(state, world_row, world_col, "carbon", tok.location)
+                else:
+                    self._logger.debug(f"  DISCOVERY: SKIPPING carbon (conf={belief_conf:.2f})")
             elif "oxygen_extractor" in tag_name:
                 if belief_conf >= 0.10:
+                    self._logger.debug(
+                        f"  DISCOVERY: Attempting oxygen discovery at ({world_row}, {world_col}), "
+                        f"conf={belief_conf:.2f}"
+                    )
                     self._discover_extractor(state, world_row, world_col, "oxygen", tok.location)
+                else:
+                    self._logger.debug(f"  DISCOVERY: SKIPPING oxygen (conf={belief_conf:.2f})")
             elif "germanium_extractor" in tag_name:
                 if belief_conf >= 0.10:
                     self._discover_extractor(state, world_row, world_col, "germanium", tok.location)
+                else:
+                    self._logger.debug(f"  DISCOVERY: SKIPPING germanium (conf={belief_conf:.2f})")
             elif "silicon_extractor" in tag_name:
                 if belief_conf >= 0.10:
+                    self._logger.debug(
+                        f"  DISCOVERY: Attempting silicon discovery at ({world_row}, {world_col}), "
+                        f"conf={belief_conf:.2f}"
+                    )
                     self._discover_extractor(state, world_row, world_col, "silicon", tok.location)
+                else:
+                    self._logger.debug(f"  DISCOVERY: SKIPPING silicon (conf={belief_conf:.2f})")
 
     def _discover_charger(self, state: HarvestState, row: int, col: int):
         """Discover a charger station.
@@ -178,7 +194,8 @@ class ObjectDiscovery:
                 return
 
         # New charger - discover it using manager
-        DiscoveryStateManager.register_charger(state.discovery, pos, ChargerInfo(position=pos))
+        pos_tuple = (pos.row, pos.col)
+        DiscoveryStateManager.register_charger(state.discovery, pos_tuple, ChargerInfo(position=pos_tuple))
 
         self._logger.info(
             f"  DISCOVER: Found charger at {pos} (total chargers: {len(state.discovery.discovered_chargers)})"
@@ -225,7 +242,10 @@ class ObjectDiscovery:
                 # multiple times (self-correction when original was wrong).
                 if distance > 2:
                     # Track consecutive observations at this alternate position
-                    obs_count = DiscoveryStateManager.add_alternate_observation(state.discovery, "assembler", pos)
+                    pos_tuple = (pos.row, pos.col)
+                    obs_count = DiscoveryStateManager.add_alternate_observation(
+                        state.discovery, "assembler", pos_tuple
+                    )
 
                     # If we keep seeing it at this position, update (original was likely wrong)
                     if obs_count >= 3:
@@ -234,7 +254,8 @@ class ObjectDiscovery:
                             f"(seen {obs_count}x at new position - original was likely wrong)"
                         )
                         DiscoveryStateManager.clear_alternate_observations(state.discovery, "assembler")
-                        DiscoveryStateManager.set_station(state.discovery, "assembler", pos)
+                        pos_tuple = (pos.row, pos.col)
+                        DiscoveryStateManager.set_station(state.discovery, "assembler", pos_tuple)
                         return
 
                     self._logger.debug(
@@ -243,7 +264,8 @@ class ObjectDiscovery:
                     )
                     return  # Don't update yet - need more observations
 
-            DiscoveryStateManager.set_station(state.discovery, "assembler", pos)
+            pos_tuple = (pos.row, pos.col)
+            DiscoveryStateManager.set_station(state.discovery, "assembler", pos_tuple)
             DiscoveryStateManager.clear_alternate_observations(state.discovery, "assembler")
             self._logger.info(f"  DISCOVER: Found assembler at {pos}")
 
@@ -268,7 +290,8 @@ class ObjectDiscovery:
                 # OR if we've seen the new position multiple times (self-correction)
                 if distance > 2:
                     # Track consecutive observations at this alternate position
-                    obs_count = DiscoveryStateManager.add_alternate_observation(state.discovery, "chest", pos)
+                    pos_tuple = (pos.row, pos.col)
+                    obs_count = DiscoveryStateManager.add_alternate_observation(state.discovery, "chest", pos_tuple)
 
                     # If we keep seeing it at this position, update (original was likely wrong)
                     if obs_count >= 3:
@@ -277,7 +300,8 @@ class ObjectDiscovery:
                             f"(seen {obs_count}x at new position - original was likely wrong)"
                         )
                         DiscoveryStateManager.clear_alternate_observations(state.discovery, "chest")
-                        DiscoveryStateManager.set_station(state.discovery, "chest", pos)
+                        pos_tuple = (pos.row, pos.col)
+                        DiscoveryStateManager.set_station(state.discovery, "chest", pos_tuple)
                         return
 
                     self._logger.debug(
@@ -285,7 +309,8 @@ class ObjectDiscovery:
                     )
                     return  # Don't update yet - need more observations
 
-            DiscoveryStateManager.set_station(state.discovery, "chest", pos)
+            pos_tuple = (pos.row, pos.col)
+            DiscoveryStateManager.set_station(state.discovery, "chest", pos_tuple)
             DiscoveryStateManager.clear_alternate_observations(state.discovery, "chest")
             self._logger.info(f"  DISCOVER: Found chest at {pos}")
 

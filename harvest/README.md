@@ -330,6 +330,13 @@ When modifying the harvest policy:
 5. Format code: `uv run ruff format harvest/`
 6. Test on multiple map sizes and agent counts
 
-## License
+## How I might write a new policy
 
-See repository root for license information.
+1. Every step, get all the game data the agent. Walls, extractors, assembler, chest, agents. Positions, resources, vibes.
+2. Frontier exploration. This is good.
+3. Build a map in memory for the agent from observation as you explore.
+4. Pathfinding. Djikstra's using the in-memory map you're building from observation. Navigation to extractors and back to the assembler when you're ready and around walls.
+4. Logic to use extractors. Finding them, keeping track of them, using them, their cooldowns, avoiding ones on cooldown and navigating away, avoiding conflict with others.
+5. Recharge strategy. This is good. Exploring and getting resources and managing charge is crucial.
+6. Vibe strategy. This is needed for multiplayer coordination and crucial to craft hearts.
+7. Logic to use the assembler. Navigation back to the assembler who's location we remember and the usage of.

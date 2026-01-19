@@ -208,7 +208,30 @@ class PhaseManager:
         if mission_profile is None:
             mission_profile = MissionProfile(map_size="medium")
 
-        # Stay in recharge until sufficiently charged
+        # AGGRESSIVE EXIT: If agent needs resources, exit recharge earlier to gather
+        # BUT only if agent is actually AT a charger and getting energy
+        # If agent is just navigating TO a charger, let it finish the trip
+        has_resources = self._has_crafting_resources(state)
+        if not has_resources:
+            # Check if agent is adjacent to the discovered charger
+            is_at_charger = False
+            current_pos = (state.row, state.col)
+            if state.discovery.stations.charger is not None:
+                charger_pos = state.discovery.stations.charger
+                # Manhattan distance check for adjacency (distance == 1)
+                dist = abs(current_pos[0] - charger_pos[0]) + abs(current_pos[1] - charger_pos[1])
+                if dist <= 1:  # Adjacent or at charger
+                    is_at_charger = True
+
+            # Only exit early if AT a charger (not just navigating to one)
+            if is_at_charger and state.energy >= 35:
+                self._logger.info(
+                    f"  PHASE: Need resources, exiting RECHARGE early at energy={state.energy} "
+                    f"(at charger) to continue gathering"
+                )
+                return True
+
+        # Stay in recharge until sufficiently charged (for crafting/delivery phases)
         if state.energy >= mission_profile.recharge_high:
             self._logger.info(f"  PHASE: Recharged to {state.energy}, exiting RECHARGE")
             return True

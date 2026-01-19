@@ -6,17 +6,17 @@ import os
 import sys
 from pathlib import Path
 
-# Add parent directories to path
+from cogames.cli.mission import get_mission
+from harvest.harvest_policy import HarvestPolicy
+from mettagrid.policy.policy_env_interface import PolicyEnvInterface
+from mettagrid.simulator.rollout import Rollout
+
+# Add parent directories to path (must be after imports for proper module resolution)
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 # Suppress logging unless explicitly enabled
 logging.disable(logging.CRITICAL)
 os.environ['PYTHONWARNINGS'] = 'ignore'
-
-from cogames.cli.mission import get_mission
-from harvest.harvest_policy import HarvestPolicy
-from mettagrid.policy.policy_env_interface import PolicyEnvInterface
-from mettagrid.simulator.rollout import Rollout
 
 
 def show_map_at_step(mission_name: str, step: int, seed: int = 42):

@@ -350,7 +350,12 @@ class PathfindingManager:
         # Determine PREFERRED direction from pathfinding
         preferred_direction = None
         if path:
-            next_pos_from_path = path[0] if current_pos not in path else (path[path.index(current_pos) + 1] if path.index(current_pos) + 1 < len(path) else None)
+            if current_pos not in path:
+                next_pos_from_path = path[0]
+            elif path.index(current_pos) + 1 < len(path):
+                next_pos_from_path = path[path.index(current_pos) + 1]
+            else:
+                next_pos_from_path = None
             if next_pos_from_path:
                 dr = next_pos_from_path[0] - current_pos[0]
                 dc = next_pos_from_path[1] - current_pos[1]
@@ -361,7 +366,7 @@ class PathfindingManager:
             safe_directions = self._get_safe_directions_from_obs(obs, self._tag_names)
 
             if not any(safe_directions.values()):
-                self._logger.debug(f"  🚫 NAV: No safe directions in observation")
+                self._logger.debug("  🚫 NAV: No safe directions in observation")
                 return None
 
             # Pick best safe direction that moves towards target
@@ -373,11 +378,12 @@ class PathfindingManager:
                 self._logger.debug(f"  🧭 OBS-GUIDED NAV: Moving {chosen_direction} towards {target}")
                 return Action(name=f"move_{chosen_direction}")
             else:
-                self._logger.debug(f"  🚫 NAV: No safe direction towards target")
+                self._logger.debug("  🚫 NAV: No safe direction towards target")
                 return None
         else:
             # No observation - fall back to path-based move (less safe)
-            if preferred_direction and self._is_direction_safe(preferred_direction, obs, getattr(state, 'tag_names', {})):
+            tag_names = getattr(state, 'tag_names', {})
+            if preferred_direction and self._is_direction_safe(preferred_direction, obs, tag_names):
                 return Action(name=f"move_{preferred_direction}")
             return None
 

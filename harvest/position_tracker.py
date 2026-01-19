@@ -395,6 +395,21 @@ class PositionTracker:
         # The game engine is authoritative, not our flawed landmark tracking
         return True
 
+    def _verify_with_observation(self, state: HarvestState) -> bool:
+        """Verify move by detecting observation change.
+
+        Uses wall shifts in observation window to detect if agent actually moved.
+
+        Args:
+            state: Agent state
+
+        Returns:
+            True if observation changed (move succeeded), False otherwise
+        """
+        tag_names = getattr(state, 'tag_names', {})
+        delta = self.detect_position_change_from_obs(state, tag_names)
+        return delta != (0, 0)
+
     def _verify_with_energy(self, state: HarvestState) -> bool:
         """Verify move using energy delta.
 

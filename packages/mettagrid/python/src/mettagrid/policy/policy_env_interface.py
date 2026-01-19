@@ -35,6 +35,14 @@ class PolicyEnvInterface(BaseModel):
         default_factory=list,
         description="List of assembler recipes.",
     )
+    map_height: int | None = Field(
+        default=None,
+        description="Total height of the map grid (including borders). None if not available."
+    )
+    map_width: int | None = Field(
+        default=None,
+        description="Total width of the map grid (including borders). None if not available."
+    )
 
     @property
     def obs_height(self) -> int:
@@ -81,6 +89,17 @@ class PolicyEnvInterface(BaseModel):
         tag_names_list = id_map.tag_names()
         actions_list = mg_cfg.game.actions.actions()
 
+        # Extract map dimensions if available
+        map_height = None
+        map_width = None
+        if hasattr(mg_cfg.game, 'map_builder') and mg_cfg.game.map_builder:
+            map_builder = mg_cfg.game.map_builder
+            if hasattr(map_builder, 'width') and hasattr(map_builder, 'height'):
+                # Total size includes interior + borders on each side
+                border = getattr(map_builder, 'border_width', 0)
+                map_width = map_builder.width + 2 * border
+                map_height = map_builder.height + 2 * border
+
         return PolicyEnvInterface(
             obs_features=id_map.features(),
             tags=tag_names_list,
@@ -89,6 +108,8 @@ class PolicyEnvInterface(BaseModel):
             observation_shape=(mg_cfg.game.obs.num_tokens, mg_cfg.game.obs.token_dim),
             egocentric_shape=(mg_cfg.game.obs.height, mg_cfg.game.obs.width),
             assembler_protocols=assembler_protocols,
+            map_height=map_height,
+            map_width=map_width,
         )
 
     def to_json(self) -> str:

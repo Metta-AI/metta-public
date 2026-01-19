@@ -388,6 +388,7 @@ class NavigationState:
     # Observation-based nav failure detection
     prev_obs_hash: int = 0
     same_observation_count: int = 0
+    prev_obs_walls: set[tuple[int, int]] = field(default_factory=set)
 
     # Position history for loop detection
     position_history: list[Position] = field(default_factory=list)
@@ -405,6 +406,7 @@ class NavigationState:
     delivery_path_failures: int = 0
     current_claim_nav_failures: int = 0
     last_claim_position: Optional[Position] = None
+    assembler_path_failures: int = 0
 
     # Dead-end escape - junction-based backtracking
     dead_end_positions: set[Position] = field(default_factory=set)

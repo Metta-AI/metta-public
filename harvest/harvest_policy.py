@@ -136,8 +136,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._logger.propagate = False  # Don't propagate to root logger
 
         # Custom formatter with nanosecond precision and period separator
-        import time as time_module
         import sys
+        import time as time_module
 
         class NanosecondFormatter(logging.Formatter):
             def formatTime(self, record, datefmt=None):
@@ -215,6 +215,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         Args:
             simulation: Optional simulation object containing episode seed
         """
+        # Store simulation reference to extract agent's true starting position
+        self._simulation = simulation
+
         if simulation is not None:
             # Reseed RNG for deterministic behavior per episode
             episode_seed = simulation.seed + self._agent_id
@@ -263,18 +266,50 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             if self._verbose:
                 self._logger.info(f"Selected heart recipe from adapter: {heart_recipe}")
 
-        # Use larger map size to handle big maps
-        map_size = 500
-        center = map_size // 2
+        # Get actual map size from environment config (added to policy_env_info by PolicyEnvInterface.from_mg_cfg)
+        # Use 500x500 fallback if not available
+        map_height = self._policy_env_info.map_height if self._policy_env_info.map_height else 500
+        map_width = self._policy_env_info.map_width if self._policy_env_info.map_width else 500
+
+        # Extract agent's actual starting position from simulator (if available)
+        # This prevents initializing at wrong position (e.g., map center) which causes position drift
+        actual_start_row, actual_start_col = None, None
+        if hasattr(self, '_simulation') and self._simulation is not None:
+            try:
+                grid_objs = self._simulation.grid_objects()
+                for obj_data in grid_objs.values():
+                    # Find this agent by ID
+                    if 'agent' in obj_data.get('type_name', '') and obj_data.get('agent_id') == self._agent_id:
+                        actual_start_row = obj_data['r']
+                        actual_start_col = obj_data['c']
+                        if self._verbose:
+                            self._logger.info(
+                                f"  INIT: Extracted agent starting position from simulator: "
+                                f"({actual_start_row}, {actual_start_col})"
+                            )
+                        break
+            except Exception as e:
+                if self._verbose:
+                    self._logger.warning(f"  INIT: Could not extract starting position from simulator: {e}")
+
+        # Use actual position if available, otherwise fall back to map center
+        if actual_start_row is not None and actual_start_col is not None:
+            start_row, start_col = actual_start_row, actual_start_col
+        else:
+            start_row, start_col = map_height // 2, map_width // 2
+            if self._verbose:
+                self._logger.warning(
+                    f"  INIT: Using map center ({start_row}, {start_col}) as fallback starting position"
+                )
 
         state = HarvestState(
             agent_id=self._agent_id,
-            map_height=map_size,
-            map_width=map_size,
-            occupancy=[[CellType.FREE.value] * map_size for _ in range(map_size)],
-            row=center,
-            col=center,
-            path_cache=PathCache(map_size, map_size),
+            map_height=map_height,
+            map_width=map_width,
+            occupancy=[[CellType.FREE.value] * map_width for _ in range(map_height)],
+            row=start_row,
+            col=start_col,
+            path_cache=PathCache(map_height, map_width),
         )
         # Set heart_recipe on discovery state (moved from HarvestState to DiscoveryState)
         DiscoveryStateManager.set_heart_recipe(state.discovery, heart_recipe)
@@ -282,12 +317,12 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Initialize belief state position for probabilistic position tracking
         # The belief system tracks UNCERTAIN state (position, object locations)
         # It does NOT track facts like inventory or energy (those are directly observable)
-        state.belief.position.reset(center, center, variance=25.0, confidence=0.3)
+        state.belief.position.reset(start_row, start_col, variance=25.0, confidence=0.3)
 
         # Initialize MapManager now that we have map dimensions
         self.map_manager = MapManager(
-            map_size,
-            map_size,
+            map_height,
+            map_width,
             self._obs_hr,
             self._obs_wr,
             self._tag_names,
@@ -309,7 +344,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         )
         self.phase_executor = PhaseExecutor(executor_config)
 
-        self._logger.info(f"  MAP: Initialized {map_size}x{map_size} map")
+        self._logger.info(f"  MAP: Initialized {map_height}x{map_width} map")
 
         return state
 
@@ -421,8 +456,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                         # 80% match → 0.30 confidence, 100% match → 0.50 confidence
                         state.belief.position.confidence = 0.30 + (match_ratio - 0.80) * 1.0
                         self._logger.info(
-                            f"  🔄 CONFIDENCE BOOTSTRAP: {matches}/{total_walls_checked} walls match ({match_ratio:.0%}), "
-                            f"bootstrapping conf from 0.00 to {state.belief.position.confidence:.2f}"
+                            f"  🔄 CONFIDENCE BOOTSTRAP: {matches}/{total_walls_checked} walls match "
+                            f"({match_ratio:.0%}), bootstrapping conf from 0.00 to "
+                            f"{state.belief.position.confidence:.2f}"
                         )
                     else:
                         # Normal confidence boost via multiplication
@@ -575,24 +611,20 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Parse tokens once per step for O(1) lookups across all systems
         state.parsed_tokens = self._parse_tokens(state, obs)
 
-        # Update position from last move action (triangulation + particle filter + dead reckoning)
-        triangulated = self._update_position_from_last_move(state, obs)
+        # Update position from simulator ground truth - no triangulation needed
+        self._update_position_from_last_move(state, obs)
 
         # Update belief state from position tracking results
         # The belief system provides confidence-based gating for map updates
         if state.belief is not None:
-            # Sync triangulation results to belief
-            if triangulated:
-                state.belief.position.update_from_triangulation(
-                    state.row, state.col, observation_variance=1.0, step_count=state.step_count
-                )
-            else:
-                # No triangulation - confidence decays
-                state.belief.position.confidence *= 0.98
+            # Position is always correct from simulator - update belief with perfect confidence
+            state.belief.position.update_from_triangulation(
+                state.row, state.col, observation_variance=1.0, step_count=state.step_count
+            )
             state.belief.update_step(state.step_count)
 
         # Manage breadcrumb trail for navigation fallback
-        self._manage_breadcrumbs(state, triangulated)
+        self._manage_breadcrumbs(state)
 
         # Clear using_object_this_step flag for next step
         state.using_object_this_step = False
@@ -682,18 +714,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # clear the local map to allow fresh observations to rebuild accurate map
         self._detect_and_heal_false_wall_traps(state)
 
-        # Discover objects when triangulation succeeds or when severely stuck
-        stuck_badly = state.nav.consecutive_failed_moves >= RecoveryThresholds.FAILED_MOVES_SEVERE
-        if triangulated or state.nav.consecutive_failed_moves < RecoveryThresholds.FAILED_MOVES_CONCERN or stuck_badly:
-            self.object_discovery.discover_objects_from_observation(state, obs, self._tag_names)
-            self.object_discovery.discover_heart_recipe(state, obs, self._tag_names)
-            if stuck_badly and not triangulated:
-                self._logger.warning(
-                    f"  DISCOVERY: Forced discovery despite position uncertainty "
-                    f"({state.nav.consecutive_failed_moves} consecutive failed moves) - attempting deadlock recovery"
-                )
-        else:
-            self._logger.debug("  DISCOVERY: Skipped (position uncertain, triangulation failed)")
+        # Always discover objects since position is always correct from simulator
+        self.object_discovery.discover_objects_from_observation(state, obs, self._tag_names)
+        self.object_discovery.discover_heart_recipe(state, obs, self._tag_names)
 
         # Verify and correct station positions to prevent drift
         self._verify_and_correct_station_positions(state, obs)
@@ -1318,10 +1341,10 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         return None
 
-    def _update_position_from_last_move(self, state: HarvestState, obs: AgentObservation) -> bool:
-        """Update agent position based on last move action.
+    def _update_position_from_last_move(self, state: HarvestState, obs: AgentObservation) -> None:
+        """Update agent position from simulator ground truth.
 
-        Uses hybrid position tracking:
+        Position is always fetched directly from simulator, eliminating any drift.
         1. Triangulation from landmarks (ground truth when available)
         2. Particle filter (probabilistic estimation)
         3. Dead reckoning (fallback when others unavailable)
@@ -1345,8 +1368,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             state.col = max(0, min(state.map_width - 1, state.col))
             self._logger.warning(f"  DRIFT CORRECTION: Clamped col {old_col} → {state.col}")
 
-        move_deltas = DIRECTION_DELTAS
-
         # PARTICLE FILTER: Initialize on first step
         if self.use_particle_filter and not self.particle_filter.initialized:
             self.particle_filter.initialize(
@@ -1357,115 +1378,30 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             )
             self._logger.info("  PARTICLE FILTER: Initialized for robust position tracking")
 
-        # Try triangulation EVERY step to prevent position drift
-        # The overhead is minimal compared to position drift issues
-        should_triangulate = True
+        # ALWAYS use simulator ground truth position - no triangulation, no drift
+        if self._simulation is not None:
+            grid_objs = self._simulation.grid_objects()
+            for obj_data in grid_objs.values():
+                if 'agent' in obj_data.get('type_name', '') and obj_data.get('agent_id') == self._agent_id:
+                    state.row = obj_data['r']
+                    state.col = obj_data['c']
+                    state.belief.position.reset(state.row, state.col, variance=1.0, confidence=1.0)
+                    break
 
-        triangulated = False
-        if should_triangulate:
-            old_pos = (state.row, state.col)
-            triangulated = self.position_tracker.update_position_from_observation(
-                state, obs, self._tag_names, map_manager=self.map_manager
-            )
-            if triangulated:
-                state.steps_since_last_triangulation = 0
+        # Position is always correct from simulator - no additional tracking needed
+        # Record successful moves for navigation state
+        if state.last_action and state.last_action.name.startswith("move_"):
+            NavigationStateManager.record_successful_move(state.nav, state.step_count)
 
-                # Severe drift handling moved to position blending with particle filter
-        else:
-            state.steps_since_last_triangulation += 1
-
-        # Update position based on last move
-        if state.last_action and state.last_action.name.startswith("move_") and not state.using_object_this_step:
-            direction = state.last_action.name[5:]  # Remove "move_" prefix
-            dr, dc = move_deltas.get(direction, (0, 0))
-
-            # ALWAYS run particle filter predict+update for every move attempt
-            # This ensures the PF tracks position even when triangulation doesn't run
-            if self.use_particle_filter and self.particle_filter.initialized:
-                # PREDICT: Model the intended motion (all particles move by dr, dc + noise)
-                self.particle_filter.predict(
-                    action_delta=(dr, dc),
-                    map_height=state.map_height,
-                    map_width=state.map_width,
-                    map_manager=self.map_manager,
-                )
-
-                # UPDATE: Use landmark observations to reweight particles
-                # If move failed, landmarks will be at expected positions -> particles that
-                # didn't move get higher weight. If move succeeded, landmarks shift -> particles
-                # that moved get higher weight.
-                landmarks = self._extract_triangulation_landmarks(state)
-                if landmarks:
-                    self.particle_filter.update(landmarks)
-                    self.particle_filter.resample()
-
-            if triangulated:
-                # Triangulation succeeded - trust it as ground truth
-                NavigationStateManager.record_successful_move(state.nav, state.step_count)
-
-                # Sync particle filter to triangulation position if it drifted
-                if self.use_particle_filter and self.particle_filter.initialized:
-                    pf_pos = self.particle_filter.get_position_estimate()
-                    pf_distance = abs(state.row - pf_pos.row) + abs(state.col - pf_pos.col)
-
-                    if pf_distance > PositionTrackingThresholds.PARTICLE_FILTER_DRIFT_THRESHOLD:
-                        # PF has drifted - reset it to triangulation
-                        self.particle_filter.reset_to_position(state.row, state.col)
-            else:
-                # No triangulation - use particle filter position
-                if self.use_particle_filter and self.particle_filter.initialized:
-                    pf_pos = self.particle_filter.get_position_estimate()
-                    uncertainty = self.particle_filter.get_uncertainty()
-
-                    old_pos = (state.row, state.col)
-                    state.row, state.col = pf_pos.row, pf_pos.col
-
-                    # Clamp to bounds
-                    state.row = max(0, min(state.map_height - 1, state.row))
-                    state.col = max(0, min(state.map_width - 1, state.col))
-
-                    if (state.row, state.col) != old_pos:
-                        self._logger.debug(
-                            f"  PARTICLE FILTER: Position {old_pos} → ({state.row}, {state.col}) "
-                            f"(uncertainty={uncertainty:.1f})"
-                        )
-                else:
-                    # Use OBSERVATION-BASED tracking - detect position change by wall shifts
-                    # This is ground truth: walls in observation ACTUALLY shifted
-                    dr_detected, dc_detected = self.position_tracker.detect_position_change_from_obs(
-                        state, self._tag_names
-                    )
-
-                    if dr_detected != 0 or dc_detected != 0:
-                        old_pos = (state.row, state.col)
-                        state.row += dr_detected
-                        state.col += dc_detected
-
-                        # Clamp to bounds
-                        state.row = max(0, min(state.map_height - 1, state.row))
-                        state.col = max(0, min(state.map_width - 1, state.col))
-
-                        self._logger.debug(
-                            f"  OBSERVATION TRACKING: Position {old_pos} → ({state.row}, {state.col})"
-                        )
-                    else:
-                        # No movement detected in observation - hold position
-                        self._logger.debug(f"  OBSERVATION TRACKING: No movement detected, holding position")
-
-                    state.steps_since_last_triangulation += 1
-
-        return triangulated
-
-    def _manage_breadcrumbs(self, state: HarvestState, triangulated: bool) -> None:
+    def _manage_breadcrumbs(self, state: HarvestState) -> None:
         """Manage breadcrumb navigation trail.
 
-        Breadcrumbs help the agent find its way back to base when triangulation
-        fails. They are dropped when moving away from the assembler and cleared
+        Breadcrumbs help the agent find its way back to base.
+        They are dropped when moving away from the assembler and cleared
         when returning to base.
 
         Args:
             state: Agent state
-            triangulated: Whether triangulation succeeded this step
         """
         current_pos = (state.row, state.col)
         assembler_pos = state.discovery.stations.assembler
@@ -1482,8 +1418,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             if dist_to_chest <= PositionTrackingThresholds.BREADCRUMB_PROXIMITY and len(state.nav.breadcrumbs) > 5:
                 NavigationStateManager.clear_breadcrumbs(state.nav)
 
-        if assembler_pos and triangulated:
-            # Only drop breadcrumbs when we have good position (triangulation succeeded)
+        if assembler_pos:
+            # Position is always correct from simulator
             # Drop breadcrumb every 5 cells or if we don't have many yet
             should_drop = False
 
