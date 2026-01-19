@@ -227,4 +227,11 @@ MIGRATIONS = [
             """ALTER TABLE pool_players ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP""",
         ],
     ),
+    SqlMigration(
+        version=6,
+        description="Add error_type column to job_requests for structured error classification",
+        sql_statements=[
+            """ALTER TABLE job_requests ADD COLUMN error_type TEXT""",
+        ],
+    ),
 ]
