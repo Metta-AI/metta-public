@@ -1675,9 +1675,10 @@ class PhaseExecutor:
         # - Zero with known extractors: largest deficit first
         zero_inventory.sort(key=lambda x: x[1], reverse=True)
 
-        # Build final priority: explore for undiscovered first, then partials, then zeros
+        # Build final priority: extract discovered resources first, explore for undiscovered last
+        # Rationale: Don't waste time searching for resources that might not exist when we have extractors to use
         resource_priority = (
-            [r[0] for r in undiscovered_resources] + [r[0] for r in partial_inventory] + [r[0] for r in zero_inventory]
+            [r[0] for r in partial_inventory] + [r[0] for r in zero_inventory] + [r[0] for r in undiscovered_resources]
         )
 
         if undiscovered_resources:
@@ -3053,6 +3054,14 @@ class PhaseExecutor:
         Returns:
             Tuple of (action_name, reason) or None if no smart recovery possible
         """
+        # DON'T USE SMART RECOVERY if agent has an active commitment
+        # Let the commitment execute through do_gather() instead
+        if state.committed_obs_target_resource is not None:
+            self._logger.debug(
+                f"  🧠 SMART GATHER RECOVERY: Skipping - agent committed to {state.committed_obs_target_resource}"
+            )
+            return None
+
         # DON'T USE SMART RECOVERY when belief confidence is too low
         # Position estimate is unreliable, so navigation will fail
         belief_conf = state.belief.position.confidence if state.belief else 0.0

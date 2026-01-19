@@ -181,7 +181,19 @@ class PhaseManager:
             mission_profile = MissionProfile(map_size="medium")
 
         # Critical energy - MUST recharge immediately
+        # BUT: Don't enter recharge if charger is too far away (would create death spiral)
         if state.energy <= mission_profile.recharge_critical:
+            charger_pos = state.discovery.stations.charger
+            if charger_pos:
+                distance = abs(state.row - charger_pos[0]) + abs(state.col - charger_pos[1])
+                # If charger is further than current energy, can't reach it - don't enter recharge
+                # Stay in gather phase and hope to extract resources (gives +1 energy)
+                if distance > state.energy + 1:  # +1 for safety margin
+                    self._logger.warning(
+                        f"  PHASE: Critical energy={state.energy} but charger at distance={distance} "
+                        f"is unreachable. NOT entering RECHARGE to avoid death spiral."
+                    )
+                    return False
             self._logger.info(f"  PHASE: Low energy ({state.energy}), entering RECHARGE immediately")
             return True
 

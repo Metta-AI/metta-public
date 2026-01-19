@@ -157,7 +157,9 @@ class PhaseTimeouts:
     FORCED_EXPLORATION_COOLDOWN: Final[int] = 50
 
     # How long to blacklist an unreachable target
-    BLACKLIST_DURATION: Final[int] = 20
+    # Increased from 20 to 200 to give agent time to gather resources
+    # when stuck in recharge loop with unreachable charger
+    BLACKLIST_DURATION: Final[int] = 200
 
     # Assembler blacklist duration after timeout
     ASSEMBLER_BLACKLIST_DURATION: Final[int] = 50
