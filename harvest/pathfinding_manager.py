@@ -403,7 +403,8 @@ class PathfindingManager:
             # Check for obstacles at target cell
             for tok in obs.tokens:
                 if tok.feature.name == "tag":
-                    col, row = tok.location
+                    # tok.location is (row, col) NOT (col, row)!
+                    row, col = tok.location
                     if row == target_r and col == target_c:
                         tag = tag_names.get(tok.value, "").lower()
                         # Walls block movement
