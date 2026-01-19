@@ -211,12 +211,16 @@ class TestTags:
         # Both agent and wall have "shared_tag"
         # Agent has ["mobile", "shared_tag"]
         # Wall has ["solid", "shared_tag"]
-        # Sorted all unique tags: ["mobile", "shared_tag", "solid"]
-        # Expected IDs: mobile=0, shared_tag=1, solid=2
-        shared_tag_id = 1  # "shared_tag" should be ID 1
+        # Default agent has ["agent"]
+        # Sorted all unique tags: ["agent", "mobile", "shared_tag", "solid"]
+        # Get the actual shared_tag_id from id_map
+        id_map = sim.config.game.id_map()
+        tag_names = id_map.tag_names()
+        tag_name_to_id = {name: idx for idx, name in enumerate(tag_names)}
+        shared_tag_id = tag_name_to_id["shared_tag"]
 
         # Get tag feature ID from environment
-        tag_feature_id = sim.config.game.id_map().feature_id("tag")
+        tag_feature_id = id_map.feature_id("tag")
 
         # Find wall and agent locations
         wall_locations = _positions_with_char(sim, "#")
@@ -474,9 +478,10 @@ def test_tag_id_bounds():
     # Convert and verify tag IDs start at 0
     cpp_config = convert_to_cpp_game_config(game_config)
 
-    # Tag IDs should be: alpha=0, beta=1, delta=2, epsilon=3, gamma=4
+    # Tag IDs should include "agent" from default agent config plus the explicit tags:
+    # agent=0, alpha=1, beta=2, delta=3, epsilon=4, gamma=5
     tag_id_map = cpp_config.tag_id_map
-    assert len(tag_id_map) == 5
+    assert len(tag_id_map) == 6  # 5 explicit + 1 default "agent"
 
     # Check that tag IDs start at 0
     min_tag_id = min(tag_id_map.keys())
@@ -544,15 +549,16 @@ def test_team_tag_consistency_success():
     # Should succeed
     cpp_config = convert_to_cpp_game_config(game_config)
 
-    # Verify tag mapping is correct
+    # Verify tag mapping is correct - includes "agent" from default agent config
     tag_id_map = cpp_config.tag_id_map
-    assert len(tag_id_map) == 4  # alpha, beta, delta, gamma (sorted)
+    assert len(tag_id_map) == 5  # agent, alpha, beta, delta, gamma (sorted)
 
-    # Verify tags are assigned correctly (alpha=0, beta=1, delta=2, gamma=3)
-    assert tag_id_map[0] == "alpha"
-    assert tag_id_map[1] == "beta"
-    assert tag_id_map[2] == "delta"
-    assert tag_id_map[3] == "gamma"
+    # Verify tags are assigned correctly (agent=0, alpha=1, beta=2, delta=3, gamma=4)
+    assert tag_id_map[0] == "agent"
+    assert tag_id_map[1] == "alpha"
+    assert tag_id_map[2] == "beta"
+    assert tag_id_map[3] == "delta"
+    assert tag_id_map[4] == "gamma"
 
 
 def test_empty_tags_allowed():
@@ -568,9 +574,10 @@ def test_empty_tags_allowed():
     # Should succeed
     cpp_config = convert_to_cpp_game_config(game_config)
 
-    # Verify no tags in mapping
+    # Verify only "agent" tag from default agent config is in mapping
     tag_id_map = cpp_config.tag_id_map
-    assert len(tag_id_map) == 0
+    assert len(tag_id_map) == 1  # "agent" from default agent config
+    assert tag_id_map[0] == "agent"
 
 
 def test_default_agent_tags_preserved():

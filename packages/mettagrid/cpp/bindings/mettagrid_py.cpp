@@ -342,7 +342,8 @@ PYBIND11_MODULE(mettagrid_c, m) {
       .def_readonly("object_type_names", &MettaGrid::object_type_names)
       .def_readonly("resource_names", &MettaGrid::resource_names)
       .def("set_inventory", &MettaGrid::set_inventory, py::arg("agent_id"), py::arg("inventory"))
-      .def("get_collective_inventories", &MettaGrid::get_collective_inventories);
+      .def("get_collective_inventories", &MettaGrid::get_collective_inventories)
+      .def("tag_index", &MettaGrid::tag_index, py::return_value_policy::reference);
 
   // Expose this so we can cast python WallConfig / AgentConfig to a common GridConfig cpp object.
   py::class_<GridObjectConfig, std::shared_ptr<GridObjectConfig>>(m, "GridObjectConfig")
@@ -389,7 +390,8 @@ PYBIND11_MODULE(mettagrid_c, m) {
 
   // TagIndex binding
   py::class_<mettagrid::TagIndex>(m, "TagIndex")
-      .def(py::init<>());
+      .def(py::init<>())
+      .def("count_objects_with_tag", &mettagrid::TagIndex::count_objects_with_tag);
 
   // Export data types from types.hpp
   m.attr("dtype_observations") = dtype_observations();

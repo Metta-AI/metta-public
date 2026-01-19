@@ -285,18 +285,17 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
 
     # Build tag mappings - collect all unique tags from all objects
     # Note: This must happen AFTER default agents are created, so their tags are included
+    # This must match the logic in IdMap.tag_names() exactly to ensure consistent tag IDs
     all_tags = set()
     for obj_config in game_config.objects.values():
         all_tags.update(obj_config.tags)
 
-    # Also collect tags from agents
+    # Also collect tags from agents (both the list and the default agent config)
     for agent_config in game_config.agents:
         all_tags.update(agent_config.tags)
 
-    # Also collect collective tags so events can filter by alignment
-    # (objects aligned at runtime need matching tag IDs for filters like isAlignedTo)
-    for collective_name in game_config.collectives.keys():
-        all_tags.add(f"collective:{collective_name}")
+    # Include tags from default agent config to match IdMap.tag_names()
+    all_tags.update(game_config.agent.tags)
 
     tag_id_offset = 0  # Start tag IDs at 0
     sorted_tags = sorted(all_tags)
