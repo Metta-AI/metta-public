@@ -509,7 +509,6 @@ void MettaGrid::_step() {
 
   std::fill(_action_success.begin(), _action_success.end(), false);
 
-  // Increment timestep and process events
   current_step++;
 
   // Process timestep-based events

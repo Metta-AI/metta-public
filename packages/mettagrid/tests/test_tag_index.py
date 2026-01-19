@@ -379,3 +379,9 @@ class TestTagIndexIntegration:
 
         # Now should be 0 objects with "mobile"
         assert tag_index.count_objects_with_tag(mobile_id) == 0
+
+    # NOTE: Event-based integration tests are pending EventScheduler integration
+    # with MettaGrid. The core functionality (add_tag/remove_tag syncing with
+    # TagIndex) is already tested in test_tag_index_syncs_with_add_remove.
+    # EventScheduler needs events passed from Python to C++ config, which
+    # requires additional pybind11 binding work.
