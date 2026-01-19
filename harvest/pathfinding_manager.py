@@ -418,8 +418,8 @@ class PathfindingManager:
                         if "agent" in tag:
                             safe[direction] = False
                             break
-                        # Extractors and stations also block movement
-                        # (you use them when adjacent, not by moving into them)
+                        # Extractors and stations block movement
+                        # You can move into them to USE them, but they're still obstacles
                         if any(word in tag for word in ["extractor", "assembler", "chest", "charger"]):
                             safe[direction] = False
                             break
