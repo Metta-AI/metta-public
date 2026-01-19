@@ -10,7 +10,14 @@ from mettagrid.config.filter_config import (
     isAlignedTo,
     isNear,
 )
-from mettagrid.config.mettagrid_config import GameConfig, MettaGridConfig
+from mettagrid.config.mettagrid_config import (
+    ActionsConfig,
+    CollectiveConfig,
+    GameConfig,
+    MettaGridConfig,
+    NoopActionConfig,
+    ObsConfig,
+)
 from mettagrid.config.mutation_config import (
     AlignToCollectiveMutation,
     LogStat,
@@ -402,6 +409,189 @@ class TestMutationPolymorphism:
         assert isinstance(restored.mutations[1], StatsMutation)
         assert restored.mutations[0].collective == "team_a"
         assert restored.mutations[1].delta == 5
+
+
+class TestEventSchedulerIntegration:
+    """Integration tests verifying events fire during simulation."""
+
+    def test_event_fires_at_specified_timestep(self):
+        """Test that events fire at the specified timestep and apply mutations."""
+        from mettagrid.config.mettagrid_config import WallConfig
+        from mettagrid.map_builder.ascii import AsciiMapBuilder
+        from mettagrid.mapgen.utils.ascii_grid import DEFAULT_CHAR_TO_NAME
+        from mettagrid.simulator import Simulation
+
+        # Create config with walls that belong to a collective, and an event that changes their alignment
+        config = MettaGridConfig(
+            game=GameConfig(
+                num_agents=2,
+                obs=ObsConfig(width=5, height=5, num_tokens=100),
+                max_steps=200,
+                actions=ActionsConfig(noop=NoopActionConfig()),
+                resource_names=[],
+                objects={
+                    # Walls with special tag and collective assignment
+                    "wall": WallConfig(collective="cogs", tags=["target_wall"]),
+                },
+                collectives={
+                    "cogs": CollectiveConfig(),
+                    "clips": CollectiveConfig(),
+                },
+                events={
+                    # Event fires at timestep 10 to align walls to clips
+                    "wall_takeover": EventConfig(
+                        name="wall_takeover",
+                        timesteps=[10],  # Fire at timestep 10
+                        filters=[HasTag("target_wall")],
+                        mutations=[AlignToCollective("clips")],
+                    ),
+                },
+                map_builder=AsciiMapBuilder.Config(
+                    map_data=[
+                        [".", ".", ".", ".", "."],
+                        [".", "@", ".", "#", "."],
+                        [".", ".", ".", ".", "."],
+                        [".", "@", ".", ".", "."],
+                        [".", ".", ".", ".", "."],
+                    ],
+                    char_to_map_name=DEFAULT_CHAR_TO_NAME,
+                ),
+            )
+        )
+
+        sim = Simulation(config)
+
+        # Get the wall's initial collective
+        objects = sim.grid_objects()
+        wall = next(
+            (obj for obj in objects.values() if obj.get("type_name") == "wall"),
+            None,
+        )
+        assert wall is not None, "Should have a wall"
+
+        # Initial collective should be cogs (ID 0, since cogs is alphabetically first)
+        initial_collective_id = wall.get("collective_id")
+        assert initial_collective_id is not None, "Wall should have collective_id"
+
+        # Run simulation for 9 steps (timesteps 1-9, event should not have fired yet)
+        for _ in range(9):
+            sim.step()
+
+        # Check wall collective is still cogs (unchanged before event)
+        objects = sim.grid_objects()
+        wall = next(
+            (obj for obj in objects.values() if obj.get("type_name") == "wall"),
+            None,
+        )
+        assert wall is not None
+        # Still should be initial collective
+        assert wall.get("collective_id") == initial_collective_id, (
+            "Wall should still be in initial collective before event fires"
+        )
+
+        # Run one more step (timestep 10, event should fire)
+        sim.step()
+
+        # Check wall collective has changed to clips
+        objects = sim.grid_objects()
+        wall = next(
+            (obj for obj in objects.values() if obj.get("type_name") == "wall"),
+            None,
+        )
+        assert wall is not None
+
+        # Collective should have changed
+        new_collective_id = wall.get("collective_id")
+        assert new_collective_id != initial_collective_id, (
+            f"Wall collective should have changed after event. "
+            f"Initial: {initial_collective_id}, After: {new_collective_id}"
+        )
+
+    def test_periodic_event_fires_multiple_times(self):
+        """Test that periodic events fire at each specified timestep."""
+        from mettagrid.config.mettagrid_config import WallConfig
+        from mettagrid.map_builder.ascii import AsciiMapBuilder
+        from mettagrid.mapgen.utils.ascii_grid import DEFAULT_CHAR_TO_NAME
+        from mettagrid.simulator import Simulation
+
+        config = MettaGridConfig(
+            game=GameConfig(
+                num_agents=1,
+                obs=ObsConfig(width=3, height=3, num_tokens=50),
+                max_steps=200,
+                actions=ActionsConfig(noop=NoopActionConfig()),
+                resource_names=[],
+                objects={
+                    "wall": WallConfig(collective="team_a", tags=["target"]),
+                },
+                collectives={
+                    "team_a": CollectiveConfig(),
+                    "team_b": CollectiveConfig(),
+                },
+                events={
+                    # Event fires every 5 steps, alternating alignment
+                    "align_to_b": EventConfig(
+                        name="align_to_b",
+                        timesteps=periodic(start=5, period=10, end=25),  # [5, 15, 25]
+                        filters=[HasTag("target")],
+                        mutations=[AlignToCollective("team_b")],
+                    ),
+                    "align_to_a": EventConfig(
+                        name="align_to_a",
+                        timesteps=periodic(start=10, period=10, end=20),  # [10, 20]
+                        filters=[HasTag("target")],
+                        mutations=[AlignToCollective("team_a")],
+                    ),
+                },
+                map_builder=AsciiMapBuilder.Config(
+                    map_data=[
+                        [".", ".", "."],
+                        [".", "@", "#"],
+                        [".", ".", "."],
+                    ],
+                    char_to_map_name=DEFAULT_CHAR_TO_NAME,
+                ),
+            )
+        )
+
+        sim = Simulation(config)
+
+        # Get initial collective
+        objects = sim.grid_objects()
+        wall = next(
+            (obj for obj in objects.values() if obj.get("type_name") == "wall"),
+            None,
+        )
+        assert wall is not None, "Should have a wall"
+
+        # Track collective changes at specific timesteps
+        collective_at_timestep = {}
+
+        # Run simulation for 30 steps, recording collective at key points
+        for step in range(1, 31):
+            sim.step()
+            if step in [5, 10, 15, 20, 25]:
+                objects = sim.grid_objects()
+                wall = next(
+                    (obj for obj in objects.values() if obj.get("type_name") == "wall"),
+                    None,
+                )
+                if wall:
+                    collective_at_timestep[step] = wall.get("collective_id")
+
+        # Verify events fired:
+        # Step 5: align_to_b fires -> team_b
+        # Step 10: align_to_a fires -> team_a
+        # Step 15: align_to_b fires -> team_b
+        # Step 20: align_to_a fires -> team_a
+        # Step 25: align_to_b fires -> team_b
+        # The pattern should alternate based on which event fires
+
+        # We can't easily know the exact collective IDs without more inspection,
+        # but we can verify that changes occurred
+        assert len(set(collective_at_timestep.values())) > 1, (
+            "Collective should change multiple times due to periodic events"
+        )
 
 
 if __name__ == "__main__":

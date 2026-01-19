@@ -55,6 +55,9 @@ public:
   // Accessor for EventScheduler pre-filtering
   const std::vector<std::unique_ptr<Filter>>& get_filters() const { return _filters; }
 
+  // Accessor for mutations (needed for resolving collective pointers)
+  std::vector<std::unique_ptr<Mutation>>& get_mutations() { return _mutations; }
+
 private:
   // Create a filter from its config
   static std::unique_ptr<Filter> create_filter(const FilterConfig& config);

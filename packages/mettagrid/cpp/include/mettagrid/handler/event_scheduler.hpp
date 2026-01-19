@@ -10,11 +10,16 @@
 #include <utility>
 #include <vector>
 
+#include <unordered_map>
+
 #include "core/tag_index.hpp"
 #include "handler/event.hpp"
 #include "handler/filters/filter.hpp"
 #include "handler/handler_config.hpp"
 #include "objects/collective.hpp"
+
+// Forward declaration
+class Collective;
 
 namespace mettagrid {
 
@@ -33,7 +38,9 @@ namespace mettagrid {
  */
 class EventScheduler {
 public:
-  explicit EventScheduler(const std::map<std::string, EventConfig>& event_configs);
+  // Constructor that takes events and a collectives map for resolving collective names to pointers
+  EventScheduler(const std::map<std::string, EventConfig>& event_configs,
+                 const std::unordered_map<std::string, Collective*>& collectives_by_name);
 
   // Process all events scheduled for this timestep
   // For each event that fires, uses TagIndex to efficiently get candidate targets,

@@ -6,14 +6,35 @@
 #include <iostream>
 
 #include "core/grid_object.hpp"
+#include "handler/mutations/mutation.hpp"
 
 namespace mettagrid {
 
-EventScheduler::EventScheduler(const std::map<std::string, EventConfig>& event_configs) {
+EventScheduler::EventScheduler(const std::map<std::string, EventConfig>& event_configs,
+                               const std::unordered_map<std::string, Collective*>& collectives_by_name) {
   // Create events and build the schedule
   for (const auto& [name, config] : event_configs) {
     auto event = std::make_unique<Event>(config);
     Event* event_ptr = event.get();
+
+    // Resolve collective pointers in mutations
+    for (auto& mutation : event->get_mutations()) {
+      // Check if this is an AlignToCollectiveMutation
+      if (auto* align_mut = dynamic_cast<AlignToCollectiveMutation*>(mutation.get())) {
+        // Get the collective name from the config
+        // Find the matching AlignToCollectiveMutationConfig in the event config
+        for (const auto& mut_config : config.mutations) {
+          if (auto* align_config = std::get_if<AlignToCollectiveMutationConfig>(&mut_config)) {
+            auto it = collectives_by_name.find(align_config->collective_name);
+            if (it != collectives_by_name.end()) {
+              align_mut->set_collective(it->second);
+            }
+            break;  // Found the config, no need to continue
+          }
+        }
+      }
+    }
+
     _events[name] = std::move(event);
 
     // Add all timesteps for this event to the schedule

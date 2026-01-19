@@ -222,6 +222,101 @@ def _convert_aoes_to_handlers(aoes, resource_name_to_id):
     return cpp_handlers
 
 
+def _convert_events(
+    events_dict,
+    resource_name_to_id,
+    limit_name_to_resource_ids,
+    vibe_name_to_id,
+    collective_name_to_id=None,
+    tag_name_to_id=None,
+):
+    """Convert Python Event dict to C++ EventConfig dict.
+
+    Args:
+        events_dict: Dict mapping event name to EventConfig
+        resource_name_to_id: Dict mapping resource names to IDs
+        limit_name_to_resource_ids: Dict mapping limit names to lists of resource IDs
+        vibe_name_to_id: Dict mapping vibe names to IDs
+        collective_name_to_id: Dict mapping collective names to IDs
+        tag_name_to_id: Dict mapping tag names to IDs
+
+    Returns:
+        Dict mapping event name to CppEventConfig objects
+    """
+    if collective_name_to_id is None:
+        collective_name_to_id = {}
+    if tag_name_to_id is None:
+        tag_name_to_id = {}
+
+    cpp_events = {}
+
+    for event_name, event in events_dict.items():
+        cpp_event = CppEventConfig(event_name)
+        cpp_event.timesteps = list(event.timesteps)
+
+        # Convert filters (same as handlers)
+        for filter_config in event.filters:
+            filter_type = getattr(filter_config, "filter_type", None)
+
+            if filter_type == "alignment":
+                cpp_filter = CppAlignmentFilterConfig()
+                cpp_filter.condition = _convert_alignment_condition(filter_config.alignment)
+                cpp_event.add_alignment_filter(cpp_filter)
+
+            elif filter_type == "resource":
+                for resource_name, min_amount in filter_config.resources.items():
+                    if resource_name in resource_name_to_id:
+                        cpp_filter = CppResourceFilterConfig()
+                        cpp_filter.entity = convert_entity_ref(filter_config.target)
+                        cpp_filter.resource_id = resource_name_to_id[resource_name]
+                        cpp_filter.min_amount = min_amount
+                        cpp_event.add_resource_filter(cpp_filter)
+
+            elif filter_type == "vibe":
+                if filter_config.vibe in vibe_name_to_id:
+                    cpp_filter = CppVibeFilterConfig()
+                    cpp_filter.entity = convert_entity_ref(filter_config.target)
+                    cpp_filter.vibe_id = vibe_name_to_id[filter_config.vibe]
+                    cpp_event.add_vibe_filter(cpp_filter)
+
+            elif filter_type == "object_type":
+                tag_name = filter_config.tag
+                if tag_name in tag_name_to_id:
+                    cpp_filter = CppObjectTypeFilterConfig()
+                    cpp_filter.entity = convert_entity_ref(filter_config.target)
+                    cpp_filter.tag_id = tag_name_to_id[tag_name]
+                    cpp_event.add_object_type_filter(cpp_filter)
+
+            elif filter_type == "collective":
+                collective_name = filter_config.collective
+                if collective_name in collective_name_to_id:
+                    cpp_filter = CppCollectiveFilterConfig()
+                    cpp_filter.entity = convert_entity_ref(filter_config.target)
+                    cpp_filter.collective_id = collective_name_to_id[collective_name]
+                    cpp_event.add_collective_filter(cpp_filter)
+
+            elif filter_type == "near_collective":
+                cpp_filter = CppNearCollectiveFilterConfig()
+                cpp_filter.entity = convert_entity_ref(filter_config.target)
+                cpp_filter.collective = filter_config.collective
+                cpp_filter.radius = filter_config.radius
+                cpp_event.add_near_collective_filter(cpp_filter)
+
+        # Convert mutations using shared utility
+        convert_mutations(
+            event.mutations,
+            cpp_event,
+            resource_name_to_id,
+            limit_name_to_resource_ids,
+            context=f"event '{event_name}'",
+            tag_name_to_id=tag_name_to_id,
+        )
+
+        cpp_events[event_name] = cpp_event
+
+    return cpp_events
+
+
 def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
     """Convert a GameConfig to a CppGameConfig."""
     if isinstance(mettagrid_config, GameConfig):
@@ -593,8 +688,7 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
         del game_cpp_params["params"]
     if "map_builder" in game_cpp_params:
         del game_cpp_params["map_builder"]
-
-    # Convert events to C++ format
+    # Events are converted separately below, delete from model_dump output
     if "events" in game_cpp_params:
         del game_cpp_params["events"]  # Remove the dict version, we'll add converted events
     events_cpp = {}
@@ -718,6 +812,18 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
         events_cpp[event_name] = cpp_event
 
     game_cpp_params["events"] = events_cpp
+
+    # Convert events from Python to C++
+    if game_config.events:
+        events_cpp = _convert_events(
+            game_config.events,
+            resource_name_to_id,
+            limit_name_to_resource_ids,
+            vibe_name_to_id,
+            collective_name_to_id,
+            tag_name_to_id,
+        )
+        game_cpp_params["events"] = events_cpp
 
     # Extract obs config to top level for C++ compatibility
     if "obs" in game_cpp_params:

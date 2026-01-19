@@ -28,6 +28,7 @@
 #include "objects/chest.hpp"
 #include "objects/collective.hpp"
 #include "core/aoe_helper.hpp"
+#include "handler/event_scheduler.hpp"
 #include "systems/packed_coordinate.hpp"
 
 // Forward declarations of existing C++ classes
@@ -162,6 +163,9 @@ private:
 
   // Tag index for efficient tag-based object lookup
   mettagrid::TagIndex _tag_index;
+
+  // Event scheduler for timestep-based events
+  std::unique_ptr<mettagrid::EventScheduler> _event_scheduler;
 
   // Pre-computed goal_obs tokens per agent (when enabled)
   std::vector<std::vector<PartialObservationToken>> _agent_goal_obs_tokens;

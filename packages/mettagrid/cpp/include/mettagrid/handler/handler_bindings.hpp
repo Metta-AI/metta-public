@@ -232,8 +232,16 @@ inline void bind_handler_config(py::module& m) {
           [](EventConfig& self, const TagFilterConfig& cfg) { self.filters.push_back(cfg); },
           py::arg("filter"))
       .def(
-          "add_near_filter",
-          [](EventConfig& self, const NearFilterConfig& cfg) { self.filters.push_back(cfg); },
+          "add_object_type_filter",
+          [](EventConfig& self, const ObjectTypeFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_collective_filter",
+          [](EventConfig& self, const CollectiveFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_near_collective_filter",
+          [](EventConfig& self, const NearCollectiveFilterConfig& cfg) { self.filters.push_back(cfg); },
           py::arg("filter"))
       // Add mutation methods - each type wraps into the variant
       .def(
@@ -268,7 +276,14 @@ inline void bind_handler_config(py::module& m) {
           "add_stats_mutation",
           [](EventConfig& self, const StatsMutationConfig& cfg) { self.mutations.push_back(cfg); },
           py::arg("mutation"))
-      .def_readwrite("max_targets", &EventConfig::max_targets);
+      .def(
+          "add_add_tag_mutation",
+          [](EventConfig& self, const AddTagMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_remove_tag_mutation",
+          [](EventConfig& self, const RemoveTagMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"));
 }
 
 #endif  // PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_HANDLER_BINDINGS_HPP_

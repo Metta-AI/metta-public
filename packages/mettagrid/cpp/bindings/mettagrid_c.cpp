@@ -137,11 +137,16 @@ MettaGrid::MettaGrid(const GameConfig& game_config, const py::list map, unsigned
     }
   }
 
-  // Initialize event scheduler from config
+  // Initialize event scheduler if events are configured
   if (!game_config.events.empty()) {
-    _event_scheduler = std::make_unique<mettagrid::EventScheduler>(game_config.events);
-    // Resolve collective references in event mutations
-    _event_scheduler->resolve_collectives(_collectives_by_name);
+    // Convert from shared_ptr map to value map for EventScheduler
+    std::map<std::string, mettagrid::EventConfig> events_by_value;
+    for (const auto& [name, event_ptr] : game_config.events) {
+      if (event_ptr) {
+        events_by_value[name] = *event_ptr;
+      }
+    }
+    _event_scheduler = std::make_unique<mettagrid::EventScheduler>(events_by_value, _collectives_by_name);
   }
 
   // Pre-compute goal_obs tokens for each agent
@@ -512,21 +517,19 @@ void MettaGrid::_step() {
   current_step++;
 
   // Process timestep-based events
-  if (_event_scheduler && _event_scheduler->has_events()) {
-    _event_scheduler->process_timestep(current_step, [this]() -> std::vector<HasInventory*> {
+  if (_event_scheduler) {
+    // Provide a function to get all grid objects as potential targets
+    auto get_targets = [this]() -> std::vector<HasInventory*> {
       std::vector<HasInventory*> targets;
-      targets.reserve(_grid->objects.size());
       for (unsigned int obj_id = 1; obj_id < _grid->objects.size(); obj_id++) {
         auto* obj = _grid->object(obj_id);
-        if (obj != nullptr) {
-          // All GridObjects inherit from HasInventory via Alignable
-          if (auto* has_inv = dynamic_cast<HasInventory*>(obj)) {
-            targets.push_back(has_inv);
-          }
+        if (obj) {
+          targets.push_back(obj);
         }
       }
       return targets;
-    });
+    };
+    _event_scheduler->process_timestep(current_step, get_targets, _tag_index);
   }
 
   // Create and shuffle agent indices for randomized action order
