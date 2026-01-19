@@ -497,19 +497,21 @@ proc drawGrid*() =
 
 proc getAoeRange(typeName: string): int =
   ## Get max AOE range for an object type from config. Returns 0 if no AOE.
-  if typeName == "agent":
-    return 0  # Agents are stored under game.agent, not game.objects, and don't emit AOE.
   if replay.isNil or replay.mgConfig.isNil:
     return 0
   if "game" notin replay.mgConfig:
     return 0
   let game = replay.mgConfig["game"]
-  if "objects" notin game:
+  # Get the config for this type - agents are under game.agent, objects under game.objects.
+  var objConfig: JsonNode = nil
+  if typeName == "agent":
+    if "agent" in game:
+      objConfig = game["agent"]
+  else:
+    if "objects" in game and typeName in game["objects"]:
+      objConfig = game["objects"][typeName]
+  if objConfig.isNil:
     return 0
-  let objects = game["objects"]
-  if typeName notin objects:
-    return 0
-  let objConfig = objects[typeName]
   if "aoes" notin objConfig or objConfig["aoes"].kind != JArray:
     return 0
   var maxRange = 0
@@ -588,7 +590,14 @@ proc drawPlannedPath*() =
   ## Only show paths when in realtime mode and viewing the latest step.
   if playMode != Realtime or step != replay.maxSteps - 1:
     return
-  for agentId, pathActions in agentPaths:
+  # Copy keys to avoid iteration issues if table is modified elsewhere.
+  var agentIds: seq[int] = @[]
+  for agentId in agentPaths.keys:
+    agentIds.add(agentId)
+  for agentId in agentIds:
+    if not agentPaths.hasKey(agentId):
+      continue
+    let pathActions = agentPaths[agentId]
     if pathActions.len == 0:
       continue
 
@@ -596,7 +605,9 @@ proc drawPlannedPath*() =
     let agent = getAgentById(agentId)
     var currentPos = agent.location.at(step).xy
 
-    for action in pathActions:
+    let numActions = pathActions.len
+    for i in 0 ..< numActions:
+      let action = pathActions[i]
       if action.kind != Move:
         continue
       # Draw arrow from current position to target position.
@@ -626,7 +637,8 @@ proc drawPlannedPath*() =
     # Draw final queued objective.
     if agentObjectives.hasKey(agentId):
       let objectives = agentObjectives[agentId]
-      if objectives.len > 0:
+      let numObjectives = objectives.len
+      if numObjectives > 0:
         let objective = objectives[^1]
         if objective.kind in {Move, Bump}:
           px.drawSprite(
@@ -635,7 +647,8 @@ proc drawPlannedPath*() =
           )
 
       # Draw approach arrows for bump objectives.
-      for objective in objectives:
+      for j in 0 ..< numObjectives:
+        let objective = objectives[j]
         if objective.kind == Bump and (objective.approachDir.x != 0 or objective.approachDir.y != 0):
           let approachPos = ivec2(objective.pos.x + objective.approachDir.x, objective.pos.y + objective.approachDir.y)
           let offset = vec2(-objective.approachDir.x.float32 * 0.35, -objective.approachDir.y.float32 * 0.35)

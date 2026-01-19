@@ -125,18 +125,22 @@ proc getCollectiveName(collectiveId: int): string =
   return ""
 
 proc getAoeConfigs(typeName: string): JsonNode =
-  ## Get the AOE configs array for an object type. Returns nil if no AOEs.
+  ## Get the AOE configs array for an object type or agent. Returns nil if no AOEs.
   if replay.isNil or replay.mgConfig.isNil:
     return nil
   if "game" notin replay.mgConfig:
     return nil
   let game = replay.mgConfig["game"]
-  if "objects" notin game:
+  # Get the config for this type - agents are under game.agent, objects under game.objects.
+  var objConfig: JsonNode = nil
+  if typeName == "agent":
+    if "agent" in game:
+      objConfig = game["agent"]
+  else:
+    if "objects" in game and typeName in game["objects"]:
+      objConfig = game["objects"][typeName]
+  if objConfig.isNil:
     return nil
-  let objects = game["objects"]
-  if typeName notin objects:
-    return nil
-  let objConfig = objects[typeName]
   if "aoes" notin objConfig or objConfig["aoes"].kind != JArray or objConfig["aoes"].len == 0:
     return nil
   return objConfig["aoes"]
@@ -192,7 +196,7 @@ type
     filters*: JsonNode
 
 proc getAoeSourcesAffectingAgent(agent: Entity): seq[AoeSourceEffect] =
-  ## Find all AOE sources that affect this agent.
+  ## Find all AOE sources (objects and agents) that affect this agent.
   result = @[]
   if replay.isNil:
     return
@@ -200,8 +204,6 @@ proc getAoeSourcesAffectingAgent(agent: Entity): seq[AoeSourceEffect] =
   let numObjects = replay.objects.len
   for i in 0 ..< numObjects:
     let obj = replay.objects[i]
-    if obj.isAgent:
-      continue
     let aoeConfigs = getAoeConfigs(obj.typeName)
     if aoeConfigs.isNil:
       continue
@@ -223,6 +225,13 @@ proc getAoeSourcesAffectingAgent(agent: Entity): seq[AoeSourceEffect] =
         continue
       if distance > aoeRange:
         continue
+      # Check effect_self - skip if this is the same agent and effect_self is false
+      if obj.id == agent.id:
+        var effectSelf = false
+        if "effect_self" in aoeConfig and aoeConfig["effect_self"].kind == JBool:
+          effectSelf = aoeConfig["effect_self"].getBool
+        if not effectSelf:
+          continue
       # Get filter settings
       var filters: JsonNode = nil
       if "filters" in aoeConfig and aoeConfig["filters"].kind == JArray:
