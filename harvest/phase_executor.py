@@ -469,11 +469,62 @@ class PhaseExecutor:
                 contents = [t.tag_name for t in tokens]
             direction_contents[direction] = contents
 
+        # Also log what's at agent's current position and raw observations
+        all_tokens_at_center = []
+        if state.parsed_tokens:
+            all_tokens_at_center = [t.tag_name for t in state.parsed_tokens.position_index.get((obs_center, obs_center), [])]
+
+        # Log observation tokens around agent (check for walls at north/east/south/west specifically)
+        obs_sample = []
+        agent_adjacent = {"north": [], "south": [], "east": [], "west": [], "center": []}
+        if obs and obs.tokens:
+            for tok in obs.tokens:
+                if tok.feature.name == "tag":
+                    col, row = tok.location
+                    tag_name = self.tag_names.get(tok.value, f"unknown_{tok.value}")
+                    # Check if this is adjacent to agent
+                    if col == obs_center and row == obs_center:
+                        agent_adjacent["center"].append(tag_name)
+                    elif col == obs_center and row == obs_center - 1:  # North
+                        agent_adjacent["north"].append(tag_name)
+                    elif col == obs_center and row == obs_center + 1:  # South
+                        agent_adjacent["south"].append(tag_name)
+                    elif col == obs_center + 1 and row == obs_center:  # East
+                        agent_adjacent["east"].append(tag_name)
+                    elif col == obs_center - 1 and row == obs_center:  # West
+                        agent_adjacent["west"].append(tag_name)
+
         self._logger.warning(
-            f"  🔍 STUCK DEBUG: safe={safe_directions}, "
-            f"north={direction_contents['north']}, south={direction_contents['south']}, "
-            f"east={direction_contents['east']}, west={direction_contents['west']}"
+            f"  🔍 STUCK DEBUG: safe={safe_directions}, world_pos=({state.row},{state.col})"
         )
+        self._logger.warning(
+            f"  🔍 PARSED: N={direction_contents['north']}, S={direction_contents['south']}, "
+            f"E={direction_contents['east']}, W={direction_contents['west']}, center={all_tokens_at_center}"
+        )
+        self._logger.warning(
+            f"  🔍 RAW OBS: N={agent_adjacent['north']}, S={agent_adjacent['south']}, "
+            f"E={agent_adjacent['east']}, W={agent_adjacent['west']}, center={agent_adjacent['center']}"
+        )
+
+        # CRITICAL BUG DETECTED: If observation shows empty cells but moves fail repeatedly,
+        # the agent's BELIEVED position doesn't match its ACTUAL simulator position.
+        # This happens when belief_conf=0.00 and position tracking has drifted.
+        #
+        # FIX: Try each direction directly with raw simulator actions, bypassing all our logic.
+        if state.nav.consecutive_failed_moves >= 10:
+            # Severe desync - try a completely raw move in any safe direction
+            self._logger.error(
+                f"  🚨 POSITION DESYNC: {state.nav.consecutive_failed_moves} failed moves with "
+                f"empty cells visible. Believed pos=({state.row},{state.col}) likely wrong. "
+                f"Using RAW actions to break desync."
+            )
+
+            # Try each "empty" direction from raw observation
+            for direction in ["north", "south", "east", "west"]:
+                if len(agent_adjacent[direction]) == 0:  # Truly empty in observation
+                    self._logger.warning(f"  🚨 DESYNC FIX: Trying raw move_{direction} to empty cell")
+                    # Return raw action name directly - don't use _make_move which might modify it
+                    return f"move_{direction}", f"desync_fix_{direction}"
 
         if not safe_dir_list:
             # No safe directions available
