@@ -444,6 +444,11 @@ class PhaseManager:
             state.recharge_failed_attempts = 0
         elif new_phase == HarvestPhase.ASSEMBLE:
             state.assemble_phase_start_step = state.step_count
+
+            # DON'T clear assembler position even with low confidence!
+            # The assembler position is valuable for pathfinding, and pathfinding
+            # uses obs validation anyway so it's safe to use even with drift.
+            # This matches how extractors are handled - we keep their positions.
         elif new_phase == HarvestPhase.GATHER:
             state.gather_phase_start_step = state.step_count
 

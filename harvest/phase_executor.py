@@ -1405,14 +1405,10 @@ class PhaseExecutor:
 
             # No undiscovered resources or not in GATHER - use random movement
             # Better than falling through to world-coordinate nav with wrong position
-            # EXCEPT for RECHARGE phase and ASSEMBLE phase (with resources) - let those phase handlers deal with it!
+            # EXCEPT for RECHARGE and ASSEMBLE phase (with resources) - let those phase handlers deal with it!
             if (
                 state.phase != HarvestPhase.RECHARGE
-                and not (
-                    state.phase == HarvestPhase.ASSEMBLE
-                    and state.discovery.stations.assembler is not None
-                    and self._has_all_resources(state)
-                )
+                and not (state.phase == HarvestPhase.ASSEMBLE and self._has_all_resources(state))
             ):
                 return self._immediate_observation_move(state, obs, "position_lost_no_visible_targets")
 
@@ -2427,7 +2423,7 @@ class PhaseExecutor:
 
         if obs_assembler_pos is not None and self._has_all_resources(state):
             # Assembler IS visible in observation - use observation-based movement (most reliable)
-            obs_col, obs_row = obs_assembler_pos
+            obs_row, obs_col = obs_assembler_pos  # tok.location returns (row, col)
             obs_hr = self.station_finder._obs_hr
             obs_wr = self.station_finder._obs_wr
             dr = obs_row - obs_hr
@@ -2459,9 +2455,57 @@ class PhaseExecutor:
                     direction = "west" if dc < 0 else "east"
                 return self._make_move(state, obs, direction, f"obs_navigate_to_assembler_dist_{obs_dist}")
 
-        # Assembler not visible but we have all resources
-        # Don't use systematic search - try pathfinding first!
-        # Fall through to the pathfinding code below
+        # Assembler not visible but we have all resources - GO TO MAP CENTER!
+        # The assembler is at map center, so just navigate there and we'll find it
+        if self._has_all_resources(state):
+            # Calculate map center
+            map_center_row = state.map_height // 2
+            map_center_col = state.map_width // 2
+            current_pos = (state.row, state.col)
+
+            # Check if we're close to center
+            dist_to_center = abs(current_pos[0] - map_center_row) + abs(current_pos[1] - map_center_col)
+
+            if dist_to_center > 3:
+                # Not at center yet - navigate there
+                self._logger.info(
+                    f"  🎯 GOING TO CENTER: Have resources, navigating to map center ({map_center_row}, {map_center_col}), "
+                    f"dist={dist_to_center}"
+                )
+                # DON'T clear assembler position - that causes phase manager to revert to GATHER!
+                # Just navigate to center and we'll rediscover it when we get there
+
+                # Navigate to center
+                action_obj = self.pathfinding_manager.navigate_to_position(
+                    state, (map_center_row, map_center_col), reach_adjacent=False, obs=obs
+                )
+                if action_obj:
+                    return action_obj.name, f"navigate_to_center_to_craft_dist_{dist_to_center}"
+                else:
+                    # Pathfinding failed - use compass navigation to move toward center
+                    current_pos = (state.row, state.col)
+                    dr_to_center = map_center_row - current_pos[0]
+                    dc_to_center = map_center_col - current_pos[1]
+
+                    # Pick direction toward center, alternating for variety
+                    prefer_vertical = state.step_count % 2 == 0
+                    if prefer_vertical and dr_to_center != 0:
+                        direction = "south" if dr_to_center > 0 else "north"
+                    elif not prefer_vertical and dc_to_center != 0:
+                        direction = "east" if dc_to_center > 0 else "west"
+                    elif dr_to_center != 0:
+                        direction = "south" if dr_to_center > 0 else "north"
+                    else:
+                        direction = "east" if dc_to_center > 0 else "west"
+
+                    self._logger.warning(
+                        f"  🧭 PATH BLOCKED, COMPASS TO CENTER: Moving {direction} toward ({map_center_row}, {map_center_col}), dist={dist_to_center}"
+                    )
+                    return self._make_move(state, obs, direction, f"compass_to_center_{direction}")
+            else:
+                # At center but don't see assembler - search locally
+                self._logger.info(f"  🔍 AT CENTER: Close to center (dist={dist_to_center}), searching for assembler")
+                return self._systematic_search_pattern(state, obs, "searching_at_center_for_assembler")
 
         # Check if we're in the craft queue
         in_queue = any(entry.agent_id == state.agent_id for entry in state.craft_queue)
@@ -2525,7 +2569,7 @@ class PhaseExecutor:
         obs_assembler_pos = self._find_assembler_obs_relative(obs)
 
         if obs_assembler_pos is not None:
-            obs_col, obs_row = obs_assembler_pos
+            obs_row, obs_col = obs_assembler_pos  # tok.location returns (row, col)
             # Calculate relative position from observation center (agent is at center)
             # Observation half-radii are stored in station_finder
             obs_hr = self.station_finder._obs_hr
@@ -2671,31 +2715,56 @@ class PhaseExecutor:
                 return action_name, f"navigate_to_assembler_{assembler_pos}"
             else:
                 self._logger.warning(
-                    f"  🚫 PATH BLOCKED: Assembler at {assembler_pos} unreachable, clearing map and moving"
+                    f"  🚫 PATH BLOCKED: Assembler at {assembler_pos} unreachable - stored position likely wrong"
                 )
 
-                # Clear map in radius around assembler (corrupted by position drift)
-                clear_radius = 5
-                cleared_count = 0
-                for dr in range(-clear_radius, clear_radius + 1):
-                    for dc in range(-clear_radius, clear_radius + 1):
-                        check_r, check_c = assembler_pos[0] + dr, assembler_pos[1] + dc
-                        if 0 <= check_r < state.map_height and 0 <= check_c < state.map_width:
-                            if self.map_manager.grid[check_r][check_c] == MapCellType.WALL:
-                                # Reset corrupted walls to FREE so pathfinding can try again
-                                self.map_manager.grid[check_r][check_c] = MapCellType.FREE
-                                cleared_count += 1
+                # Track consecutive pathfinding failures
+                if not hasattr(state, 'assembler_path_failures'):
+                    state.assembler_path_failures = 0
+                state.assembler_path_failures += 1
 
-                if cleared_count > 0:
-                    self._logger.info(f"  🗺️  Cleared {cleared_count} corrupted cells around assembler")
+                # Pathfinding failed - navigate to MAP CENTER where assembler is located
+                # Assembler is always near center in machina missions
+                center_r = state.map_height // 2
+                center_c = state.map_width // 2
 
-                # Pathfinding failed - use observation-based movement (same as chest delivery!)
-                # Position is unreliable so just move randomly until we see the assembler
-                self._logger.warning(
-                    f"  🔍 PATHFINDING FAILED: Using observation-based movement to find assembler"
-                )
-                action_name, reason = self._immediate_observation_move(state, obs, "assembler_path_blocked")
-                return action_name, reason
+                # Reset position confidence to allow fresh triangulation
+                if state.belief:
+                    old_conf = state.belief.position.confidence
+                    state.belief.position.confidence = 0.0
+                    self._logger.warning(
+                        f"  🔄 RESET POSITION: Confidence {old_conf:.2f} → 0.0 to retrigger triangulation"
+                    )
+
+                # Calculate direction toward center
+                dr_to_center = center_r - current_pos[0]
+                dc_to_center = center_c - current_pos[1]
+                dist_to_center = abs(dr_to_center) + abs(dc_to_center)
+
+                # If far from center (>20 cells), use compass navigation
+                if dist_to_center > 20:
+                    # Pick direction toward center, alternating for variety
+                    prefer_vertical = state.step_count % 2 == 0
+                    if prefer_vertical and dr_to_center != 0:
+                        direction = "south" if dr_to_center > 0 else "north"
+                    elif not prefer_vertical and dc_to_center != 0:
+                        direction = "east" if dc_to_center > 0 else "west"
+                    elif dr_to_center != 0:
+                        direction = "south" if dr_to_center > 0 else "north"
+                    else:
+                        direction = "east" if dc_to_center > 0 else "west"
+
+                    self._logger.warning(
+                        f"  🧭 COMPASS TO CENTER: Moving {direction} toward map center ({center_r}, {center_c}), "
+                        f"dist≈{dist_to_center}, failure #{state.assembler_path_failures}"
+                    )
+                    return self._make_move(state, obs, direction, f"compass_to_center_{direction}")
+                else:
+                    # Near center - use systematic visual search
+                    self._logger.warning(
+                        f"  🔍 NEAR CENTER: Systematic search for assembler (dist≈{dist_to_center})"
+                    )
+                    return self._systematic_search_pattern(state, obs, "visual_search_near_center")
         else:
             # Can't find assembler - explore
             target = self.pathfinding_manager.find_exploration_target(state, self.map_manager, self.exploration_manager)

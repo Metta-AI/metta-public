@@ -406,13 +406,27 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             else:
                 # Good match - position seems correct, maintain or slightly boost confidence
                 if matches >= PositionValidationThresholds.MIN_WALLS_TO_CHECK:
-                    state.belief.position.confidence = min(
-                        1.0, state.belief.position.confidence * PositionValidationThresholds.CONFIDENCE_BOOST
-                    )
-                    self._logger.debug(
-                        f"  ✅ Position validated: {matches}/{total_walls_checked} walls match, "
-                        f"conf={state.belief.position.confidence:.2f}"
-                    )
+                    match_ratio = matches / total_walls_checked if total_walls_checked > 0 else 0.0
+
+                    # If confidence is near 0 but walls match well, bootstrap from wall evidence
+                    # This fixes the "0.0 * 1.05 = 0.0" problem when position tracking is lost
+                    if state.belief.position.confidence < 0.01 and match_ratio >= 0.80:
+                        # Strong wall match - bootstrap confidence based on match quality
+                        # 80% match → 0.30 confidence, 100% match → 0.50 confidence
+                        state.belief.position.confidence = 0.30 + (match_ratio - 0.80) * 1.0
+                        self._logger.info(
+                            f"  🔄 CONFIDENCE BOOTSTRAP: {matches}/{total_walls_checked} walls match ({match_ratio:.0%}), "
+                            f"bootstrapping conf from 0.00 to {state.belief.position.confidence:.2f}"
+                        )
+                    else:
+                        # Normal confidence boost via multiplication
+                        state.belief.position.confidence = min(
+                            1.0, state.belief.position.confidence * PositionValidationThresholds.CONFIDENCE_BOOST
+                        )
+                        self._logger.debug(
+                            f"  ✅ Position validated: {matches}/{total_walls_checked} walls match, "
+                            f"conf={state.belief.position.confidence:.2f}"
+                        )
 
     def _extract_triangulation_landmarks(self, state: HarvestState) -> list[LandmarkObservation]:
         """Extract landmark observations for particle filter update.
