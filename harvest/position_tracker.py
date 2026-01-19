@@ -222,46 +222,79 @@ class PositionTracker:
 
         return False
 
-    def _verify_with_observation(self, state: HarvestState) -> bool:
-        """Verify move by checking if observation changed.
+    def detect_position_change_from_obs(
+        self,
+        state: HarvestState,
+        tag_names: dict[int, str],
+    ) -> tuple[int, int]:
+        """Detect position change by observing wall shifts in observation window.
 
-        The 11x11 observation window is ground truth. If the content changed
-        significantly between steps, the agent must have moved.
+        When agent moves north, walls shift DOWN in observation (row increases).
+        When agent moves east, walls shift LEFT in observation (col decreases).
 
         Args:
             state: Agent state
+            tag_names: Tag ID to name mapping
 
         Returns:
-            True if observation changed (move succeeded)
+            (dr, dc) delta from previous position, or (0, 0) if no movement detected
         """
         if not state.current_obs or not state.current_obs.tokens:
-            return False
+            return (0, 0)
 
-        # Count walls in current observation
-        current_walls = 0
+        # Build map of current wall positions in observation
+        current_walls = set()
         for tok in state.current_obs.tokens:
             if tok.feature.name == "tag":
-                # Don't need to check actual tag value - just count tokens
-                current_walls += 1
+                col, row = tok.location
+                tag = tag_names.get(tok.value, "").lower()
+                if "wall" in tag:
+                    current_walls.add((row, col))
 
-        # If we don't have previous observation hash, assume move succeeded
-        # (first step or observation tracking reset)
-        if not hasattr(state.nav, 'prev_obs_token_count'):
-            state.nav.prev_obs_token_count = current_walls
-            self._logger.debug("  POSITION: No previous observation, assuming move succeeded")
-            return True
+        # First observation - no previous to compare
+        if not hasattr(state.nav, 'prev_obs_walls'):
+            state.nav.prev_obs_walls = current_walls
+            return (0, 0)
 
-        # If token count changed by more than 2, observation definitely changed
-        # (agent moved to a different area)
-        delta = abs(current_walls - state.nav.prev_obs_token_count)
-        state.nav.prev_obs_token_count = current_walls
+        # Try to match walls to previous observation with shifts
+        # If agent moved north (world row decreased), walls shift down (obs row increased)
+        # If agent moved south (world row increased), walls shift up (obs row decreased)
+        # If agent moved east (world col increased), walls shift left (obs col decreased)
+        # If agent moved west (world col decreased), walls shift right (obs col increased)
 
-        if delta >= 2:
-            self._logger.debug(f"  POSITION: Observation changed ({delta} tokens), move VERIFIED")
-            return True
+        best_match = 0
+        best_delta = (0, 0)
 
-        # Small or no change - fall through to energy/landmark verification
-        return False
+        for dr_world in [-1, 0, 1]:  # World row delta
+            for dc_world in [-1, 0, 1]:  # World col delta
+                # Observation shifts opposite to world movement
+                dr_obs = -dr_world
+                dc_obs = -dc_world
+
+                # Count how many walls match with this shift
+                matches = 0
+                for (prev_r, prev_c) in state.nav.prev_obs_walls:
+                    shifted_r = prev_r + dr_obs
+                    shifted_c = prev_c + dc_obs
+                    if (shifted_r, shifted_c) in current_walls:
+                        matches += 1
+
+                if matches > best_match:
+                    best_match = matches
+                    best_delta = (dr_world, dc_world)
+
+        # Update previous walls for next comparison
+        state.nav.prev_obs_walls = current_walls
+
+        if best_match >= 3:  # Need at least 3 matching walls to be confident
+            if best_delta != (0, 0):
+                self._logger.debug(
+                    f"  OBSERVATION TRACKING: Detected move {best_delta} ({best_match} wall matches)"
+                )
+            return best_delta
+        else:
+            # Not enough matching walls - can't determine movement
+            return (0, 0)
 
     def _verify_with_landmarks(
         self,

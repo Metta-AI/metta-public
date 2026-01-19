@@ -1354,29 +1354,28 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                             f"(uncertainty={uncertainty:.1f})"
                         )
                 else:
-                    # Use dead reckoning with move verification
-                    # Only update position if move likely succeeded
-                    move_succeeded = self.position_tracker.verify_move(state, direction, move_deltas)
+                    # Use OBSERVATION-BASED tracking - detect position change by wall shifts
+                    # This is ground truth: walls in observation ACTUALLY shifted
+                    dr_detected, dc_detected = self.position_tracker.detect_position_change_from_obs(
+                        state, self._tag_names
+                    )
 
-                    if move_succeeded:
+                    if dr_detected != 0 or dc_detected != 0:
                         old_pos = (state.row, state.col)
-                        state.row += dr
-                        state.col += dc
+                        state.row += dr_detected
+                        state.col += dc_detected
 
                         # Clamp to bounds
                         state.row = max(0, min(state.map_height - 1, state.row))
                         state.col = max(0, min(state.map_width - 1, state.col))
 
-                        if (state.row, state.col) != old_pos:
-                            self._logger.debug(
-                                f"  DEAD RECKONING: Position {old_pos} → ({state.row}, {state.col}) "
-                                f"(move verified, no triangulation)"
-                            )
-                    else:
-                        # Move failed - hold position
                         self._logger.debug(
-                            f"  DEAD RECKONING: Move {direction} FAILED - holding position ({state.row}, {state.col})"
+                            f"  OBSERVATION TRACKING: Position {old_pos} → ({state.row}, {state.col})"
                         )
+                    else:
+                        # No movement detected in observation - hold position
+                        self._logger.debug(f"  OBSERVATION TRACKING: No movement detected, holding position")
+
                     state.steps_since_last_triangulation += 1
 
         return triangulated
