@@ -34,15 +34,18 @@ class PathfindingManager:
         self,
         logger,
         move_deltas: dict[str, tuple[int, int]],
+        tag_names: dict[int, str] | None = None,
     ):
         """Initialize pathfinding manager.
 
         Args:
             logger: Logger instance
             move_deltas: Direction to (row, col) delta mapping
+            tag_names: Mapping of tag IDs to tag names (for obstacle detection)
         """
         self._logger = logger
         self._move_deltas = move_deltas
+        self._tag_names = tag_names or {}
 
     def find_path_to_goal(
         self,
@@ -355,8 +358,7 @@ class PathfindingManager:
 
         # Use OBSERVATION to pick safe move towards target
         if obs:
-            tag_names = getattr(state, 'tag_names', {})
-            safe_directions = self._get_safe_directions_from_obs(obs, tag_names)
+            safe_directions = self._get_safe_directions_from_obs(obs, self._tag_names)
 
             if not any(safe_directions.values()):
                 self._logger.debug(f"  🚫 NAV: No safe directions in observation")
@@ -406,6 +408,10 @@ class PathfindingManager:
                         tag = tag_names.get(tok.value, "").lower()
                         # Walls block movement
                         if "wall" in tag:
+                            safe[direction] = False
+                            break
+                        # Other agents block movement (collision)
+                        if "agent" in tag:
                             safe[direction] = False
                             break
                         # Extractors and stations also block movement

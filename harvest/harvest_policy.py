@@ -213,8 +213,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         )
         self.use_particle_filter = False  # DISABLED: observation is ground truth, no particle filter needed
 
-        # Initialize pathfinding manager
-        self.pathfinding_manager = PathfindingManager(self._logger, self._move_deltas)
+        # Initialize pathfinding manager with tag_names for obstacle detection
+        self.pathfinding_manager = PathfindingManager(self._logger, self._move_deltas, self._tag_names)
 
         # Initialize comprehensive dead-end escape manager
         self.deadend_manager = DeadEndEscapeManager(self._logger, self._move_deltas)
