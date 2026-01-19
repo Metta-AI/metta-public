@@ -421,8 +421,9 @@ class PhaseExecutor:
         impassable_keywords = ["wall", "charger", "assembler", "chest", "extractor", "agent"]
 
         # obs_r and obs_c are in standard (row, col) convention here (function params)
+        # tok.location is (row, col) format, so compare directly
         for tok in obs.tokens:
-            if tok.feature.name == "tag" and tok.location == (obs_c, obs_r):
+            if tok.feature.name == "tag" and tok.location == (obs_r, obs_c):
                 tag_name = self.tag_names.get(tok.value, "").lower()
                 for keyword in impassable_keywords:
                     if keyword in tag_name:
