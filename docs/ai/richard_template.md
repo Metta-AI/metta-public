@@ -1,104 +1,133 @@
-# Richard Higgins - Candidate Codex slash commands (workspace/metta)
+# Richard Higgins - Template command candidates (dummyspace/metta)
 
-These templates are distilled from Codex CLI session logs for `/Users/relh/Code/workspace/metta`. They are phrased as
-candidate slash commands with parameter placeholders so they can be turned into skills/commands later.
+Source notes:
+- Logs scanned: ~/.codex/sessions/2025 and ~/.codex/sessions/2026
+- Workspace filter: /Users/relh/Code/dummyspace/metta
+- Prompts observed: 1452 across 199 session files (user prompts only)
 
-## Review and PR workflow
+## Candidate skills / slash commands
 
-### /review-main
-
-- Intent: Review the diff against `main` (merge-base) and return prioritized, actionable findings.
+1) /review-main
+- Intent: Review branch changes against main with a merge-base diff and return prioritized findings.
+- Typical ask: "Review the code changes against the base branch 'main'... Run git diff <merge-base> and provide prioritized, actionable findings."
 - Template:
-  "Review the code changes against the base branch 'main'. Start by finding the merge diff between the current branch
-  and main's upstream (git merge-base HEAD "$(git rev-parse --abbrev-ref "main@{upstream}")"), then run git diff against
-  that SHA. Provide prioritized, actionable findings."
-- Params: `base=main`, `paths=`, `focus=`
+  - Compute merge base when not provided: `git merge-base HEAD "$(git rev-parse --abbrev-ref "main@{u}")"`
+  - Run: `git diff <merge-base>`
+  - Output: prioritized findings, risks, and suggested fixes.
 
-### /audit-origin-main
-
-- Intent: Audit branch vs `origin/main` to ensure minimal, intentional changes; call out extra files or drift.
+2) /pr-summary
+- Intent: Audit branch vs main and write a short PR summary (what changed, why, tests, risks).
+- Typical ask: "Can you audit our branch vs main and write a PR summary for us?"
 - Template:
-  "Audit our branch compared to origin/main. Identify anything unnecessary or unrelated, and suggest cleanups to reduce
-  the diff while keeping required behavior."
-- Params: `paths=`, `keep=`
+  - Summarize scope, key files, and behavior changes.
+  - Note tests run or recommend targeted tests.
 
-### /pr-summary
-
-- Intent: Generate a clear PR summary from the current diff.
+3) /merge-conflicts
+- Intent: Resolve merge conflicts (often after main updates), preserve main where required, explain key resolutions.
+- Typical ask: "Can you resolve the merge conflicts... and explain what the diff is about?"
 - Template:
-  "Write a clear PR summary for the current branch vs main. Include the why, key changes, and any notable risks."
-- Params: `base=main`, `format=bullets|paragraph`
+  - Resolve conflicts, highlight any non-trivial decisions.
+  - Provide a short explanation of the final shape.
 
-### /graphite-stack
-
-- Intent: Split current branch into a Graphite stack and draft titles/descriptions.
+4) /lint-fix
+- Intent: Run lint auto-fix and address remaining issues.
+- Typical ask: "Can you run metta lint --fix and address the issues?"
 - Template:
-  "Split this branch into a stacked PR series (Graphite). Propose the stack boundaries, then set titles and PR
-  descriptions for each."
-- Params: `count=`, `theme=`, `base=main`
+  - Run: `metta lint --fix`
+  - Fix any remaining lint errors and summarize changes.
 
-## CI, lint, and tests
-
-### /check-ci
-
-- Intent: Check CI status (gh/gt), summarize failures, and optionally fix.
+5) /run-and-triage
+- Intent: Run one or more commands and report errors/root cause (often training or eval).
+- Typical ask: "Run ./devops/run.sh train ... and tell me what errors you see."
 - Template:
-  "Use gh/gt to check CI for the current PR/branch. Summarize failing jobs and fix the root cause(s) if possible."
-- Params: `pr=`, `fix=true|false`
+  - Execute the provided command(s).
+  - Summarize failures, point to offending files, propose fixes.
 
-### /lint-fix
-
-- Intent: Run lint autofix and address remaining issues.
+6) /checkpoint-find
+- Intent: Locate a checkpoint for a run id and provide the next command to use it.
+- Typical ask: "Investigate this run and find a checkpoint for it; I think they save every N."
 - Template:
-  "Run `metta lint --fix`, resolve remaining lint errors, and summarize what changed."
-- Params: `paths=`, `explain=true|false`
+  - Find latest checkpoint for a run id.
+  - Return a follow-up command (often `cogames play ...` or eval).
 
-### /pytest-debug
-
-- Intent: Run targeted tests, debug failures, and fix.
+7) /policy-play
+- Intent: Produce a working `cogames play` command for a given policy or run.
+- Typical ask: "Give me a play command for this policy."
 - Template:
-  "Run the appropriate pytest (or `metta pytest --changed`). Investigate failures, fix them, and summarize root cause
-  and resolution."
-- Params: `tests=`, `changed=true|false`
+  - Use provided policy/run id, mission, cogs, and variant to build `cogames play`.
 
-## Run / evaluate commands
+8) /sync-nim-python
+- Intent: Compare Nim vs Python scripted agent implementations and port missing behavior.
+- Typical ask: "Compare the python version with our nim version and port over any missing/different functionality."
+- Template:
+  - Enumerate functional differences.
+  - Port or align behavior and update tests/docs as needed.
 
-### /cogames-train
+## Candidate skills / slash commands (workspace/metta)
 
+Notes:
+- These were observed in `/Users/relh/Code/workspace/metta`.
+- Overlaps with the dummyspace list above are omitted here to reduce duplication.
+
+1) /audit-origin-main
+- Intent: Audit branch vs origin/main for unnecessary changes and suggest cleanups.
+- Typical ask: "Audit our branch compared to origin/main to make sure we dont have unnecessary additions."
+- Template:
+  - Run `git diff origin/main` (or merge-base as needed).
+  - Call out extraneous files/changes and propose reductions.
+
+2) /graphite-stack
+- Intent: Split the branch into a Graphite stack and draft titles/descriptions.
+- Typical ask: "Split our branch into a few separate stacked PR's a la Graphite."
+- Template:
+  - Propose stack boundaries.
+  - Create/update PR titles and descriptions.
+
+3) /check-ci
+- Intent: Use gh/gt to check CI status and summarize failures (optionally fix).
+- Typical ask: "Check CI with gh/gt and fix whatever issues you find."
+- Template:
+  - Fetch CI results for the current PR/branch.
+  - Summarize failing jobs and propose fixes.
+
+4) /pytest-debug
+- Intent: Run targeted pytest, debug failures, and fix.
+- Typical ask: "Run pytest and investigate why we aren't passing tests."
+- Template:
+  - Run `metta pytest --changed` or the requested test target.
+  - Investigate failures and summarize root cause + fix.
+
+5) /cogames-train
 - Intent: Run a quick `cogames train` for a specified mission/variants.
+- Typical ask: "Give me a full cogames train command with more missions."
 - Template:
-  "Run `uv run cogames train --mission <mission> --variant <v1> [--variant <v2> ...]` with a short timestep cap and
-  report key metrics."
-- Params: `mission=`, `variants=`, `timesteps=`
+  - Run `uv run cogames train --mission <mission> --variant <v1> ...`.
+  - Report key metrics and issues.
 
-### /cogames-play
-
+6) /cogames-play
 - Intent: Run a `cogames play` command for a specified mission/policy.
+- Typical ask: "Give me a cogames play command to run this policy."
 - Template:
-  "Run `uv run cogames play --mission <mission> --cogs <n> -p <policy>` and summarize observed behavior/issues."
-- Params: `mission=`, `cogs=`, `policy=`, `timeout=`
+  - Run `uv run cogames play --mission <mission> --cogs <n> -p <policy>`.
+  - Summarize observed behavior/issues.
 
-### /cogames-eval
-
+7) /cogames-eval
 - Intent: Run evaluation script and summarize results.
+- Typical ask: "Run run_evaluation.py for agent X and summarize the outcome."
 - Template:
-  "Run `uv run packages/cogames/scripts/run_evaluation.py --agent <agent> --cogs <n> --repeats <n>` and summarize the
-  results and any regressions."
-- Params: `agent=`, `cogs=`, `repeats=`
+  - Run `uv run packages/cogames/scripts/run_evaluation.py --agent <agent> --cogs <n> --repeats <n>`.
+  - Summarize results/regressions.
 
-### /run-recipe
-
+8) /run-recipe
 - Intent: Run a recipe via `./tools/run.py` (train/play/evaluate) and summarize outcome.
+- Typical ask: "Run ./tools/run.py <recipe>.<mode> and summarize the outcome."
 - Template:
-  "Run `uv run ./tools/run.py <recipe>.<mode> <args...>` (with a reasonable timeout) and summarize the outcome."
-- Params: `recipe=`, `mode=train|play|evaluate`, `args=`, `timeout=`
+  - Run `uv run ./tools/run.py <recipe>.<mode> <args...>` with a reasonable timeout.
+  - Summarize outcome and errors.
 
-## Merge maintenance
-
-### /resolve-merge-main
-
-- Intent: Merge/rebase `origin/main`, resolve conflicts, and preserve intended changes.
+9) /resolve-merge-main
+- Intent: Merge/rebase origin/main, resolve conflicts, and preserve intended changes.
+- Typical ask: "Merge main and resolve conflicts, keep main where possible."
 - Template:
-  "Merge/rebase origin/main, resolve conflicts by keeping main's behavior where possible while preserving our intended
-  changes, then summarize the resolutions."
-- Params: `strategy=merge|rebase`, `paths=`
+  - Merge/rebase origin/main.
+  - Resolve conflicts, explain non-trivial decisions.
