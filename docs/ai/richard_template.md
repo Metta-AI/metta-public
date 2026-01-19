@@ -65,6 +65,77 @@ Source notes:
 
 ---
 
+## Candidate skills / slash commands (workspace/metta)
+
+Notes:
+- These were observed in `/Users/relh/Code/workspace/metta`.
+- Overlaps with the dummyspace list above are omitted here to reduce duplication.
+
+1) /audit-origin-main
+- Intent: Audit branch vs origin/main for unnecessary changes and suggest cleanups.
+- Typical ask: "Audit our branch compared to origin/main to make sure we dont have unnecessary additions."
+- Template:
+  - Run `git diff origin/main` (or merge-base as needed).
+  - Call out extraneous files/changes and propose reductions.
+
+2) /graphite-stack
+- Intent: Split the branch into a Graphite stack and draft titles/descriptions.
+- Typical ask: "Split our branch into a few separate stacked PR's a la Graphite."
+- Template:
+  - Propose stack boundaries.
+  - Create/update PR titles and descriptions.
+
+3) /check-ci
+- Intent: Use gh/gt to check CI status and summarize failures (optionally fix).
+- Typical ask: "Check CI with gh/gt and fix whatever issues you find."
+- Template:
+  - Fetch CI results for the current PR/branch.
+  - Summarize failing jobs and propose fixes.
+
+4) /pytest-debug
+- Intent: Run targeted pytest, debug failures, and fix.
+- Typical ask: "Run pytest and investigate why we aren't passing tests."
+- Template:
+  - Run `metta pytest --changed` or the requested test target.
+  - Investigate failures and summarize root cause + fix.
+
+5) /cogames-train
+- Intent: Run a quick `cogames train` for a specified mission/variants.
+- Typical ask: "Give me a full cogames train command with more missions."
+- Template:
+  - Run `uv run cogames train --mission <mission> --variant <v1> ...`.
+  - Report key metrics and issues.
+
+6) /cogames-play
+- Intent: Run a `cogames play` command for a specified mission/policy.
+- Typical ask: "Give me a cogames play command to run this policy."
+- Template:
+  - Run `uv run cogames play --mission <mission> --cogs <n> -p <policy>`.
+  - Summarize observed behavior/issues.
+
+7) /cogames-eval
+- Intent: Run evaluation script and summarize results.
+- Typical ask: "Run run_evaluation.py for agent X and summarize the outcome."
+- Template:
+  - Run `uv run packages/cogames/scripts/run_evaluation.py --agent <agent> --cogs <n> --repeats <n>`.
+  - Summarize results/regressions.
+
+8) /run-recipe
+- Intent: Run a recipe via `./tools/run.py` (train/play/evaluate) and summarize outcome.
+- Typical ask: "Run ./tools/run.py <recipe>.<mode> and summarize the outcome."
+- Template:
+  - Run `uv run ./tools/run.py <recipe>.<mode> <args...>` with a reasonable timeout.
+  - Summarize outcome and errors.
+
+9) /resolve-merge-main
+- Intent: Merge/rebase origin/main, resolve conflicts, and preserve intended changes.
+- Typical ask: "Merge main and resolve conflicts, keep main where possible."
+- Template:
+  - Merge/rebase origin/main.
+  - Resolve conflicts, explain non-trivial decisions.
+
+---
+
 # Richard Higgins - template slash commands (thirdspace/metta)
 
 These are candidate slash commands derived from Codex session logs where
