@@ -62,6 +62,26 @@ bool Handler::check_filters(HasInventory* actor, HasInventory* target) const {
   return check_filters(ctx);
 }
 
+// Helper to create a filter from InnerFilterConfig
+static std::unique_ptr<Filter> create_inner_filter_handler(const InnerFilterConfig& config) {
+  return std::visit(
+      [](auto&& cfg) -> std::unique_ptr<Filter> {
+        using T = std::decay_t<decltype(cfg)>;
+        if constexpr (std::is_same_v<T, VibeFilterConfig>) {
+          return std::make_unique<VibeFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, ResourceFilterConfig>) {
+          return std::make_unique<ResourceFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, AlignmentFilterConfig>) {
+          return std::make_unique<AlignmentFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, TagFilterConfig>) {
+          return std::make_unique<TagFilter>(cfg);
+        } else {
+          return nullptr;
+        }
+      },
+      config);
+}
+
 // By using a visitor pattern here, we can keep the configs and the creation of the filters/mutations separate.
 std::unique_ptr<Filter> Handler::create_filter(const FilterConfig& config) {
   return std::visit(
@@ -75,12 +95,18 @@ std::unique_ptr<Filter> Handler::create_filter(const FilterConfig& config) {
           return std::make_unique<AlignmentFilter>(cfg);
         } else if constexpr (std::is_same_v<T, TagFilterConfig>) {
           return std::make_unique<TagFilter>(cfg);
-        } else if constexpr (std::is_same_v<T, ObjectTypeFilterConfig>) {
-          return std::make_unique<ObjectTypeFilter>(cfg);
-        } else if constexpr (std::is_same_v<T, CollectiveFilterConfig>) {
-          return std::make_unique<CollectiveFilter>(cfg);
-        } else if constexpr (std::is_same_v<T, NearCollectiveFilterConfig>) {
-          return std::make_unique<NearCollectiveFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, NearFilterConfig>) {
+          auto filter = std::make_unique<NearFilter>(cfg);
+          // Create inner filters from config
+          std::vector<std::unique_ptr<Filter>> inner_filters;
+          for (const auto& inner_cfg : cfg.inner_filters) {
+            auto inner_filter = create_inner_filter_handler(inner_cfg);
+            if (inner_filter) {
+              inner_filters.push_back(std::move(inner_filter));
+            }
+          }
+          filter->set_inner_filters(std::move(inner_filters));
+          return filter;
         } else {
           return nullptr;
         }

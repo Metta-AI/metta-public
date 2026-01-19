@@ -4,19 +4,18 @@
 
 from mettagrid.config.event_config import EventConfig, once, periodic
 from mettagrid.config.filter_config import (
-    BelongsToCollective,
-    CollectiveFilter,
-    HasTag,
-    NearCollective,
-    NearCollectiveFilter,
-    ObjectTypeFilter,
+    NearFilter,
+    TagFilter,
+    hasTag,
+    isAlignedTo,
+    isNear,
 )
 from mettagrid.config.mettagrid_config import GameConfig, MettaGridConfig
 from mettagrid.config.mutation_config import (
-    AlignToCollective,
     AlignToCollectiveMutation,
     LogStat,
     StatsMutation,
+    alignTo,
 )
 
 
@@ -51,83 +50,82 @@ class TestOnceHelper:
         assert result == [500]
 
 
-class TestObjectTypeFilter:
-    """Tests for ObjectTypeFilter configuration."""
+class TestTagFilter:
+    """Tests for TagFilter configuration."""
 
-    def test_object_type_filter_creation(self):
-        """Test creating ObjectTypeFilter directly."""
-        f = ObjectTypeFilter(tag="assembler")
-        assert f.filter_type == "object_type"
-        assert f.tag == "assembler"
+    def test_tag_filter_creation(self):
+        """Test creating TagFilter directly."""
+        f = TagFilter(name="type", value="assembler")
+        assert f.filter_type == "tag"
+        assert f.name == "type"
+        assert f.value == "assembler"
 
     def test_has_tag_helper(self):
-        """Test HasTag helper function."""
-        f = HasTag("charger")
-        assert isinstance(f, ObjectTypeFilter)
-        assert f.filter_type == "object_type"
-        assert f.tag == "charger"
+        """Test hasTag helper function."""
+        f = hasTag("type", "charger")
+        assert isinstance(f, TagFilter)
+        assert f.filter_type == "tag"
+        assert f.name == "type"
+        assert f.value == "charger"
 
-    def test_object_type_filter_serialization(self):
-        """Test ObjectTypeFilter serialization."""
-        f = ObjectTypeFilter(tag="battery_station")
+    def test_tag_filter_serialization(self):
+        """Test TagFilter serialization."""
+        f = TagFilter(name="type", value="battery_station")
         data = f.model_dump()
-        assert data["filter_type"] == "object_type"
-        assert data["tag"] == "battery_station"
+        assert data["filter_type"] == "tag"
+        assert data["name"] == "type"
+        assert data["value"] == "battery_station"
 
 
-class TestCollectiveFilter:
-    """Tests for CollectiveFilter configuration."""
+class TestIsAlignedToHelper:
+    """Tests for isAlignedTo helper function (creates TagFilter with collective)."""
 
-    def test_collective_filter_creation(self):
-        """Test creating CollectiveFilter directly."""
-        f = CollectiveFilter(collective="cogs")
-        assert f.filter_type == "collective"
-        assert f.collective == "cogs"
+    def test_is_aligned_to_creation(self):
+        """Test isAlignedTo creates TagFilter with collective name."""
+        f = isAlignedTo("cogs")
+        assert isinstance(f, TagFilter)
+        assert f.filter_type == "tag"
+        assert f.name == "collective"
+        assert f.value == "cogs"
 
-    def test_belongs_to_collective_helper(self):
-        """Test BelongsToCollective helper function."""
-        f = BelongsToCollective("clips")
-        assert isinstance(f, CollectiveFilter)
-        assert f.filter_type == "collective"
-        assert f.collective == "clips"
-
-    def test_collective_filter_serialization(self):
-        """Test CollectiveFilter serialization."""
-        f = CollectiveFilter(collective="team_red")
+    def test_is_aligned_to_serialization(self):
+        """Test isAlignedTo result serialization."""
+        f = isAlignedTo("clips")
         data = f.model_dump()
-        assert data["filter_type"] == "collective"
-        assert data["collective"] == "team_red"
+        assert data["filter_type"] == "tag"
+        assert data["name"] == "collective"
+        assert data["value"] == "clips"
 
 
-class TestNearCollectiveFilter:
-    """Tests for NearCollectiveFilter configuration."""
+class TestNearFilter:
+    """Tests for NearFilter configuration."""
 
-    def test_near_collective_filter_creation(self):
-        """Test creating NearCollectiveFilter directly."""
-        f = NearCollectiveFilter(collective="clips", radius=2)
-        assert f.filter_type == "near_collective"
-        assert f.collective == "clips"
+    def test_near_filter_creation(self):
+        """Test creating NearFilter directly."""
+        f = isNear(isAlignedTo("clips"), radius=2)
+        assert f.filter_type == "near"
+        assert len(f.inner_filters) == 1
         assert f.radius == 2
 
-    def test_near_collective_helper(self):
-        """Test NearCollective helper function."""
-        f = NearCollective("cogs", radius=3)
-        assert isinstance(f, NearCollectiveFilter)
-        assert f.filter_type == "near_collective"
-        assert f.collective == "cogs"
+    def test_is_near_helper(self):
+        """Test isNear helper function."""
+        f = isNear(isAlignedTo("cogs"), radius=3)
+        assert isinstance(f, NearFilter)
+        assert f.filter_type == "near"
+        assert len(f.inner_filters) == 1
         assert f.radius == 3
 
-    def test_near_collective_default_radius(self):
-        """Test NearCollective with default radius."""
-        f = NearCollective("team_a")
+    def test_near_filter_default_radius(self):
+        """Test isNear with default radius."""
+        f = isNear(isAlignedTo("team_a"))
         assert f.radius == 1
 
-    def test_near_collective_filter_serialization(self):
-        """Test NearCollectiveFilter serialization."""
-        f = NearCollectiveFilter(collective="team_a", radius=2)
+    def test_near_filter_serialization(self):
+        """Test NearFilter serialization."""
+        f = isNear(isAlignedTo("team_a"), radius=2)
         data = f.model_dump()
-        assert data["filter_type"] == "near_collective"
-        assert data["collective"] == "team_a"
+        assert data["filter_type"] == "near"
+        assert len(data["inner_filters"]) == 1
         assert data["radius"] == 2
 
 
@@ -142,8 +140,8 @@ class TestAlignToCollectiveMutation:
         assert m.target == "target"
 
     def test_align_to_collective_helper(self):
-        """Test AlignToCollective helper function."""
-        m = AlignToCollective("clips")
+        """Test alignTo helper function."""
+        m = alignTo("clips")
         assert isinstance(m, AlignToCollectiveMutation)
         assert m.mutation_type == "align_to_collective"
         assert m.collective == "clips"
@@ -203,7 +201,7 @@ class TestEventConfig:
         event = EventConfig(
             name="test_event",
             timesteps=[100, 200, 300],
-            filters=[HasTag("charger")],
+            filters=[hasTag("type", "charger")],
             mutations=[LogStat("event.test")],
         )
         assert event.name == "test_event"
@@ -216,8 +214,8 @@ class TestEventConfig:
         event = EventConfig(
             name="periodic_event",
             timesteps=periodic(start=0, period=100, end=500),
-            filters=[BelongsToCollective("cogs")],
-            mutations=[AlignToCollective("clips")],
+            filters=[isAlignedTo("cogs")],
+            mutations=[alignTo("clips")],
         )
         assert event.timesteps == [0, 100, 200, 300, 400, 500]
 
@@ -236,14 +234,14 @@ class TestEventConfig:
         event = EventConfig(
             name="proximity_event",
             timesteps=[50, 100],
-            filters=[NearCollective("cogs", radius=2)],
+            filters=[isNear(isAlignedTo("cogs"), radius=2)],
             mutations=[LogStat("proximity.touched")],
         )
         data = event.model_dump()
         assert data["name"] == "proximity_event"
         assert data["timesteps"] == [50, 100]
         assert len(data["filters"]) == 1
-        assert data["filters"][0]["filter_type"] == "near_collective"
+        assert data["filters"][0]["filter_type"] == "near"
         assert len(data["mutations"]) == 1
         assert data["mutations"][0]["mutation_type"] == "stats"
 
@@ -252,7 +250,7 @@ class TestEventConfig:
         event = EventConfig(
             name="test",
             timesteps=[100],
-            filters=[HasTag("agent"), BelongsToCollective("team1")],
+            filters=[hasTag("type", "agent"), isAlignedTo("team1")],
             mutations=[LogStat("test.stat")],
         )
         json_str = event.model_dump_json()
@@ -280,8 +278,8 @@ class TestEventsInGameConfig:
                 "proximity_check": EventConfig(
                     name="proximity_check",
                     timesteps=once(250),
-                    filters=[NearCollective("team_a", radius=2)],
-                    mutations=[AlignToCollective("neutral")],
+                    filters=[isNear(isAlignedTo("team_a"), radius=2)],
+                    mutations=[alignTo("neutral")],
                 ),
             },
         )
@@ -297,7 +295,7 @@ class TestEventsInGameConfig:
                 "test_event": EventConfig(
                     name="test_event",
                     timesteps=[100],
-                    filters=[HasTag("charger")],
+                    filters=[hasTag("type", "charger")],
                     mutations=[LogStat("event.test")],
                 )
             },
@@ -334,17 +332,17 @@ class TestFilterPolymorphism:
             name="mixed_filters",
             timesteps=[100],
             filters=[
-                HasTag("charger"),
-                BelongsToCollective("cogs"),
-                NearCollective("team_b", radius=2),
+                hasTag("type", "charger"),
+                isAlignedTo("cogs"),
+                isNear(isAlignedTo("team_b"), radius=2),
             ],
             mutations=[],
         )
         data = event.model_dump()
         assert len(data["filters"]) == 3
-        assert data["filters"][0]["filter_type"] == "object_type"
-        assert data["filters"][1]["filter_type"] == "collective"
-        assert data["filters"][2]["filter_type"] == "near_collective"
+        assert data["filters"][0]["filter_type"] == "tag"
+        assert data["filters"][1]["filter_type"] == "tag"  # isAlignedTo returns TagFilter
+        assert data["filters"][2]["filter_type"] == "near"
 
     def test_mixed_filters_deserialization(self):
         """Test deserialization restores correct filter types."""
@@ -352,18 +350,18 @@ class TestFilterPolymorphism:
             name="mixed_filters",
             timesteps=[100],
             filters=[
-                HasTag("charger"),
-                BelongsToCollective("cogs"),
-                NearCollective("team_a", radius=1),
+                hasTag("type", "charger"),
+                isAlignedTo("cogs"),
+                isNear(isAlignedTo("team_a"), radius=1),
             ],
             mutations=[],
         )
         json_str = event.model_dump_json()
         restored = EventConfig.model_validate_json(json_str)
         assert len(restored.filters) == 3
-        assert isinstance(restored.filters[0], ObjectTypeFilter)
-        assert isinstance(restored.filters[1], CollectiveFilter)
-        assert isinstance(restored.filters[2], NearCollectiveFilter)
+        assert isinstance(restored.filters[0], TagFilter)
+        assert isinstance(restored.filters[1], TagFilter)  # isAlignedTo returns TagFilter
+        assert isinstance(restored.filters[2], NearFilter)
 
 
 class TestMutationPolymorphism:
@@ -376,7 +374,7 @@ class TestMutationPolymorphism:
             timesteps=[100],
             filters=[],
             mutations=[
-                AlignToCollective("team_a"),
+                alignTo("team_a"),
                 LogStat("event.test", delta=5),
             ],
         )
@@ -392,7 +390,7 @@ class TestMutationPolymorphism:
             timesteps=[100],
             filters=[],
             mutations=[
-                AlignToCollective("team_a"),
+                alignTo("team_a"),
                 LogStat("event.test", delta=5),
             ],
         )

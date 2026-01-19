@@ -6,11 +6,13 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "handler/event.hpp"
 #include "handler/handler_config.hpp"
+#include "objects/collective.hpp"
 
 namespace mettagrid {
 
@@ -39,6 +41,9 @@ public:
 
   // Get event by name (for stats logging, etc.)
   Event* get_event(const std::string& name);
+
+  // Resolve collective references in all events
+  void resolve_collectives(const std::unordered_map<std::string, Collective*>& collectives_by_name);
 
   // Check if there are any events scheduled
   bool has_events() const {

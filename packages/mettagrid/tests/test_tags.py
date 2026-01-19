@@ -279,8 +279,8 @@ class TestTags:
             if token[0] in wall_locations and token[1] == tag_feature_id:
                 tag_ids_found.add(token[2])  # token[2] contains the tag ID
 
-        # Should find all 10 tags (IDs 0-9 for sorted tags)
-        assert len(tag_ids_found) == 10, f"Should find all 10 tags, found {len(tag_ids_found)}"
+        # Should find all 11 tags (10 custom + 1 auto-added type:wall)
+        assert len(tag_ids_found) == 11, f"Should find all 11 tags, found {len(tag_ids_found)}"
 
     def test_tag_id_mapping(self):
         """Test that tag names are consistently mapped to IDs."""
@@ -356,13 +356,12 @@ class TestTags:
 
         # Both should have the same tag IDs (sorted mapping)
         assert tags1 == tags2, f"Tag IDs should be consistent: {tags1} vs {tags2}"
-        # Should have exactly 2 tag IDs (alpha and beta)
-        assert len(tags1) == 2, f"Should have 2 tag IDs, got {len(tags1)}"
-        # Tag IDs should be consecutive starting from 0
-        # "alpha" < "beta" alphabetically, so alpha=0, beta=1
-        assert tags1 == {alpha_tag_value, beta_tag_value}, (
-            f"Expected tag IDs {{alpha_tag_value, beta_tag_value}}, got {tags1}"
-        )
+        # Should have exactly 3 tag IDs (alpha, beta, and auto-added type:wall)
+        assert len(tags1) == 3, f"Should have 3 tag IDs, got {len(tags1)}"
+        # Tag IDs should include alpha and beta
+        # "alpha" < "beta" < "type:wall" alphabetically
+        assert alpha_tag_value in tags1, f"Expected alpha tag in {tags1}"
+        assert beta_tag_value in tags1, f"Expected beta tag in {tags1}"
 
     def test_assembler_with_tags(self):
         """Test that assembler objects can have tags."""
@@ -689,10 +688,20 @@ def test_tag_mapping_in_id_map():
     tag_values = id_map.tag_names()
     assert isinstance(tag_values, list), "tag values should be a list of tag names"
 
-    # All unique tags sorted: ["blocking", "industrial", "machine", "mobile", "player", "solid"]
-    # IDs correspond to list indices (0-5)
-    expected_tags = ["blocking", "default_agent", "industrial", "machine", "mobile", "player", "solid"]
-    assert len(tag_values) == len(expected_tags), f"Should have {len(expected_tags)} tags, got {len(tag_values)}"
+    # All unique tags sorted (includes auto-added type:* tags for each object type)
+    # Agents get "agent" tag, walls get "type:wall", assemblers get "type:assembler"
+    expected_tags = [
+        "blocking",
+        "default_agent",
+        "industrial",
+        "machine",
+        "mobile",
+        "player",
+        "solid",
+        "type:assembler",
+        "type:wall",
+    ]
+    assert len(tag_values) == len(expected_tags), f"Should have {len(expected_tags)} tags, got {len(tag_values)}: {tag_values}"
 
     # Verify tags are sorted alphabetically with correct IDs (indices)
     for i, expected_tag in enumerate(expected_tags):
@@ -733,7 +742,7 @@ def test_tag_mapping_empty_tags():
     tag_feature_id = id_map.feature_id("tag")
     assert tag_feature_id is not None
 
-    # Now expect mapping to include the default 'wall' tag
+    # Now expect mapping to include the auto-added 'type:wall' tag
     tag_values = id_map.tag_names()
     assert isinstance(tag_values, list)
-    assert "wall" in tag_values, f"Expected default 'wall' tag. Got {tag_values}"
+    assert "type:wall" in tag_values, f"Expected auto-added 'type:wall' tag. Got {tag_values}"

@@ -54,28 +54,35 @@ inline void bind_handler_config(py::module& m) {
 
   py::class_<AlignmentFilterConfig>(m, "AlignmentFilterConfig")
       .def(py::init<>())
+      .def_readwrite("entity", &AlignmentFilterConfig::entity)
       .def_readwrite("condition", &AlignmentFilterConfig::condition);
 
   py::class_<TagFilterConfig>(m, "TagFilterConfig")
       .def(py::init<>())
       .def_readwrite("entity", &TagFilterConfig::entity)
-      .def_readwrite("required_tag_ids", &TagFilterConfig::required_tag_ids);
+      .def_readwrite("tag_id", &TagFilterConfig::tag_id);
 
-  py::class_<ObjectTypeFilterConfig>(m, "ObjectTypeFilterConfig")
+  py::class_<NearFilterConfig>(m, "NearFilterConfig")
       .def(py::init<>())
-      .def_readwrite("entity", &ObjectTypeFilterConfig::entity)
-      .def_readwrite("tag_id", &ObjectTypeFilterConfig::tag_id);
-
-  py::class_<CollectiveFilterConfig>(m, "CollectiveFilterConfig")
-      .def(py::init<>())
-      .def_readwrite("entity", &CollectiveFilterConfig::entity)
-      .def_readwrite("collective_id", &CollectiveFilterConfig::collective_id);
-
-  py::class_<NearCollectiveFilterConfig>(m, "NearCollectiveFilterConfig")
-      .def(py::init<>())
-      .def_readwrite("entity", &NearCollectiveFilterConfig::entity)
-      .def_readwrite("collective", &NearCollectiveFilterConfig::collective)
-      .def_readwrite("radius", &NearCollectiveFilterConfig::radius);
+      .def_readwrite("entity", &NearFilterConfig::entity)
+      .def_readwrite("radius", &NearFilterConfig::radius)
+      // Methods to add inner filters
+      .def(
+          "add_vibe_filter",
+          [](NearFilterConfig& self, const VibeFilterConfig& cfg) { self.inner_filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_resource_filter",
+          [](NearFilterConfig& self, const ResourceFilterConfig& cfg) { self.inner_filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_alignment_filter",
+          [](NearFilterConfig& self, const AlignmentFilterConfig& cfg) { self.inner_filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_tag_filter",
+          [](NearFilterConfig& self, const TagFilterConfig& cfg) { self.inner_filters.push_back(cfg); },
+          py::arg("filter"));
 
   // Mutation configs
   py::class_<ResourceDeltaMutationConfig>(m, "ResourceDeltaMutationConfig")
@@ -113,7 +120,8 @@ inline void bind_handler_config(py::module& m) {
 
   py::class_<AlignToCollectiveMutationConfig>(m, "AlignToCollectiveMutationConfig")
       .def(py::init<>())
-      .def_readwrite("collective_name", &AlignToCollectiveMutationConfig::collective_name);
+      .def_readwrite("collective_name", &AlignToCollectiveMutationConfig::collective_name)
+      .def_readwrite("collective_tag_id", &AlignToCollectiveMutationConfig::collective_tag_id);
 
   py::class_<StatsMutationConfig>(m, "StatsMutationConfig")
       .def(py::init<>())
@@ -145,16 +153,8 @@ inline void bind_handler_config(py::module& m) {
           [](HandlerConfig& self, const TagFilterConfig& cfg) { self.filters.push_back(cfg); },
           py::arg("filter"))
       .def(
-          "add_object_type_filter",
-          [](HandlerConfig& self, const ObjectTypeFilterConfig& cfg) { self.filters.push_back(cfg); },
-          py::arg("filter"))
-      .def(
-          "add_collective_filter",
-          [](HandlerConfig& self, const CollectiveFilterConfig& cfg) { self.filters.push_back(cfg); },
-          py::arg("filter"))
-      .def(
-          "add_near_collective_filter",
-          [](HandlerConfig& self, const NearCollectiveFilterConfig& cfg) { self.filters.push_back(cfg); },
+          "add_near_filter",
+          [](HandlerConfig& self, const NearFilterConfig& cfg) { self.filters.push_back(cfg); },
           py::arg("filter"))
       // Add mutation methods - each type wraps into the variant
       .def(
@@ -189,6 +189,68 @@ inline void bind_handler_config(py::module& m) {
           "add_stats_mutation",
           [](HandlerConfig& self, const StatsMutationConfig& cfg) { self.mutations.push_back(cfg); },
           py::arg("mutation"));
+
+  // EventConfig with methods to add filters and mutations
+  py::class_<EventConfig, std::shared_ptr<EventConfig>>(m, "EventConfig")
+      .def(py::init<>())
+      .def(py::init<const std::string&>(), py::arg("name"))
+      .def_readwrite("name", &EventConfig::name)
+      .def_readwrite("timesteps", &EventConfig::timesteps)
+      // Add filter methods - each type wraps into the variant
+      .def(
+          "add_vibe_filter",
+          [](EventConfig& self, const VibeFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_resource_filter",
+          [](EventConfig& self, const ResourceFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_alignment_filter",
+          [](EventConfig& self, const AlignmentFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_tag_filter",
+          [](EventConfig& self, const TagFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_near_filter",
+          [](EventConfig& self, const NearFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      // Add mutation methods - each type wraps into the variant
+      .def(
+          "add_resource_delta_mutation",
+          [](EventConfig& self, const ResourceDeltaMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_resource_transfer_mutation",
+          [](EventConfig& self, const ResourceTransferMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_alignment_mutation",
+          [](EventConfig& self, const AlignmentMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_freeze_mutation",
+          [](EventConfig& self, const FreezeMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_clear_inventory_mutation",
+          [](EventConfig& self, const ClearInventoryMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_attack_mutation",
+          [](EventConfig& self, const AttackMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_align_to_collective_mutation",
+          [](EventConfig& self, const AlignToCollectiveMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_stats_mutation",
+          [](EventConfig& self, const StatsMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def_readwrite("max_targets", &EventConfig::max_targets);
 }
 
 #endif  // PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_HANDLER_BINDINGS_HPP_

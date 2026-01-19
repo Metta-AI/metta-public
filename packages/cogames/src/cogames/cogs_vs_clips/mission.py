@@ -35,7 +35,7 @@ from mettagrid.config.action_config import (
     VibeTransfer,
 )
 from mettagrid.config.event_config import EventConfig, periodic
-from mettagrid.config.filter_config import BelongsToCollective, NearCollective, isNeutral
+from mettagrid.config.filter_config import isA, isAlignedTo, isNear, isNeutral
 from mettagrid.config.mettagrid_config import (
     AgentConfig,
     AgentRewards,
@@ -46,7 +46,7 @@ from mettagrid.config.mettagrid_config import (
     MettaGridConfig,
     ResourceLimitsConfig,
 )
-from mettagrid.config.mutation_config import AlignToCollective, RemoveAlignment
+from mettagrid.config.mutation_config import RemoveAlignment, alignTo
 from mettagrid.config.vibes import Vibe
 from mettagrid.map_builder.map_builder import AnyMapBuilderConfig
 
@@ -357,7 +357,7 @@ class CogsGuardMission(Config):
             objects={
                 "wall": self.wall.station_cfg(),
                 "assembler": HubConfig(map_name="assembler", team="cogs").station_cfg(),
-                "junction": JunctionConfig(map_name="charger", team="clips").station_cfg(),
+                "junction": JunctionConfig(map_name="charger").station_cfg(),
                 "chest": CogsGuardChestConfig().station_cfg(),
                 **extractor_objects,
                 **gear_objects,
@@ -381,6 +381,12 @@ class CogsGuardMission(Config):
                 "clips": CollectiveConfig(),
             },
             events={
+                "initial_clips": EventConfig(
+                    name="initial_clips",
+                    timesteps=[10],
+                    filters=[isA("junction"), isNeutral()],
+                    mutations=[alignTo("clips")],
+                ),
                 "cogs_to_neutral": EventConfig(
                     name="cogs_to_neutral",
                     timesteps=periodic(
@@ -388,7 +394,11 @@ class CogsGuardMission(Config):
                         period=self.clips_scramble_interval,
                         end=self.max_steps,
                     ),
-                    filters=[NearCollective("clips", radius=self.clips_scramble_radius), BelongsToCollective("cogs")],
+                    filters=[
+                        isA("junction"),
+                        isNear(isAlignedTo("clips"), radius=self.clips_scramble_radius),
+                        isAlignedTo("cogs"),
+                    ],
                     mutations=[RemoveAlignment()],
                 ),
                 "neutral_to_clips": EventConfig(
@@ -398,8 +408,12 @@ class CogsGuardMission(Config):
                         period=self.clips_align_interval,
                         end=self.max_steps,
                     ),
-                    filters=[NearCollective("clips", radius=self.clips_align_radius), isNeutral()],
-                    mutations=[AlignToCollective("clips")],
+                    filters=[
+                        isA("junction"),
+                        isNear(isAlignedTo("clips"), radius=self.clips_align_radius),
+                        isNeutral(),
+                    ],
+                    mutations=[alignTo("clips")],
                 ),
             },
         )

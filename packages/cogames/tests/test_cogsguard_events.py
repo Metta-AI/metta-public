@@ -3,7 +3,7 @@
 """Tests for CogsGuardMission clip takeover events.
 
 These tests verify that CogsGuardMission correctly configures the events
-for territorial expansion using NearCollective and alignment mutations.
+for territorial expansion using isNear and alignment mutations.
 """
 
 import pytest
@@ -20,23 +20,23 @@ class TestCogsGuardMissionEvents:
         env = mission.make_env()
 
         # Verify events are configured
-        assert len(env.game.events) == 2
+        assert len(env.game.events) == 3
+        assert "initial_clips" in env.game.events
         assert "cogs_to_neutral" in env.game.events
         assert "neutral_to_clips" in env.game.events
 
-        # Verify cogs_to_neutral event uses NearCollective and BelongsToCollective
+        # Verify cogs_to_neutral event uses isNear and isAlignedTo
         e1 = env.game.events["cogs_to_neutral"]
-        assert len(e1.filters) == 2
-        assert e1.filters[0].filter_type == "near_collective"
-        assert e1.filters[0].collective == "clips"
-        assert e1.filters[1].filter_type == "collective"
-        assert e1.filters[1].collective == "cogs"
+        assert len(e1.filters) == 3
+        assert e1.filters[0].filter_type == "tag"  # isA("junction")
+        assert e1.filters[1].filter_type == "near"  # isNear(isAlignedTo("clips"))
+        assert e1.filters[2].filter_type == "tag"  # isAlignedTo("cogs")
         assert e1.mutations[0].mutation_type == "alignment"
 
         # Verify neutral_to_clips event
         e2 = env.game.events["neutral_to_clips"]
-        assert e2.filters[0].filter_type == "near_collective"
-        assert e2.filters[0].collective == "clips"
+        assert e2.filters[0].filter_type == "tag"  # isA("junction")
+        assert e2.filters[1].filter_type == "near"  # isNear(isAlignedTo("clips"))
         assert e2.mutations[0].mutation_type == "align_to_collective"
         assert e2.mutations[0].collective == "clips"
 
@@ -74,23 +74,22 @@ class TestCogsGuardMissionEvents:
         restored = MettaGridConfig.model_validate_json(json_str)
 
         # Verify events are preserved
-        assert len(restored.game.events) == 2
+        assert len(restored.game.events) == 3
 
         # Verify cogs_to_neutral event (scramble_interval=50)
         e1 = restored.game.events["cogs_to_neutral"]
         assert e1.timesteps == [50, 100, 150, 200]
-        assert len(e1.filters) == 2
-        assert e1.filters[0].filter_type == "near_collective"
-        assert e1.filters[0].collective == "clips"
-        assert e1.filters[1].filter_type == "collective"
-        assert e1.filters[1].collective == "cogs"
+        assert len(e1.filters) == 3
+        assert e1.filters[0].filter_type == "tag"  # isA("junction")
+        assert e1.filters[1].filter_type == "near"  # isNear(isAlignedTo("clips"))
+        assert e1.filters[2].filter_type == "tag"  # isAlignedTo("cogs")
 
         # Verify neutral_to_clips event (align_interval=100)
         e2 = restored.game.events["neutral_to_clips"]
         assert e2.timesteps == [100, 200]
-        assert e2.filters[0].filter_type == "near_collective"
-        assert e2.filters[0].collective == "clips"
-        assert e2.filters[0].radius == 10  # default clips_align_radius
+        assert e2.filters[0].filter_type == "tag"  # isA("junction")
+        assert e2.filters[1].filter_type == "near"  # isNear(isAlignedTo("clips"))
+        assert e2.filters[1].radius == 10  # default clips_align_radius
 
 
 if __name__ == "__main__":

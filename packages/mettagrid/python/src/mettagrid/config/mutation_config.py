@@ -289,7 +289,7 @@ def ActorCollectiveUpdate(deltas: dict[str, int]) -> ResourceDeltaMutation:
     return ResourceDeltaMutation(target=EntityTarget.ACTOR_COLLECTIVE, deltas=deltas)
 
 
-def AlignToCollective(collective: str) -> AlignToCollectiveMutation:
+def alignTo(collective: str) -> AlignToCollectiveMutation:
     """Mutation: align target to a specific collective by name.
 
     Args:

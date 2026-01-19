@@ -210,9 +210,10 @@ class GridObjectConfig(Config):
             self.map_name = self.name
         if not self.render_name:
             self.render_name = self.name
-        # If no tags, inject a default kind tag so the object is visible in observations
-        if not self.tags:
-            self.tags = [self.render_name]
+        # Add type tag if not already present (avoid duplicates on model_copy)
+        type_tag = "type:" + self.name
+        if type_tag not in self.tags:
+            self.tags = self.tags + [type_tag]
         # Add collective tag if collective is set
         if self.collective:
             collective_tag = f"collective:{self.collective}"

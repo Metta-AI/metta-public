@@ -137,6 +137,13 @@ MettaGrid::MettaGrid(const GameConfig& game_config, const py::list map, unsigned
     }
   }
 
+  // Initialize event scheduler from config
+  if (!game_config.events.empty()) {
+    _event_scheduler = std::make_unique<mettagrid::EventScheduler>(game_config.events);
+    // Resolve collective references in event mutations
+    _event_scheduler->resolve_collectives(_collectives_by_name);
+  }
+
   // Pre-compute goal_obs tokens for each agent
   if (_global_obs_config.goal_obs) {
     _agent_goal_obs_tokens.resize(_agents.size());
@@ -500,6 +507,24 @@ void MettaGrid::_step() {
 
   // Increment timestep and process events
   current_step++;
+
+  // Process timestep-based events
+  if (_event_scheduler && _event_scheduler->has_events()) {
+    _event_scheduler->process_timestep(current_step, [this]() -> std::vector<HasInventory*> {
+      std::vector<HasInventory*> targets;
+      targets.reserve(_grid->objects.size());
+      for (unsigned int obj_id = 1; obj_id < _grid->objects.size(); obj_id++) {
+        auto* obj = _grid->object(obj_id);
+        if (obj != nullptr) {
+          // All GridObjects inherit from HasInventory via Alignable
+          if (auto* has_inv = dynamic_cast<HasInventory*>(obj)) {
+            targets.push_back(has_inv);
+          }
+        }
+      }
+      return targets;
+    });
+  }
 
   // Create and shuffle agent indices for randomized action order
   std::vector<size_t> agent_indices(_agents.size());

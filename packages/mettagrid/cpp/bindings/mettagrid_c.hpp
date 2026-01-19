@@ -22,6 +22,7 @@
 #include "config/mettagrid_config.hpp"
 #include "core/grid_object.hpp"
 #include "core/types.hpp"
+#include "handler/event_scheduler.hpp"
 #include "objects/assembler.hpp"
 #include "objects/chest.hpp"
 #include "objects/collective.hpp"
@@ -148,6 +149,7 @@ private:
 
   // Global systems
   std::unique_ptr<mettagrid::AOEEffectGrid> _aoe_grid;
+  std::unique_ptr<mettagrid::EventScheduler> _event_scheduler;
 
   // Collective objects - owned by MettaGrid
   std::vector<std::unique_ptr<Collective>> _collectives;

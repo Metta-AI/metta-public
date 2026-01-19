@@ -138,6 +138,15 @@ public:
     // Align to the resolved collective
     if (_resolved_collective != nullptr) {
       target_obj->setCollective(_resolved_collective);
+
+      // Add collective tag to object's tag_ids so TagFilter can find it
+      if (_config.collective_tag_id >= 0) {
+        // Check if tag already exists before adding
+        auto& tags = target_obj->tag_ids;
+        if (std::find(tags.begin(), tags.end(), _config.collective_tag_id) == tags.end()) {
+          tags.push_back(_config.collective_tag_id);
+        }
+      }
     }
   }
 

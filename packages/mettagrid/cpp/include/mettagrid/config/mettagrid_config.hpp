@@ -4,6 +4,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -11,6 +12,7 @@
 
 #include "config/observation_features.hpp"
 #include "core/types.hpp"
+#include "handler/handler_config.hpp"
 #include "objects/collective_config.hpp"
 
 // Forward declarations
@@ -44,6 +46,9 @@ struct GameConfig {
 
   // Collective configurations - maps collective name to config
   std::unordered_map<std::string, std::shared_ptr<CollectiveConfig>> collectives;
+
+  // Event configurations - maps event name to config
+  std::map<std::string, mettagrid::EventConfig> events;
 
   // FEATURE FLAGS
   bool protocol_details_obs = true;
@@ -93,6 +98,9 @@ inline void bind_game_config(py::module& m) {
                     // Collectives
                     const std::unordered_map<std::string, std::shared_ptr<CollectiveConfig>>&,
 
+                    // Events
+                    const std::map<std::string, mettagrid::EventConfig>&,
+
                     // FEATURE FLAGS
                     bool,
                     const std::unordered_map<std::string, float>&,
@@ -118,6 +126,9 @@ inline void bind_game_config(py::module& m) {
 
            // Collectives
            py::arg("collectives") = std::unordered_map<std::string, std::shared_ptr<CollectiveConfig>>(),
+
+           // Events
+           py::arg("events") = std::map<std::string, mettagrid::EventConfig>(),
 
            // FEATURE FLAGS
            py::arg("protocol_details_obs") = true,
@@ -149,6 +160,9 @@ inline void bind_game_config(py::module& m) {
 
       // Collectives
       .def_readwrite("collectives", &GameConfig::collectives)
+
+      // Events
+      .def_readwrite("events", &GameConfig::events)
 
       // FEATURE FLAGS
       .def_readwrite("protocol_details_obs", &GameConfig::protocol_details_obs)

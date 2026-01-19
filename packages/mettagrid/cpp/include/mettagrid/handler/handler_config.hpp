@@ -54,38 +54,30 @@ struct ResourceFilterConfig {
 };
 
 struct AlignmentFilterConfig {
+  EntityRef entity = EntityRef::target;  // Which entity to check (actor or target)
   AlignmentCondition condition = AlignmentCondition::same_collective;
 };
 
 struct TagFilterConfig {
   EntityRef entity = EntityRef::target;
-  std::vector<int> required_tag_ids;  // Target must have at least one of these
+  int tag_id = 0;  // Single tag ID that must be present on the object (from name:value format)
 };
 
-struct ObjectTypeFilterConfig {
-  EntityRef entity = EntityRef::target;
-  int tag_id = 0;  // Single tag ID that must be present on the object
-};
+// Forward declaration for recursive filter config
+struct NearFilterConfig;
 
-struct CollectiveFilterConfig {
-  EntityRef entity = EntityRef::target;
-  int collective_id = -1;  // ID (index) of the collective the object must belong to (-1 = unset)
-};
+// Inner filter config - non-recursive filters that can be used inside NearFilter
+using InnerFilterConfig = std::variant<VibeFilterConfig, ResourceFilterConfig, AlignmentFilterConfig, TagFilterConfig>;
 
-struct NearCollectiveFilterConfig {
+struct NearFilterConfig {
   EntityRef entity = EntityRef::target;
-  std::string collective;  // Collective to check proximity to
-  int radius = 1;          // Radius (chebyshev distance) to check
+  std::vector<InnerFilterConfig> inner_filters;  // Filters that nearby objects must pass
+  int radius = 1;                                // Radius (chebyshev distance) to check
 };
 
 // Variant type for all filter configs
-using FilterConfig = std::variant<VibeFilterConfig,
-                                  ResourceFilterConfig,
-                                  AlignmentFilterConfig,
-                                  TagFilterConfig,
-                                  ObjectTypeFilterConfig,
-                                  CollectiveFilterConfig,
-                                  NearCollectiveFilterConfig>;
+using FilterConfig =
+    std::variant<VibeFilterConfig, ResourceFilterConfig, AlignmentFilterConfig, TagFilterConfig, NearFilterConfig>;
 
 // ============================================================================
 // Mutation Configs
@@ -127,6 +119,7 @@ struct AttackMutationConfig {
 
 struct AlignToCollectiveMutationConfig {
   std::string collective_name;  // Name of collective to align to (resolved during config setup)
+  int collective_tag_id = -1;   // Tag ID for "collective:X" tag (set during Python config conversion)
 };
 
 // Target for stats logging - which stats tracker to log to
@@ -177,6 +170,7 @@ struct EventConfig {
   std::vector<int> timesteps;             // Timesteps when this event fires
   std::vector<FilterConfig> filters;      // All must pass for event to affect object
   std::vector<MutationConfig> mutations;  // Applied to matching objects
+  int max_targets = 0;                    // Maximum targets to apply to (0 = unlimited)
 
   EventConfig() = default;
   explicit EventConfig(const std::string& event_name) : name(event_name) {}

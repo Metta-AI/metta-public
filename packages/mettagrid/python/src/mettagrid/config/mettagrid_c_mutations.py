@@ -87,6 +87,7 @@ def convert_mutations(
     resource_name_to_id: dict[str, int],
     limit_name_to_resource_ids: dict[str, list[int]],
     context: str = "",
+    tag_name_to_id: dict[str, int] | None = None,
 ) -> None:
     """Convert Python mutations and add them to a C++ config object.
 
@@ -96,6 +97,7 @@ def convert_mutations(
         resource_name_to_id: Dict mapping resource names to IDs
         limit_name_to_resource_ids: Dict mapping limit names to lists of resource IDs
         context: Description for error messages (e.g., "handler 'foo'")
+        tag_name_to_id: Optional dict mapping tag names to IDs (for align_to_collective tag support)
     """
     for mutation in mutations:
         if isinstance(mutation, ResourceDeltaMutation):
@@ -145,6 +147,11 @@ def convert_mutations(
         elif isinstance(mutation, AlignToCollectiveMutation):
             cpp_mutation = CppAlignToCollectiveMutationConfig()
             cpp_mutation.collective_name = mutation.collective
+            # Set the tag ID so the mutation can add the collective tag to the object
+            if tag_name_to_id is not None:
+                collective_tag_name = f"collective:{mutation.collective}"
+                if collective_tag_name in tag_name_to_id:
+                    cpp_mutation.collective_tag_id = tag_name_to_id[collective_tag_name]
             target_obj.add_align_to_collective_mutation(cpp_mutation)
 
         elif isinstance(mutation, StatsMutation):

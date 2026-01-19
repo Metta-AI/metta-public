@@ -66,6 +66,9 @@ private:
 
 /**
  * AlignmentFilter: Check alignment relationships
+ *
+ * For `aligned` and `unaligned` conditions, checks the entity specified in config.entity.
+ * For `same_collective` and `different_collective`, compares actor and target collectives.
  */
 class AlignmentFilter : public Filter {
 public:
@@ -75,17 +78,24 @@ public:
     Collective* actor_coll = ctx.actor_collective();
     Collective* target_coll = ctx.target_collective();
 
+    // Get the collective to check based on entity reference
+    Collective* entity_coll = (_config.entity == EntityRef::actor) ? actor_coll : target_coll;
+
     switch (_config.condition) {
       case AlignmentCondition::aligned:
-        return actor_coll != nullptr && target_coll != nullptr;
+        // Check if the specified entity has a collective
+        return entity_coll != nullptr;
 
       case AlignmentCondition::unaligned:
-        return actor_coll == nullptr || target_coll == nullptr;
+        // Check if the specified entity has no collective
+        return entity_coll == nullptr;
 
       case AlignmentCondition::same_collective:
+        // Both must have collectives and they must be the same
         return actor_coll != nullptr && actor_coll == target_coll;
 
       case AlignmentCondition::different_collective:
+        // Both must have collectives and they must be different
         return actor_coll != nullptr && target_coll != nullptr && actor_coll != target_coll;
 
       default:
@@ -98,47 +108,12 @@ private:
 };
 
 /**
- * TagFilter: Check if entity has required tags
+ * TagFilter: Check if entity has a specific tag (from name:value format)
+ * Used by events to select objects by their type (tag).
  */
 class TagFilter : public Filter {
 public:
   explicit TagFilter(const TagFilterConfig& config) : _config(config) {}
-
-  bool passes(const HandlerContext& ctx) const override {
-    // Get GridObject to access tag_ids
-    GridObject* grid_obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
-    if (grid_obj == nullptr) {
-      return false;
-    }
-
-    // Empty required tags means pass
-    if (_config.required_tag_ids.empty()) {
-      return true;
-    }
-
-    // Check if entity has any of the required tags
-    for (int required_tag : _config.required_tag_ids) {
-      for (int entity_tag : grid_obj->tag_ids) {
-        if (required_tag == entity_tag) {
-          return true;
-        }
-      }
-    }
-
-    return false;
-  }
-
-private:
-  TagFilterConfig _config;
-};
-
-/**
- * ObjectTypeFilter: Check if entity has a specific tag
- * Used by events to select objects by their type (tag).
- */
-class ObjectTypeFilter : public Filter {
-public:
-  explicit ObjectTypeFilter(const ObjectTypeFilterConfig& config) : _config(config) {}
 
   bool passes(const HandlerContext& ctx) const override {
     // Get GridObject to access tag_ids
@@ -158,73 +133,43 @@ public:
   }
 
 private:
-  ObjectTypeFilterConfig _config;
+  TagFilterConfig _config;
 };
 
 /**
- * CollectiveFilter: Check if entity belongs to a specific collective
- * Used by events to select objects by their collective membership.
+ * NearFilter: Check if entity is near an object matching inner filters.
+ * Passes if target is within radius of an object that passes ALL inner filters.
+ * This is useful for proximity-based mechanics.
  */
-class CollectiveFilter : public Filter {
+class NearFilter : public Filter {
 public:
-  explicit CollectiveFilter(const CollectiveFilterConfig& config) : _config(config) {}
+  // Callback type for checking if within radius of objects matching filters
+  // Takes: GridObject* target, vector of inner filters, radius
+  // Returns: true if target is within radius of any object matching all inner filters
+  using NearCallback = std::function<bool(GridObject*, const std::vector<std::unique_ptr<Filter>>&, int)>;
 
-  bool passes(const HandlerContext& ctx) const override {
-    // Get GridObject to access collective
-    GridObject* grid_obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
-    if (grid_obj == nullptr) {
-      return false;
-    }
-
-    // Get the entity's collective
-    Collective* coll = grid_obj->getCollective();
-    if (coll == nullptr) {
-      return false;
-    }
-
-    // Check if the collective ID matches
-    return coll->id == _config.collective_id;
-  }
-
-private:
-  CollectiveFilterConfig _config;
-};
-
-/**
- * NearCollectiveFilter: Check if entity is NOT aligned to a collective but near it
- * Passes if target is NOT aligned to the specified collective AND is within radius
- * of an object that IS aligned to that collective.
- * This is useful for "expansion" mechanics where a collective absorbs nearby neutral/enemy objects.
- */
-class NearCollectiveFilter : public Filter {
-public:
-  // Callback type for checking if within radius of a collective
-  // Takes: GridObject* target, collective name, radius
-  // Returns: true if target is within radius of any object aligned to that collective
-  using NearCallback = std::function<bool(GridObject*, const std::string&, int)>;
-
-  explicit NearCollectiveFilter(const NearCollectiveFilterConfig& config) : _config(config) {}
+  explicit NearFilter(const NearFilterConfig& config) : _config(config) {}
 
   // Set the callback for checking proximity (called during filter setup)
-  void set_near_callback(NearCallback callback) { _is_near_collective = std::move(callback); }
+  void set_near_callback(NearCallback callback) {
+    _is_near = std::move(callback);
+  }
+
+  // Set the inner filters (converted from config during setup)
+  void set_inner_filters(std::vector<std::unique_ptr<Filter>> filters) {
+    _inner_filters = std::move(filters);
+  }
 
   bool passes(const HandlerContext& ctx) const override {
-    // Get GridObject to access collective
+    // Get GridObject to check proximity
     GridObject* grid_obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
     if (grid_obj == nullptr) {
       return false;
     }
 
-    // Check if target is NOT aligned to the specified collective
-    Collective* coll = grid_obj->getCollective();
-    if (coll != nullptr && coll->name == _config.collective) {
-      // Target is aligned to this collective, so filter fails
-      return false;
-    }
-
-    // Check if target is within radius of the collective
-    if (_is_near_collective) {
-      return _is_near_collective(grid_obj, _config.collective, _config.radius);
+    // Check if target is within radius of an object matching inner filters
+    if (_is_near) {
+      return _is_near(grid_obj, _inner_filters, _config.radius);
     }
 
     // If no near callback is set, filter fails
@@ -232,8 +177,9 @@ public:
   }
 
 private:
-  NearCollectiveFilterConfig _config;
-  NearCallback _is_near_collective = nullptr;
+  NearFilterConfig _config;
+  std::vector<std::unique_ptr<Filter>> _inner_filters;
+  NearCallback _is_near = nullptr;
 };
 }  // namespace mettagrid
 

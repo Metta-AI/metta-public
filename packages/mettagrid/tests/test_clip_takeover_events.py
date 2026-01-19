@@ -1,69 +1,62 @@
 #!/usr/bin/env python3
 
-"""Tests for NearCollective filter and related event configurations.
+"""Tests for NearFilter (isNear) and related event configurations.
 
 These tests verify:
-1. NearCollective filter configuration and serialization
-2. Event configurations using NearCollective with AlignToCollective
+1. NearFilter configuration and serialization
+2. Event configurations using isNear with alignTo
 3. Serialization/deserialization of events with these filters
 """
 
 import pytest
 
 from mettagrid.config.event_config import EventConfig, periodic
-from mettagrid.config.filter_config import NearCollective
+from mettagrid.config.filter_config import NearFilter, TagFilter, isAlignedTo, isNear
 from mettagrid.config.mettagrid_config import (
     CollectiveConfig,
     MettaGridConfig,
 )
-from mettagrid.config.mutation_config import AlignToCollective, RemoveAlignment
+from mettagrid.config.mutation_config import RemoveAlignment, alignTo
 
 
-class TestNearCollectiveFilter:
-    """Tests for NearCollective filter configuration."""
+class TestNearFilter:
+    """Tests for NearFilter configuration."""
 
-    def test_near_collective_filter_creation(self):
-        """Test creating NearCollectiveFilter directly."""
-        from mettagrid.config.filter_config import NearCollectiveFilter
-
-        f = NearCollectiveFilter(collective="clips", radius=2)
-        assert f.filter_type == "near_collective"
-        assert f.collective == "clips"
+    def test_near_filter_creation(self):
+        """Test creating NearFilter directly."""
+        inner = isAlignedTo("clips")
+        f = NearFilter(inner_filters=[inner], radius=2)
+        assert f.filter_type == "near"
+        assert len(f.inner_filters) == 1
         assert f.radius == 2
 
-    def test_near_collective_helper(self):
-        """Test NearCollective helper function."""
-        from mettagrid.config.filter_config import NearCollectiveFilter
-
-        f = NearCollective("cogs", radius=3)
-        assert isinstance(f, NearCollectiveFilter)
-        assert f.filter_type == "near_collective"
-        assert f.collective == "cogs"
+    def test_is_near_helper(self):
+        """Test isNear helper function."""
+        f = isNear(isAlignedTo("cogs"), radius=3)
+        assert isinstance(f, NearFilter)
+        assert f.filter_type == "near"
+        assert len(f.inner_filters) == 1
         assert f.radius == 3
 
-    def test_near_collective_default_radius(self):
-        """Test NearCollective with default radius."""
-        f = NearCollective("team_a")
+    def test_is_near_default_radius(self):
+        """Test isNear with default radius."""
+        f = isNear(isAlignedTo("team_a"))
         assert f.radius == 1
 
-    def test_near_collective_serialization(self):
-        """Test NearCollective filter serialization."""
-        from mettagrid.config.filter_config import NearCollectiveFilter
-
-        f = NearCollectiveFilter(collective="team_red", radius=5)
+    def test_near_filter_serialization(self):
+        """Test NearFilter serialization."""
+        f = isNear(isAlignedTo("team_red"), radius=5)
         data = f.model_dump()
-        assert data["filter_type"] == "near_collective"
-        assert data["collective"] == "team_red"
+        assert data["filter_type"] == "near"
         assert data["radius"] == 5
+        assert len(data["inner_filters"]) == 1
 
-    def test_near_collective_deserialization(self):
-        """Test NearCollective filter deserialization."""
-        from mettagrid.config.filter_config import NearCollectiveFilter
-
-        f = NearCollectiveFilter(collective="team_blue", radius=3)
+    def test_near_filter_deserialization(self):
+        """Test NearFilter deserialization."""
+        f = isNear(isAlignedTo("team_blue"), radius=3)
         json_str = f.model_dump_json()
-        restored = NearCollectiveFilter.model_validate_json(json_str)
-        assert restored.collective == "team_blue"
+        restored = NearFilter.model_validate_json(json_str)
+        assert len(restored.inner_filters) == 1
         assert restored.radius == 3
 
 
@@ -87,19 +80,18 @@ class TestRemoveAlignmentMutation:
 class TestTakeoverEventConfigs:
     """Tests for event configurations used in territorial takeover mechanics."""
 
-    def test_event_config_with_near_collective_and_align(self):
-        """Test EventConfig with NearCollective filter and AlignToCollective mutation."""
+    def test_event_config_with_near_filter_and_align(self):
+        """Test EventConfig with isNear filter and alignTo mutation."""
         event = EventConfig(
             name="expand_territory",
             timesteps=periodic(start=100, period=100, end=500),
-            filters=[NearCollective("team_b", radius=2)],
-            mutations=[AlignToCollective("team_b")],
+            filters=[isNear(isAlignedTo("team_b"), radius=2)],
+            mutations=[alignTo("team_b")],
         )
         assert event.name == "expand_territory"
         assert event.timesteps == [100, 200, 300, 400, 500]
         assert len(event.filters) == 1
-        assert event.filters[0].filter_type == "near_collective"
-        assert event.filters[0].collective == "team_b"
+        assert event.filters[0].filter_type == "near"
         assert event.filters[0].radius == 2
         assert len(event.mutations) == 1
         assert event.mutations[0].mutation_type == "align_to_collective"
@@ -116,8 +108,8 @@ class TestTakeoverEventConfigs:
             "expand_territory": EventConfig(
                 name="expand_territory",
                 timesteps=periodic(start=100, period=100, end=500),
-                filters=[NearCollective("team_b", radius=1)],
-                mutations=[AlignToCollective("team_b")],
+                filters=[isNear(isAlignedTo("team_b"), radius=1)],
+                mutations=[alignTo("team_b")],
             ),
         }
         assert len(cfg.game.events) == 1
@@ -134,8 +126,8 @@ class TestTakeoverEventConfigs:
             "capture_territory": EventConfig(
                 name="capture_territory",
                 timesteps=[100, 200],
-                filters=[NearCollective("attackers", radius=1)],
-                mutations=[AlignToCollective("attackers")],
+                filters=[isNear(isAlignedTo("attackers"), radius=1)],
+                mutations=[alignTo("attackers")],
             ),
         }
 
@@ -150,64 +142,57 @@ class TestTakeoverEventConfigs:
         e2 = restored.game.events["capture_territory"]
         assert e2.timesteps == [100, 200]
         assert len(e2.filters) == 1
-        assert e2.filters[0].filter_type == "near_collective"
-        assert e2.filters[0].collective == "attackers"
+        assert e2.filters[0].filter_type == "near"
         assert e2.filters[0].radius == 1
         assert len(e2.mutations) == 1
         assert e2.mutations[0].mutation_type == "align_to_collective"
         assert e2.mutations[0].collective == "attackers"
 
 
-class TestFilterPolymorphismWithNearCollective:
-    """Tests for filter type polymorphism including NearCollective."""
+class TestFilterPolymorphismWithNearFilter:
+    """Tests for filter type polymorphism including NearFilter."""
 
-    def test_mixed_filters_with_near_collective(self):
-        """Test serialization of events with mixed filter types including NearCollective."""
+    def test_mixed_filters_with_near_filter(self):
+        """Test serialization of events with mixed filter types including NearFilter."""
         from mettagrid.config.filter_config import (
-            BelongsToCollective,
-            HasTag,
+            hasTag,
+            isAlignedTo,
         )
 
         event = EventConfig(
             name="mixed_filters",
             timesteps=[100],
             filters=[
-                HasTag("building"),
-                BelongsToCollective("team_a"),
-                NearCollective("team_b", radius=2),
+                hasTag("type", "building"),
+                isAlignedTo("team_a"),
+                isNear(isAlignedTo("team_b"), radius=2),
             ],
             mutations=[],
         )
         data = event.model_dump()
         assert len(data["filters"]) == 3
-        assert data["filters"][0]["filter_type"] == "object_type"
-        assert data["filters"][1]["filter_type"] == "collective"
-        assert data["filters"][2]["filter_type"] == "near_collective"
+        assert data["filters"][0]["filter_type"] == "tag"
+        assert data["filters"][1]["filter_type"] == "tag"
+        assert data["filters"][2]["filter_type"] == "near"
 
     def test_mixed_filters_deserialization(self):
-        """Test deserialization restores correct filter types including NearCollective."""
-        from mettagrid.config.filter_config import (
-            CollectiveFilter,
-            NearCollectiveFilter,
-            ObjectTypeFilter,
-        )
-
+        """Test deserialization restores correct filter types including NearFilter."""
         event = EventConfig(
             name="mixed_filters",
             timesteps=[100],
             filters=[
-                ObjectTypeFilter(tag="junction"),
-                CollectiveFilter(collective="cogs"),
-                NearCollectiveFilter(collective="clips", radius=1),
+                TagFilter(name="type", value="junction"),
+                TagFilter(name="collective", value="cogs"),
+                isNear(isAlignedTo("clips"), radius=1),
             ],
             mutations=[],
         )
         json_str = event.model_dump_json()
         restored = EventConfig.model_validate_json(json_str)
         assert len(restored.filters) == 3
-        assert isinstance(restored.filters[0], ObjectTypeFilter)
-        assert isinstance(restored.filters[1], CollectiveFilter)
-        assert isinstance(restored.filters[2], NearCollectiveFilter)
+        assert isinstance(restored.filters[0], TagFilter)
+        assert isinstance(restored.filters[1], TagFilter)
+        assert isinstance(restored.filters[2], NearFilter)
 
 
 if __name__ == "__main__":

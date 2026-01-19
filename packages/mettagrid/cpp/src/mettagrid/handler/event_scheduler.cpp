@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <iostream>
 
 namespace mettagrid {
 
@@ -31,9 +32,24 @@ int EventScheduler::process_timestep(int timestep, const std::function<std::vect
       Event* event = _schedule[_next_idx].second;
       // Get targets and apply event to each
       auto targets = get_targets();
+      int max_targets = event->max_targets();
+      std::cout << "[Event] timestep=" << timestep << " event='" << event->name() << "' considering " << targets.size()
+                << " objects (max_targets=" << max_targets << ")" << std::endl;
+
+      int applied_count = 0;
       for (HasInventory* target : targets) {
-        event->try_apply(target);
+        // Check if we've reached the max_targets limit
+        if (max_targets > 0 && applied_count >= max_targets) {
+          std::cout << "[Event] timestep=" << timestep << " event='" << event->name()
+                    << "' reached max_targets limit of " << max_targets << std::endl;
+          break;
+        }
+        if (event->try_apply(target)) {
+          applied_count++;
+        }
       }
+      std::cout << "[Event] timestep=" << timestep << " event='" << event->name() << "' applied to " << applied_count
+                << " objects" << std::endl;
       events_fired++;
     }
     _next_idx++;
@@ -48,6 +64,12 @@ Event* EventScheduler::get_event(const std::string& name) {
     return it->second.get();
   }
   return nullptr;
+}
+
+void EventScheduler::resolve_collectives(const std::unordered_map<std::string, Collective*>& collectives_by_name) {
+  for (auto& [name, event] : _events) {
+    event->resolve_collectives(collectives_by_name);
+  }
 }
 
 }  // namespace mettagrid

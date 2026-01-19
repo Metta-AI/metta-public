@@ -81,64 +81,59 @@ class AlignmentFilter(Filter):
     )
 
 
-class ObjectTypeFilter(Filter):
-    """Filter that checks if the target has a specific tag.
+class TagFilter(Filter):
+    """Filter that checks if the target has a specific tag with name:value format.
 
     This is useful for events that should only affect certain object types.
     Objects are tagged via their `tags` field in GridObjectConfig.
 
     Example:
-        ObjectTypeFilter(tag="assembler")  # only affects objects with "assembler" tag
-        ObjectTypeFilter(tag="collective:cogs")  # only affects objects in cogs collective
+        TagFilter(name="type", value="assembler")  # only affects objects with "type:assembler" tag
+        TagFilter(name="collective", value="cogs")  # only affects objects in cogs collective
     """
 
-    filter_type: Literal["object_type"] = "object_type"
+    filter_type: Literal["tag"] = "tag"
     target: HandlerTarget = Field(
         default=HandlerTarget.TARGET,
         description="Entity to check the filter against",
     )
-    tag: str = Field(description="Tag that the object must have")
+    name: str = Field(description="Tag name (first part before colon)")
+    value: str = Field(description="Tag value (second part after colon)")
 
 
-class CollectiveFilter(Filter):
-    """Filter that checks if the target belongs to a specific collective.
+# Forward reference for recursive filter types - resolved after NearFilter is defined
+InnerFilter = Annotated[
+    Union[
+        Annotated["VibeFilter", Tag("vibe")],
+        Annotated["ResourceFilter", Tag("resource")],
+        Annotated["AlignmentFilter", Tag("alignment")],
+        Annotated["TagFilter", Tag("tag")],
+    ],
+    Discriminator("filter_type"),
+]
 
-    This is useful for events that should only affect objects belonging
-    to a particular collective. Objects belong to a collective when they
-    have the 'collective:{name}' tag.
 
-    Example:
-        CollectiveFilter(collective="cogs")  # only affects objects in cogs collective
+class NearFilter(Filter):
+    """Filter that checks if target is within radius of an object matching inner filters.
+
+    This is useful for proximity-based mechanics. The filter passes if:
+    - Target is within the specified radius of an object that passes ALL inner filters
+
+    Examples:
+        isNear(isAlignedTo("clips"), radius=2)  # Near objects aligned to clips
+        isNear(isA("junction"), radius=3)  # Near junctions
     """
 
-    filter_type: Literal["collective"] = "collective"
+    filter_type: Literal["near"] = "near"
     target: HandlerTarget = Field(
         default=HandlerTarget.TARGET,
         description="Entity to check the filter against",
     )
-    collective: str = Field(description="Name of collective the object must belong to")
-
-
-class NearCollectiveFilter(Filter):
-    """Filter that checks if target is NOT aligned to a collective but near it.
-
-    This is useful for "expansion" mechanics where a collective absorbs nearby
-    neutral or enemy objects. The filter passes if:
-    - Target is NOT aligned to the specified collective, AND
-    - Target is within the specified radius of an object that IS aligned to that collective
-
-    Example:
-        NearCollectiveFilter(collective="clips", radius=2)
-        # Affects objects not aligned to clips that are within 2 tiles of clips territory
-    """
-
-    filter_type: Literal["near_collective"] = "near_collective"
-    target: HandlerTarget = Field(
-        default=HandlerTarget.TARGET,
-        description="Entity to check the filter against",
+    inner_filters: list[InnerFilter] = Field(
+        default_factory=list,
+        description="Filters that nearby objects must pass (all must match)",
     )
-    collective: str = Field(description="Collective to check proximity to (target must NOT belong to this)")
-    radius: int = Field(default=1, description="Chebyshev distance (square radius) to check for collective presence")
+    radius: int = Field(default=1, description="Chebyshev distance (square radius) to check")
 
 
 AnyFilter = Annotated[
@@ -146,9 +141,8 @@ AnyFilter = Annotated[
         Annotated[VibeFilter, Tag("vibe")],
         Annotated[ResourceFilter, Tag("resource")],
         Annotated[AlignmentFilter, Tag("alignment")],
-        Annotated[ObjectTypeFilter, Tag("object_type")],
-        Annotated[CollectiveFilter, Tag("collective")],
-        Annotated[NearCollectiveFilter, Tag("near_collective")],
+        Annotated[TagFilter, Tag("tag")],
+        Annotated[NearFilter, Tag("near")],
     ],
     Discriminator("filter_type"),
 ]
@@ -203,32 +197,38 @@ def TargetCollectiveHas(resources: dict[str, int]) -> ResourceFilter:
     return ResourceFilter(target=HandlerTarget.TARGET_COLLECTIVE, resources=resources)
 
 
-# Helper for ObjectTypeFilter
-def HasTag(tag: str) -> ObjectTypeFilter:
-    """Filter: target has the specified tag."""
-    return ObjectTypeFilter(tag=tag)
+# Helper for TagFilter
+def hasTag(name: str, value: str) -> TagFilter:
+    """Filter: target has a tag with the specified name:value pair."""
+    return TagFilter(name=name, value=value)
 
 
-# Helper for CollectiveFilter
-def BelongsToCollective(collective: str) -> CollectiveFilter:
-    """Filter: target belongs to the specified collective."""
-    return CollectiveFilter(collective=collective)
+def isA(type_value: str) -> TagFilter:
+    """Filter: target has a type tag with the specified value."""
+    return TagFilter(name="type", value=type_value)
 
 
-# Helper for NearCollectiveFilter
-def NearCollective(collective: str, radius: int = 1) -> NearCollectiveFilter:
-    """Filter: target is NOT aligned to collective but within radius of it.
+def isAlignedTo(collective: str) -> TagFilter:
+    """Filter: target is aligned to (belongs to) the specified collective."""
+    return TagFilter(name="collective", value=collective)
 
-    This is useful for expansion mechanics where a collective absorbs nearby objects.
-    The filter passes if:
-    - Target is NOT aligned to the specified collective, AND
-    - Target is within radius tiles of an object aligned to that collective
+
+# Helper for NearFilter
+def isNear(inner_filter: InnerFilter, radius: int = 1) -> NearFilter:
+    """Filter: target is within radius of an object matching the inner filter.
+
+    This is useful for proximity-based mechanics. The filter passes if:
+    - Target is within radius tiles of an object that passes the inner filter
+
+    Examples:
+        isNear(isAlignedTo("clips"), radius=2)  # Near clips-aligned objects
+        isNear(isA("junction"), radius=3)  # Near junctions
 
     Args:
-        collective: Name of the collective to check proximity to
-        radius: Chebyshev distance (square radius) to check for collective presence
+        inner_filter: Filter that nearby objects must pass
+        radius: Chebyshev distance (square radius) to check
     """
-    return NearCollectiveFilter(collective=collective, radius=radius)
+    return NearFilter(inner_filters=[inner_filter], radius=radius)
 
 
 # Re-export all filter-related types
@@ -242,9 +242,9 @@ __all__ = [
     "VibeFilter",
     "ResourceFilter",
     "AlignmentFilter",
-    "ObjectTypeFilter",
-    "CollectiveFilter",
-    "NearCollectiveFilter",
+    "TagFilter",
+    "NearFilter",
+    "InnerFilter",
     "AnyFilter",
     # Filter helpers
     "isAligned",
@@ -256,7 +256,8 @@ __all__ = [
     "TargetHas",
     "ActorCollectiveHas",
     "TargetCollectiveHas",
-    "HasTag",
-    "BelongsToCollective",
-    "NearCollective",
+    "hasTag",
+    "isA",
+    "isAlignedTo",
+    "isNear",
 ]
