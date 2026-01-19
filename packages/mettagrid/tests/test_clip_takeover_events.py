@@ -11,7 +11,7 @@ These tests verify:
 import pytest
 
 from mettagrid.config.event_config import EventConfig, periodic
-from mettagrid.config.filter_config import NearFilter, TagFilter, isAlignedTo, isNear
+from mettagrid.config.filter_config import HasTag, NearCollective
 from mettagrid.config.mettagrid_config import (
     CollectiveConfig,
     MettaGridConfig,
@@ -85,14 +85,17 @@ class TestTakeoverEventConfigs:
         event = EventConfig(
             name="expand_territory",
             timesteps=periodic(start=100, period=100, end=500),
-            filters=[isNear(isAlignedTo("team_b"), radius=2)],
-            mutations=[alignTo("team_b")],
+            filters=[HasTag("building"), NearCollective("team_b", radius=2)],
+            mutations=[AlignToCollective("team_b")],
         )
         assert event.name == "expand_territory"
         assert event.timesteps == [100, 200, 300, 400, 500]
-        assert len(event.filters) == 1
-        assert event.filters[0].filter_type == "near"
-        assert event.filters[0].radius == 2
+        assert len(event.filters) == 2
+        assert event.filters[0].filter_type == "object_type"
+        assert event.filters[0].tag == "building"
+        assert event.filters[1].filter_type == "near_collective"
+        assert event.filters[1].collective == "team_b"
+        assert event.filters[1].radius == 2
         assert len(event.mutations) == 1
         assert event.mutations[0].mutation_type == "align_to_collective"
         assert event.mutations[0].collective == "team_b"
@@ -108,8 +111,8 @@ class TestTakeoverEventConfigs:
             "expand_territory": EventConfig(
                 name="expand_territory",
                 timesteps=periodic(start=100, period=100, end=500),
-                filters=[isNear(isAlignedTo("team_b"), radius=1)],
-                mutations=[alignTo("team_b")],
+                filters=[HasTag("building"), NearCollective("team_b", radius=1)],
+                mutations=[AlignToCollective("team_b")],
             ),
         }
         assert len(cfg.game.events) == 1
@@ -126,8 +129,8 @@ class TestTakeoverEventConfigs:
             "capture_territory": EventConfig(
                 name="capture_territory",
                 timesteps=[100, 200],
-                filters=[isNear(isAlignedTo("attackers"), radius=1)],
-                mutations=[alignTo("attackers")],
+                filters=[HasTag("building"), NearCollective("attackers", radius=1)],
+                mutations=[AlignToCollective("attackers")],
             ),
         }
 
@@ -141,9 +144,12 @@ class TestTakeoverEventConfigs:
         # Verify capture_territory event
         e2 = restored.game.events["capture_territory"]
         assert e2.timesteps == [100, 200]
-        assert len(e2.filters) == 1
-        assert e2.filters[0].filter_type == "near"
-        assert e2.filters[0].radius == 1
+        assert len(e2.filters) == 2
+        assert e2.filters[0].filter_type == "object_type"
+        assert e2.filters[0].tag == "building"
+        assert e2.filters[1].filter_type == "near_collective"
+        assert e2.filters[1].collective == "attackers"
+        assert e2.filters[1].radius == 1
         assert len(e2.mutations) == 1
         assert e2.mutations[0].mutation_type == "align_to_collective"
         assert e2.mutations[0].collective == "attackers"

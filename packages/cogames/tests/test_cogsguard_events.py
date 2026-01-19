@@ -25,18 +25,23 @@ class TestCogsGuardMissionEvents:
         assert "cogs_to_neutral" in env.game.events
         assert "neutral_to_clips" in env.game.events
 
-        # Verify cogs_to_neutral event uses isNear and isAlignedTo
+        # Verify cogs_to_neutral event uses HasTag, NearCollective and BelongsToCollective
         e1 = env.game.events["cogs_to_neutral"]
         assert len(e1.filters) == 3
-        assert e1.filters[0].filter_type == "tag"  # isA("junction")
-        assert e1.filters[1].filter_type == "near"  # isNear(isAlignedTo("clips"))
-        assert e1.filters[2].filter_type == "tag"  # isAlignedTo("cogs")
+        assert e1.filters[0].filter_type == "object_type"
+        assert e1.filters[0].tag == "assembler"
+        assert e1.filters[1].filter_type == "near_collective"
+        assert e1.filters[1].collective == "clips"
+        assert e1.filters[2].filter_type == "collective"
+        assert e1.filters[2].collective == "cogs"
         assert e1.mutations[0].mutation_type == "alignment"
 
         # Verify neutral_to_clips event
         e2 = env.game.events["neutral_to_clips"]
-        assert e2.filters[0].filter_type == "tag"  # isA("junction")
-        assert e2.filters[1].filter_type == "near"  # isNear(isAlignedTo("clips"))
+        assert e2.filters[0].filter_type == "object_type"
+        assert e2.filters[0].tag == "assembler"
+        assert e2.filters[1].filter_type == "near_collective"
+        assert e2.filters[1].collective == "clips"
         assert e2.mutations[0].mutation_type == "align_to_collective"
         assert e2.mutations[0].collective == "clips"
 
@@ -80,15 +85,20 @@ class TestCogsGuardMissionEvents:
         e1 = restored.game.events["cogs_to_neutral"]
         assert e1.timesteps == [50, 100, 150, 200]
         assert len(e1.filters) == 3
-        assert e1.filters[0].filter_type == "tag"  # isA("junction")
-        assert e1.filters[1].filter_type == "near"  # isNear(isAlignedTo("clips"))
-        assert e1.filters[2].filter_type == "tag"  # isAlignedTo("cogs")
+        assert e1.filters[0].filter_type == "object_type"
+        assert e1.filters[0].tag == "assembler"
+        assert e1.filters[1].filter_type == "near_collective"
+        assert e1.filters[1].collective == "clips"
+        assert e1.filters[2].filter_type == "collective"
+        assert e1.filters[2].collective == "cogs"
 
         # Verify neutral_to_clips event (align_interval=100)
         e2 = restored.game.events["neutral_to_clips"]
         assert e2.timesteps == [100, 200]
-        assert e2.filters[0].filter_type == "tag"  # isA("junction")
-        assert e2.filters[1].filter_type == "near"  # isNear(isAlignedTo("clips"))
+        assert e2.filters[0].filter_type == "object_type"
+        assert e2.filters[0].tag == "assembler"
+        assert e2.filters[1].filter_type == "near_collective"
+        assert e2.filters[1].collective == "clips"
         assert e2.filters[1].radius == 10  # default clips_align_radius
 
 

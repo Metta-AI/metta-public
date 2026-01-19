@@ -35,7 +35,7 @@ from mettagrid.config.action_config import (
     VibeTransfer,
 )
 from mettagrid.config.event_config import EventConfig, periodic
-from mettagrid.config.filter_config import isA, isAlignedTo, isNear, isNeutral
+from mettagrid.config.filter_config import BelongsToCollective, HasTag, NearCollective, isNeutral
 from mettagrid.config.mettagrid_config import (
     AgentConfig,
     AgentRewards,
@@ -395,9 +395,9 @@ class CogsGuardMission(Config):
                         end=self.max_steps,
                     ),
                     filters=[
-                        isA("junction"),
-                        isNear(isAlignedTo("clips"), radius=self.clips_scramble_radius),
-                        isAlignedTo("cogs"),
+                        HasTag("assembler"),
+                        NearCollective("clips", radius=self.clips_scramble_radius),
+                        BelongsToCollective("cogs"),
                     ],
                     mutations=[RemoveAlignment()],
                 ),
@@ -409,11 +409,11 @@ class CogsGuardMission(Config):
                         end=self.max_steps,
                     ),
                     filters=[
-                        isA("junction"),
-                        isNear(isAlignedTo("clips"), radius=self.clips_align_radius),
+                        HasTag("assembler"),
+                        NearCollective("clips", radius=self.clips_align_radius),
                         isNeutral(),
                     ],
-                    mutations=[alignTo("clips")],
+                    mutations=[AlignToCollective("clips")],
                 ),
             },
         )

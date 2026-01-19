@@ -17,10 +17,10 @@ from __future__ import annotations
 
 from typing import Optional
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from mettagrid.base_config import Config
-from mettagrid.config.filter_config import AnyFilter
+from mettagrid.config.filter_config import AnyFilter, ObjectTypeFilter
 from mettagrid.config.mutation_config import AnyMutation
 
 
@@ -86,8 +86,18 @@ class EventConfig(Config):
         default_factory=list,
         description="Mutations to apply to matching objects",
     )
-    max_targets: Optional[int] = Field(
-        default=1,
-        ge=0,
-        description="Maximum number of targets to apply mutations to (None = unlimited)",
-    )
+
+    @model_validator(mode="after")
+    def validate_has_tag_filter(self) -> "EventConfig":
+        """Ensure event has at least one tag-based filter for efficient lookup.
+
+        Events require tag-based filters (like ObjectTypeFilter) so the TagIndex
+        can be used for O(1) candidate lookup instead of iterating all objects.
+        """
+        tag_filters = [f for f in self.filters if isinstance(f, ObjectTypeFilter)]
+        if not tag_filters:
+            raise ValueError(
+                f"Event '{self.name}' must have at least one ObjectTypeFilter. "
+                "Events require tag-based filters for efficient object lookup via TagIndex."
+            )
+        return self

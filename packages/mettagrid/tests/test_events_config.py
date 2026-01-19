@@ -214,8 +214,8 @@ class TestEventConfig:
         event = EventConfig(
             name="periodic_event",
             timesteps=periodic(start=0, period=100, end=500),
-            filters=[isAlignedTo("cogs")],
-            mutations=[alignTo("clips")],
+            filters=[HasTag("agent"), BelongsToCollective("cogs")],
+            mutations=[AlignToCollective("clips")],
         )
         assert event.timesteps == [0, 100, 200, 300, 400, 500]
 
@@ -224,7 +224,7 @@ class TestEventConfig:
         event = EventConfig(
             name="one_time_event",
             timesteps=once(1000),
-            filters=[],
+            filters=[HasTag("agent")],
             mutations=[LogStat("event.triggered")],
         )
         assert event.timesteps == [1000]
@@ -234,14 +234,15 @@ class TestEventConfig:
         event = EventConfig(
             name="proximity_event",
             timesteps=[50, 100],
-            filters=[isNear(isAlignedTo("cogs"), radius=2)],
+            filters=[HasTag("agent"), NearCollective("cogs", radius=2)],
             mutations=[LogStat("proximity.touched")],
         )
         data = event.model_dump()
         assert data["name"] == "proximity_event"
         assert data["timesteps"] == [50, 100]
-        assert len(data["filters"]) == 1
-        assert data["filters"][0]["filter_type"] == "near"
+        assert len(data["filters"]) == 2
+        assert data["filters"][0]["filter_type"] == "object_type"
+        assert data["filters"][1]["filter_type"] == "near_collective"
         assert len(data["mutations"]) == 1
         assert data["mutations"][0]["mutation_type"] == "stats"
 
@@ -272,14 +273,14 @@ class TestEventsInGameConfig:
                 "periodic_stat": EventConfig(
                     name="periodic_stat",
                     timesteps=periodic(0, 100, 500),
-                    filters=[],
+                    filters=[HasTag("agent")],
                     mutations=[LogStat("tick.marker")],
                 ),
                 "proximity_check": EventConfig(
                     name="proximity_check",
                     timesteps=once(250),
-                    filters=[isNear(isAlignedTo("team_a"), radius=2)],
-                    mutations=[alignTo("neutral")],
+                    filters=[HasTag("assembler"), NearCollective("team_a", radius=2)],
+                    mutations=[AlignToCollective("neutral")],
                 ),
             },
         )
@@ -312,7 +313,7 @@ class TestEventsInGameConfig:
             "room_event": EventConfig(
                 name="room_event",
                 timesteps=once(500),
-                filters=[],
+                filters=[HasTag("agent")],
                 mutations=[LogStat("event.room")],
             )
         }
@@ -372,7 +373,7 @@ class TestMutationPolymorphism:
         event = EventConfig(
             name="mixed_mutations",
             timesteps=[100],
-            filters=[],
+            filters=[HasTag("agent")],
             mutations=[
                 alignTo("team_a"),
                 LogStat("event.test", delta=5),
@@ -388,7 +389,7 @@ class TestMutationPolymorphism:
         event = EventConfig(
             name="mixed_mutations",
             timesteps=[100],
-            filters=[],
+            filters=[HasTag("agent")],
             mutations=[
                 alignTo("team_a"),
                 LogStat("event.test", delta=5),
