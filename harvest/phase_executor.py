@@ -480,14 +480,14 @@ class PhaseExecutor:
         if obs and obs.tokens:
             for tok in obs.tokens:
                 if tok.feature.name == "tag":
-                    col, row = tok.location
+                    row, col = tok.location
                     tag_name = self.tag_names.get(tok.value, f"unknown_{tok.value}")
                     # Check if this is adjacent to agent
-                    if col == obs_center and row == obs_center:
+                    if row == obs_center and col == obs_center:
                         agent_adjacent["center"].append(tag_name)
-                    elif col == obs_center and row == obs_center - 1:  # North
+                    elif row == obs_center - 1 and col == obs_center:  # North
                         agent_adjacent["north"].append(tag_name)
-                    elif col == obs_center and row == obs_center + 1:  # South
+                    elif row == obs_center + 1 and col == obs_center:  # South
                         agent_adjacent["south"].append(tag_name)
                     elif col == obs_center + 1 and row == obs_center:  # East
                         agent_adjacent["east"].append(tag_name)

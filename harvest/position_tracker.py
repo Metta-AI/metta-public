@@ -465,7 +465,7 @@ class PositionTracker:
                     "silicon_extractor",
                 ]
             ):
-                obs_col, obs_row = tok.location
+                obs_row, obs_col = tok.location
 
                 # Calculate Manhattan distance from observation center
                 dist_from_center = abs(obs_row - self._obs_hr) + abs(obs_col - self._obs_wr)
@@ -582,7 +582,7 @@ class PositionTracker:
             best_position = None
             best_distance = float("inf")
 
-            obs_col, obs_row = obs_pos
+            obs_row, obs_col = obs_pos  # obs_pos is (row, col) from tok.location
             for landmark_world_pos, landmark_name in matching_landmarks:
                 world_row, world_col = landmark_world_pos
 

@@ -403,10 +403,7 @@ class PathfindingManager:
             # Check for obstacles at target cell
             for tok in obs.tokens:
                 if tok.feature.name == "tag":
-                    # CRITICAL: Despite tok.location being (col, row), unpacking as
-                    # row, col and comparing row==target_r, col==target_c works correctly.
-                    # This suggests target_r/target_c naming is backwards, but changing
-                    # either breaks navigation. DO NOT CHANGE THIS.
+                    # tok.location is (row, col) per PackedCoordinate.unpack documentation
                     row, col = tok.location
                     if row == target_r and col == target_c:
                         tag = tag_names.get(tok.value, "").lower()
@@ -524,7 +521,7 @@ class PathfindingManager:
         # Check for obstacles at target cell
         for tok in obs.tokens:
             if tok.feature.name == "tag":
-                col, row = tok.location
+                row, col = tok.location
                 if row == target_r and col == target_c:
                     tag = tag_names.get(tok.value, "").lower()
                     # Walls block
