@@ -536,7 +536,7 @@ class PhaseExecutor:
         visible_chest: Optional[tuple[int, int]],
         obs,
     ) -> tuple[Optional[tuple[int, int]], Optional[str]]:
-        """Pick what to move toward based on phase and needs.
+        """Pick what to move toward based on phase and needs with commitment to prevent oscillation.
 
         Args:
             state: Current state
@@ -550,6 +550,57 @@ class PhaseExecutor:
         """
         target = None
         target_name = None
+
+        # NAVIGATION PERSISTENCE: Check if we're committed to a target in GATHER phase
+        if state.phase == HarvestPhase.GATHER and state.committed_obs_target_resource:
+            committed_resource = state.committed_obs_target_resource
+            steps_committed = state.committed_obs_target_steps
+            steps_since_seen = state.step_count - state.committed_obs_target_last_seen_step
+
+            # Check if committed resource is still visible and still needed
+            recipe = state.discovery.heart_recipe or {"carbon": 1, "oxygen": 1, "germanium": 1, "silicon": 1}
+            current = getattr(state, committed_resource, 0)
+            needed = recipe.get(committed_resource, 1)
+            still_needed = current < needed
+
+            if still_needed and committed_resource in visible_extractors:
+                # Target still visible and needed - continue pursuing it!
+                target = visible_extractors[committed_resource]
+                target_name = f"{committed_resource}_extractor"
+                state.committed_obs_target_steps += 1
+                state.committed_obs_target_last_seen_step = state.step_count
+
+                # Check if we've been pursuing too long without success (stuck on unreachable extractor)
+                if steps_committed > state.obs_target_commitment_duration:
+                    self._logger.info(
+                        f"  🔄 COMMITMENT EXPIRED: Pursued {committed_resource} for {steps_committed} steps, "
+                        f"reconsidering targets"
+                    )
+                    state.committed_obs_target_resource = None
+                    state.committed_obs_target_steps = 0
+                    # Fall through to select new target
+                else:
+                    self._logger.debug(
+                        f"  🎯 COMMITTED: Continuing to pursue {committed_resource} extractor "
+                        f"(step {steps_committed}/{state.obs_target_commitment_duration})"
+                    )
+                    return target, target_name
+            elif steps_since_seen < 3:
+                # Target disappeared recently but might reappear - give it a few steps
+                state.committed_obs_target_steps += 1
+                self._logger.debug(
+                    f"  🔍 COMMITMENT HELD: {committed_resource} not visible but only {steps_since_seen} steps ago"
+                )
+                # Don't return target, but don't clear commitment yet - will explore/move and check again
+            else:
+                # Target gone for 3+ steps or no longer needed - clear commitment
+                reason = "no longer needed" if not still_needed else f"not seen for {steps_since_seen} steps"
+                self._logger.info(
+                    f"  ❌ COMMITMENT CLEARED: {committed_resource} {reason}, selecting new target"
+                )
+                state.committed_obs_target_resource = None
+                state.committed_obs_target_steps = 0
+                # Fall through to select new target
 
         if state.phase == HarvestPhase.GATHER:
             # Look for extractors for needed resources - SMART PRIORITY
@@ -614,6 +665,18 @@ class PhaseExecutor:
                 if resource in visible_extractors:
                     target = visible_extractors[resource]
                     target_name = f"{resource}_extractor"
+
+                    # COMMIT to this target to prevent oscillation
+                    if state.committed_obs_target_resource != resource:
+                        # New target selected - start commitment
+                        state.committed_obs_target_resource = resource
+                        state.committed_obs_target_steps = 1
+                        state.committed_obs_target_last_seen_step = state.step_count
+                        self._logger.info(
+                            f"  🎯 NEW COMMITMENT: {resource} extractor for {state.obs_target_commitment_duration} steps "
+                            f"(deficit={deficit}, discovered={extractor_counts.get(resource, 0)})"
+                        )
+
                     self._logger.debug(
                         f"  👁️  OBS NAV GATHER: Targeting VISIBLE {resource} extractor "
                         f"(deficit={deficit}, discovered={extractor_counts.get(resource, 0)})"
@@ -1468,6 +1531,14 @@ class PhaseExecutor:
                                 )
                                 break
 
+                    # Clear observation-based navigation commitment if we extracted the committed resource
+                    if state.committed_obs_target_resource == resource_type:
+                        self._logger.info(
+                            f"  ✅ COMMITMENT SUCCESS: Extracted {resource_type}, clearing commitment"
+                        )
+                        state.committed_obs_target_resource = None
+                        state.committed_obs_target_steps = 0
+
         # Update inventory snapshot for next step
         DiscoveryStateManager.update_inventory_snapshot(
             state.discovery,
@@ -1915,6 +1986,37 @@ class PhaseExecutor:
             )
             return "noop", "gather_complete_but_phase_not_updated"
 
+        # OBSERVATION-BASED EXTRACTION: If position confidence is very low, can't use world coordinates
+        # Switch to observation-based navigation for extractors we can SEE
+        belief_conf = state.belief.position.confidence if state.belief else 0.0
+        if belief_conf < 0.20:  # Very low confidence - world coordinates unreliable
+            obs_center = 5  # Agent is always at (5,5) in 11×11 observation
+            visible_extractors, _, _, _ = self._find_visible_objects(state, obs)
+
+            # Check each visible extractor for needed resources
+            for resource, obs_pos in visible_extractors.items():
+                if needed_resources.get(resource, False):
+                    obs_row, obs_col = obs_pos
+                    distance = abs(obs_row - obs_center) + abs(obs_col - obs_center)
+
+                    if distance == 1:
+                        # Adjacent to extractor - extract using NOOP!
+                        self._logger.info(
+                            f"  👁️  OBS EXTRACTION: {resource} extractor adjacent at obs{obs_pos}, "
+                            f"using NOOP (belief_conf={belief_conf:.2f})"
+                        )
+                        return "noop", f"obs_extract_{resource}"
+                    elif distance <= 5:
+                        # Extractor visible but not adjacent - navigate toward it using observation
+                        result = self._navigate_toward_visible_object(state, obs, obs_pos, f"{resource}_extractor")
+                        if result:
+                            action_name, reason = result
+                            self._logger.info(
+                                f"  👁️  OBS NAVIGATION: Moving toward {resource} extractor at obs{obs_pos} "
+                                f"(belief_conf={belief_conf:.2f})"
+                            )
+                            return action_name, reason
+
         # ASSEMBLER TETHERING: If we've discovered extractors for all resources and haven't seen
         # assembler in a while, navigate back toward assembler area to prevent wandering too far.
         resources_complete = sum([not needed_resources[k] for k in needed_resources])
@@ -2130,37 +2232,6 @@ class PhaseExecutor:
                 else:
                     # Claim failed (someone else claimed it)
                     return "noop", "claim_failed_extractor_taken"
-
-        # OBSERVATION-BASED EXTRACTION: If we can't find discovered extractors (low position confidence),
-        # check if we can see extractors in our observation window and extract from them directly
-        belief_conf = state.belief.position.confidence if state.belief else 0.0
-        if belief_conf < 0.30:  # Low confidence - can't reliably discover/navigate to world positions
-            obs_center = 5  # Agent is always at (5,5) in 11×11 observation
-            visible_extractors, _, _, _ = self._find_visible_objects(state, obs)
-
-            # Check each visible extractor for needed resources
-            for resource, obs_pos in visible_extractors.items():
-                if needed_resources.get(resource, False):
-                    obs_row, obs_col = obs_pos
-                    distance = abs(obs_row - obs_center) + abs(obs_col - obs_center)
-
-                    if distance == 1:
-                        # Adjacent to extractor - extract using NOOP!
-                        self._logger.info(
-                            f"  👁️  OBS EXTRACTION: {resource} extractor adjacent at obs{obs_pos}, "
-                            f"using NOOP (belief_conf={belief_conf:.2f})"
-                        )
-                        return "noop", f"obs_extract_{resource}"
-                    elif distance <= 5:
-                        # Extractor visible but not adjacent - navigate toward it using observation
-                        result = self._navigate_toward_visible_object(state, obs, obs_pos, f"{resource}_extractor")
-                        if result:
-                            action_name, reason = result
-                            self._logger.info(
-                                f"  👁️  OBS NAVIGATION: Moving toward {resource} extractor at obs{obs_pos} "
-                                f"(belief_conf={belief_conf:.2f})"
-                            )
-                            return action_name, reason
 
         # No unclaimed extractors available - check if exploration is necessary
 

@@ -500,6 +500,12 @@ class HarvestState:
     frontier_target_commitment_steps: int = 0
     last_exploration_direction: Optional[str] = None  # For direction reversal penalty
 
+    # OBSERVATION-BASED NAVIGATION PERSISTENCE: Prevent oscillation between visible targets
+    committed_obs_target_resource: Optional[str] = None  # Resource type we're committed to (e.g., "oxygen")
+    committed_obs_target_steps: int = 0  # Steps pursuing current target
+    committed_obs_target_last_seen_step: int = 0  # Last step target was visible
+    obs_target_commitment_duration: int = 30  # Commit for 30 steps before reconsidering
+
     # Current observation
     current_obs: Optional["AgentObservation"] = None
     parsed_tokens: Optional["ParsedTokens"] = None
