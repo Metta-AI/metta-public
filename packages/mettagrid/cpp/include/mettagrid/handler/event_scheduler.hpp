@@ -10,7 +10,9 @@
 #include <utility>
 #include <vector>
 
+#include "core/tag_index.hpp"
 #include "handler/event.hpp"
+#include "handler/filters/filter.hpp"
 #include "handler/handler_config.hpp"
 #include "objects/collective.hpp"
 
@@ -34,10 +36,13 @@ public:
   explicit EventScheduler(const std::map<std::string, EventConfig>& event_configs);
 
   // Process all events scheduled for this timestep
-  // For each event that fires, calls get_targets() to get the list of targets,
+  // For each event that fires, uses TagIndex to efficiently get candidate targets,
   // then applies the event to each target that passes its filters.
+  // Falls back to get_targets() if no tag-based pre-filtering is possible.
   // Returns the number of events that fired.
-  int process_timestep(int timestep, const std::function<std::vector<HasInventory*>()>& get_targets);
+  int process_timestep(int timestep,
+                       const std::function<std::vector<HasInventory*>()>& get_targets,
+                       TagIndex& tag_index);
 
   // Get event by name (for stats logging, etc.)
   Event* get_event(const std::string& name);

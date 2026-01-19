@@ -52,6 +52,9 @@ public:
   // Check if all filters pass without applying mutations
   bool check_filters(HasInventory* target) const;
 
+  // Accessor for EventScheduler pre-filtering
+  const std::vector<std::unique_ptr<Filter>>& get_filters() const { return _filters; }
+
 private:
   // Create a filter from its config
   static std::unique_ptr<Filter> create_filter(const FilterConfig& config);

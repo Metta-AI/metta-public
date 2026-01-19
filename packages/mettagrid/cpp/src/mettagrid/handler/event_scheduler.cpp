@@ -1,8 +1,11 @@
 #include "handler/event_scheduler.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <functional>
 #include <iostream>
+
+#include "core/grid_object.hpp"
 
 namespace mettagrid {
 
@@ -23,34 +26,59 @@ EventScheduler::EventScheduler(const std::map<std::string, EventConfig>& event_c
   std::sort(_schedule.begin(), _schedule.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 }
 
-int EventScheduler::process_timestep(int timestep, const std::function<std::vector<HasInventory*>()>& get_targets) {
+int EventScheduler::process_timestep(int timestep,
+                                     const std::function<std::vector<HasInventory*>()>& get_targets,
+                                     TagIndex& tag_index) {
   int events_fired = 0;
 
   // Process all events scheduled at or before this timestep
   while (_next_idx < _schedule.size() && _schedule[_next_idx].first <= timestep) {
     if (_schedule[_next_idx].first == timestep) {
       Event* event = _schedule[_next_idx].second;
-      // Get targets and apply event to each
-      auto targets = get_targets();
-      int max_targets = event->max_targets();
-      std::cout << "[Event] timestep=" << timestep << " event='" << event->name() << "' considering " << targets.size()
-                << " objects (max_targets=" << max_targets << ")" << std::endl;
 
-      int applied_count = 0;
-      for (HasInventory* target : targets) {
-        // Check if we've reached the max_targets limit
-        if (max_targets > 0 && applied_count >= max_targets) {
-          std::cout << "[Event] timestep=" << timestep << " event='" << event->name()
-                    << "' reached max_targets limit of " << max_targets << std::endl;
-          break;
+      // Find the most selective tag filter by looking for the smallest tag set
+      int best_tag_id = -1;
+      size_t smallest_count = SIZE_MAX;
+
+      for (const auto& filter : event->get_filters()) {
+        // Check for ObjectTypeFilter first (single tag)
+        if (auto* otf = dynamic_cast<ObjectTypeFilter*>(filter.get())) {
+          int tag_id = otf->tag_id();
+          size_t count = tag_index.count_objects_with_tag(tag_id);
+          if (count < smallest_count) {
+            smallest_count = count;
+            best_tag_id = tag_id;
+          }
         }
-        if (event->try_apply(target)) {
-          applied_count++;
+        // Check for TagFilter (multiple tags)
+        else if (auto* tf = dynamic_cast<TagFilter*>(filter.get())) {
+          for (int tag_id : tf->required_tag_ids()) {
+            size_t count = tag_index.count_objects_with_tag(tag_id);
+            if (count < smallest_count) {
+              smallest_count = count;
+              best_tag_id = tag_id;
+            }
+          }
         }
       }
-      std::cout << "[Event] timestep=" << timestep << " event='" << event->name() << "' applied to " << applied_count
-                << " objects" << std::endl;
-      events_fired++;
+
+      // Get targets from tag index if we found a tag, otherwise fall back to get_targets
+      std::vector<HasInventory*> targets;
+      if (best_tag_id >= 0) {
+        const auto& objects = tag_index.get_objects_with_tag(best_tag_id);
+        for (auto* obj : objects) {
+          targets.push_back(obj);
+        }
+      } else {
+        targets = get_targets();
+      }
+
+      // Apply event to each target
+      for (auto* target : targets) {
+        if (event->try_apply(target)) {
+          ++events_fired;
+        }
+      }
     }
     _next_idx++;
   }
