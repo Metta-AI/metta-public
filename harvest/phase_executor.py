@@ -533,6 +533,7 @@ class PhaseExecutor:
         visible_charger: Optional[tuple[int, int]],
         visible_assembler: Optional[tuple[int, int]],
         visible_chest: Optional[tuple[int, int]],
+        obs,
     ) -> tuple[Optional[tuple[int, int]], Optional[str]]:
         """Pick what to move toward based on phase and needs.
 
@@ -792,7 +793,7 @@ class PhaseExecutor:
 
         # Step 3: Select target based on phase and needs
         target, target_name = self._select_observation_target(
-            state, visible_extractors, visible_charger, visible_assembler, visible_chest
+            state, visible_extractors, visible_charger, visible_assembler, visible_chest, obs
         )
 
         # Handle special case: pathfinding action returned via target_name

@@ -246,7 +246,8 @@ class PositionTracker:
         current_walls = set()
         for tok in state.current_obs.tokens:
             if tok.feature.name == "tag":
-                col, row = tok.location
+                # tok.location is (row, col)
+                row, col = tok.location
                 tag = tag_names.get(tok.value, "").lower()
                 if "wall" in tag:
                     current_walls.add((row, col))
