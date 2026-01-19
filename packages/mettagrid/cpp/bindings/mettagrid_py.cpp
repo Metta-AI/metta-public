@@ -192,6 +192,11 @@ py::dict MettaGrid::grid_objects(int min_row, int max_row, int min_col, int max_
       obj_dict["vibe_transfers"] = vibe_transfers_dict;
     }
 
+    // Add tag mutation methods (capture obj pointer)
+    obj_dict["has_tag"] = py::cpp_function([obj](int tag_id) { return obj->has_tag(tag_id); });
+    obj_dict["add_tag"] = py::cpp_function([obj](int tag_id) { obj->add_tag(tag_id); });
+    obj_dict["remove_tag"] = py::cpp_function([obj](int tag_id) { obj->remove_tag(tag_id); });
+
     objects[py::int_(obj_id)] = obj_dict;
   }
 
