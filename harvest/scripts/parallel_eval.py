@@ -31,6 +31,7 @@ class EvalTask:
     policy_class_path: str
     policy_data_path: Optional[str] = None
     action_timeout_ms: int = 1000
+    steps: Optional[int] = None
 
 
 @dataclass
@@ -72,6 +73,10 @@ def _run_single_eval(task: EvalTask) -> EvalResult:
     """
     try:
         name, config, _ = get_mission(task.mission_name)
+
+        # Override steps if specified
+        if task.steps is not None:
+            config.game.max_steps = task.steps
 
         policy_spec = PolicySpec(
             class_path=task.policy_class_path,
@@ -177,6 +182,7 @@ def create_mission_tasks(
     policy_class_path: str = "harvest.harvest_policy.HarvestPolicy",
     policy_data_path: Optional[str] = None,
     action_timeout_ms: int = 1000,
+    steps: Optional[int] = None,
 ) -> list[EvalTask]:
     """Create evaluation tasks for missions across multiple seeds.
 
@@ -187,6 +193,7 @@ def create_mission_tasks(
         policy_class_path: Policy class path.
         policy_data_path: Optional policy data path.
         action_timeout_ms: Action timeout in milliseconds.
+        steps: Optional max steps per episode. If None, uses mission default.
 
     Returns:
         List of EvalTask objects (one per mission-seed combination).
@@ -203,6 +210,7 @@ def create_mission_tasks(
                     policy_class_path=policy_class_path,
                     policy_data_path=policy_data_path,
                     action_timeout_ms=action_timeout_ms,
+                    steps=steps,
                 )
             )
     return tasks
@@ -405,6 +413,7 @@ def quick_eval(
     episodes_per_seed: int = 1,
     console: Console | None = None,
     show_progress: bool = True,
+    steps: Optional[int] = None,
 ) -> tuple[list[EvalResult], dict[str, MissionStats]]:
     """Convenience function for quick parallel evaluation.
 
@@ -414,6 +423,7 @@ def quick_eval(
         episodes_per_seed: Episodes per seed (default: 1).
         console: Rich console (created if None).
         show_progress: Whether to show progress.
+        steps: Optional max steps per episode. If None, uses mission default.
 
     Returns:
         Tuple of (results list, stats dict by mission name).
@@ -428,6 +438,7 @@ def quick_eval(
         seeds=seeds,
         episodes=episodes_per_seed,
         policy_class_path=HARVEST_POLICY_CLASS,
+        steps=steps,
     )
 
     results = parallel_evaluate(tasks, console=console, show_progress=show_progress)

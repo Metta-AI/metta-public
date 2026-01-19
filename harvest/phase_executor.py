@@ -853,8 +853,6 @@ class PhaseExecutor:
             self._logger.info(
                 f"  👁️  OBS NAV: ADJACENT to {target_name} at obs{target}, moving {direction} INTO it to interact"
             )
-            # Mark as using object to prevent "stuck" detection while interacting
-            state.using_object_this_step = True
             return self._make_move(state, obs, direction, f"obs_nav_interact_{target_name}")
 
         # If target is at same position (distance 0), move off to re-approach
@@ -1345,9 +1343,8 @@ class PhaseExecutor:
                             f"  🔧 LOW CONF OBS CRAFTING: Adjacent to assembler at {world_pos}, "
                             f"moving INTO it to craft!"
                         )
-                        # Use EXACT same code as extractors: move_into_cell + using_object_this_step
+                        # Move into assembler to craft
                         action = move_into_cell(state, world_pos)
-                        state.using_object_this_step = True  # Prevent position update
                         return action.name, f"moving_into_assembler_{world_pos}_to_craft"
 
                     else:
@@ -1765,7 +1762,7 @@ class PhaseExecutor:
         elif distance == 1:
             # We're ADJACENT to the extractor - MOVE INTO it to extract
             action = move_into_cell(state, extractor_pos)
-            state.using_object_this_step = True  # Prevent position update
+            # Don't set using_object_this_step - let position update so we reach distance==0
             return (
                 action.name,
                 f"moving_into_extractor_{extractor_pos}_to_extract_{my_claim.resource_type}",
@@ -1969,12 +1966,22 @@ class PhaseExecutor:
                     distance = abs(obs_row - obs_center) + abs(obs_col - obs_center)
 
                     if distance == 1:
-                        # Adjacent to extractor - extract using NOOP!
+                        # Adjacent to extractor - MOVE INTO it to extract!
                         self._logger.info(
                             f"  👁️  OBS EXTRACTION: {resource} extractor adjacent at obs{obs_pos}, "
-                            f"using NOOP (belief_conf={belief_conf:.2f})"
+                            f"moving into it (belief_conf={belief_conf:.2f})"
                         )
-                        return "noop", f"obs_extract_{resource}"
+                        # Calculate direction to move into the extractor
+                        dr = obs_row - obs_center
+                        dc = obs_col - obs_center
+                        if dr == -1:
+                            return "move_north", f"obs_extract_move_into_{resource}"
+                        elif dr == 1:
+                            return "move_south", f"obs_extract_move_into_{resource}"
+                        elif dc == -1:
+                            return "move_west", f"obs_extract_move_into_{resource}"
+                        elif dc == 1:
+                            return "move_east", f"obs_extract_move_into_{resource}"
                     elif distance <= 5:
                         # Extractor visible but not adjacent - navigate toward it using observation
                         result = self._navigate_toward_visible_object(state, obs, obs_pos, f"{resource}_extractor")
@@ -2638,9 +2645,8 @@ class PhaseExecutor:
                 self._logger.info(
                     f"  🔧 OBS CRAFTING: Adjacent to assembler at {world_pos}, moving INTO it to craft!"
                 )
-                # Use EXACT same code as extractors: move_into_cell + using_object_this_step
+                # Move into assembler to craft
                 action = move_into_cell(state, world_pos)
-                state.using_object_this_step = True  # Prevent position update
                 return action.name, f"moving_into_assembler_{world_pos}_to_craft"
 
             else:
@@ -2676,9 +2682,8 @@ class PhaseExecutor:
                 self._logger.info(
                     f"  🔧 CRAFTING: Adjacent to assembler at {assembler_pos}, moving INTO it to craft!"
                 )
-                # Use EXACT same code as extractors: move_into_cell + using_object_this_step
+                # Move into assembler to craft
                 action = move_into_cell(state, assembler_pos)
-                state.using_object_this_step = True  # Prevent position update
                 return action.name, f"moving_into_assembler_{assembler_pos}_to_craft"
 
             # Not adjacent yet - check vibe coordination before navigating

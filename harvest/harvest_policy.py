@@ -91,6 +91,7 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
     def __init__(self, policy_env_info: PolicyEnvInterface, agent_id: int):
         self._agent_id = agent_id
         self._policy_env_info = policy_env_info
+        self._seed: Optional[int] = None  # Set in reset()
 
         # Seeded random generator for deterministic behavior per agent
         self._rng = random.Random(agent_id)
@@ -146,26 +147,27 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 nanos = int((record.created % 1) * 1_000_000_000)
                 return f"{t}.{nanos:09d}"
 
-        # Create step filter
-        def add_step_number(record):
+        # Create step and seed filter
+        def add_step_and_seed(record):
             record.step = self._current_step
+            record.seed = self._seed if self._seed is not None else "?"
             return True
 
         if self._verbose:
             # File handler
             fh = logging.FileHandler(ConfigurationDefaults.LOG_FILE_NAME, mode=ConfigurationDefaults.LOG_FILE_MODE)
             fh.setLevel(logging.DEBUG)
-            formatter = NanosecondFormatter("%(asctime)s [Step %(step)s] [%(levelname)s] %(message)s")
+            formatter = NanosecondFormatter("%(asctime)s [Seed %(seed)s] [Step %(step)s] [%(levelname)s] %(message)s")
             fh.setFormatter(formatter)
-            fh.addFilter(add_step_number)
+            fh.addFilter(add_step_and_seed)
             self._logger.addHandler(fh)
 
         # Console handler (always add for consistent format)
         ch = logging.StreamHandler(sys.stderr)
         ch.setLevel(logging.DEBUG)
-        console_formatter = NanosecondFormatter("%(asctime)s [Step %(step)s] [%(levelname)s] %(message)s")
+        console_formatter = NanosecondFormatter("%(asctime)s [Seed %(seed)s] [Step %(step)s] [%(levelname)s] %(message)s")
         ch.setFormatter(console_formatter)
-        ch.addFilter(add_step_number)
+        ch.addFilter(add_step_and_seed)
         self._logger.addHandler(ch)
 
         self._logger.info(f"=== HarvestPolicy Agent {agent_id} initialized ===")
@@ -219,6 +221,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         self._simulation = simulation
 
         if simulation is not None:
+            # Store seed for logging
+            self._seed = simulation.seed
+
             # Reseed RNG for deterministic behavior per episode
             episode_seed = simulation.seed + self._agent_id
             self._rng.seed(episode_seed)
