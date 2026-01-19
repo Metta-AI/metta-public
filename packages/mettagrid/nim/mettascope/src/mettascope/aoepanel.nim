@@ -1,7 +1,7 @@
 ## AOE panel displays checkboxes to toggle AOE overlays for each team.
 
 import
-  std/[json, strformat, sets],
+  std/[algorithm, json, strformat, sets],
   bumpy, silky, chroma, vmath, windy,
   common, panels, replays
 
@@ -28,37 +28,42 @@ proc getNumCollectives*(): int =
 
 proc getCollectiveName*(collectiveId: int): string =
   ## Get the collective name by ID from the mg_config.
-  ## Iterates to the nth key in the dict.
+  ## IDs are assigned alphabetically (matching C++/Python), so we sort keys first.
   let collectives = getCollectivesNode()
   if collectives.isNil or collectiveId < 0:
     return ""
-  var idx = 0
+  var names: seq[string] = @[]
   for name, _ in collectives.pairs:
-    if idx == collectiveId:
-      return name
-    inc idx
+    names.add(name)
+  names.sort()
+  if collectiveId < names.len:
+    return names[collectiveId]
   return ""
 
 proc getCollectiveConfig*(collectiveId: int): JsonNode =
   ## Get the collective config by ID from the mg_config.
-  ## Iterates to the nth value in the dict.
+  ## IDs are assigned alphabetically (matching C++/Python), so we sort keys first.
   let collectives = getCollectivesNode()
   if collectives.isNil or collectiveId < 0:
     return nil
-  var idx = 0
-  for _, config in collectives.pairs:
-    if idx == collectiveId:
-      return config
-    inc idx
+  var names: seq[string] = @[]
+  for name, _ in collectives.pairs:
+    names.add(name)
+  names.sort()
+  if collectiveId < names.len:
+    return collectives[names[collectiveId]]
   return nil
 
 proc getAoeColor*(collectiveId: int): Color =
-  ## Get color for each collective ID: Cogs (0) = green, Clips (1) = red, Neutral = grey.
-  case collectiveId
-  of UnalignedId: color(0.5, 0.5, 0.5, 0.4)  # Neutral = grey
-  of 0: color(0.2, 0.8, 0.2, 0.4)            # Cogs = green
-  of 1: color(0.9, 0.2, 0.2, 0.4)            # Clips = red
-  else: color(0.5, 0.5, 0.5, 0.4)            # Others = grey
+  ## Get color for collective by looking up its name. Clips = red, Cogs = green.
+  ## IDs are assigned alphabetically, so we look up the name to determine color.
+  if collectiveId == UnalignedId:
+    return color(0.5, 0.5, 0.5, 0.4)  # Neutral = grey
+  let name = getCollectiveName(collectiveId)
+  case name
+  of "cogs": color(0.2, 0.8, 0.2, 0.4)   # Cogs = green
+  of "clips": color(0.9, 0.2, 0.2, 0.4)  # Clips = red
+  else: color(0.5, 0.5, 0.5, 0.4)        # Others = grey
 
 proc drawAoeToggle(label: string, enabled: bool, tintColor: Color): bool =
   ## Draw a toggle button with a color indicator. Returns true if clicked.

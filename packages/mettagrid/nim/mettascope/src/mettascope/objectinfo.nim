@@ -108,7 +108,7 @@ proc protocolCmp(a, b: Protocol): int =
 
 proc getCollectiveName(collectiveId: int): string =
   ## Get the collective name by ID from the mg_config.
-  ## Iterates to the nth key in the collectives dict.
+  ## IDs are assigned alphabetically (matching C++/Python), so we sort keys first.
   if replay.isNil or replay.mgConfig.isNil:
     return ""
   if "game" notin replay.mgConfig or "collectives" notin replay.mgConfig["game"]:
@@ -116,11 +116,12 @@ proc getCollectiveName(collectiveId: int): string =
   let collectives = replay.mgConfig["game"]["collectives"]
   if collectiveId < 0 or collectives.kind != JObject:
     return ""
-  var idx = 0
+  var names: seq[string] = @[]
   for name, _ in collectives.pairs:
-    if idx == collectiveId:
-      return name
-    inc idx
+    names.add(name)
+  names.sort()
+  if collectiveId < names.len:
+    return names[collectiveId]
   return ""
 
 proc getAoeConfigs(typeName: string): JsonNode =

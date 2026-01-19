@@ -534,17 +534,21 @@ proc shouldShowAOEForObject(obj: Entity): bool =
   return obj.collectiveId in settings.aoeEnabledCollectives
 
 proc getAoeSpriteName(collectiveId: int): string =
-  ## Get the AOE overlay sprite name based on collectiveId.
-  ## Cogs (0) = green, Clips (1) = red, Neutral (-1) = grey.
-  case collectiveId
-  of 0: "objects/aoe_overlay"       # Green for cogs
-  of 1: "objects/aoe_overlay_red"   # Red for clips
-  else: "objects/aoe_overlay_grey"  # Grey for neutral
+  ## Get the AOE overlay sprite name based on collective name.
+  ## Cogs = green, Clips = red, Neutral = grey.
+  ## IDs are assigned alphabetically, so we look up the name.
+  if collectiveId < 0:
+    return "objects/aoe_overlay_grey"  # Grey for neutral
+  let name = getCollectiveName(collectiveId)
+  case name
+  of "cogs": "objects/aoe_overlay"      # Green for cogs
+  of "clips": "objects/aoe_overlay_red" # Red for clips
+  else: "objects/aoe_overlay_grey"      # Grey for others
 
 proc drawAOEOverlay*() =
   ## Draw colored overlay on tiles affected by AOE effects.
   ## Uses the pixelator to draw aoe_overlay sprites.
-  ## Colors: Cogs = green, Clips = red, Neutral = grey.
+  ## Colors determined by collective name: Cogs = green, Clips = red, Neutral = grey.
   if replay.isNil:
     return
   # Track which tiles to draw to avoid duplicates per collective.
