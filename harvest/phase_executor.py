@@ -144,11 +144,13 @@ class PhaseExecutor:
             target_obs_r = obs_hr + dr
             target_obs_c = obs_wr + dc
 
-            target_location = (target_obs_c, target_obs_r)  # (col, row) format
+            # Token locations in observation use (col, row) format
+            target_location = (target_obs_c, target_obs_r)
 
             # Fast path: use parsed_tokens if available (O(1) lookup)
             if state is not None and state.parsed_tokens is not None:
                 # Check if position is blocked (wall or agent)
+                # position_index uses (row, col) format
                 tokens_at_pos = state.parsed_tokens.position_index.get((target_obs_r, target_obs_c), [])
                 for token_info in tokens_at_pos:
                     tag_name = token_info.tag_name
@@ -453,6 +455,25 @@ class PhaseExecutor:
         # Get safe directions from observation
         safe_directions = self.get_safe_directions(obs, state)
         safe_dir_list = [d for d, safe in safe_directions.items() if safe]
+
+        # DEBUG: Log what's in each direction
+        obs_center = 5
+        direction_offsets = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
+        direction_contents = {}
+        for direction, (dr, dc) in direction_offsets.items():
+            target_r = obs_center + dr
+            target_c = obs_center + dc
+            contents = []
+            if state.parsed_tokens:
+                tokens = state.parsed_tokens.position_index.get((target_r, target_c), [])
+                contents = [t.tag_name for t in tokens]
+            direction_contents[direction] = contents
+
+        self._logger.warning(
+            f"  🔍 STUCK DEBUG: safe={safe_directions}, "
+            f"north={direction_contents['north']}, south={direction_contents['south']}, "
+            f"east={direction_contents['east']}, west={direction_contents['west']}"
+        )
 
         if not safe_dir_list:
             # No safe directions available
