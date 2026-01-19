@@ -122,6 +122,45 @@ public:
       return false;
     }
 
+    // Empty required tags means pass
+    if (_config.required_tag_ids.empty()) {
+      return true;
+    }
+
+    // Check if entity has any of the required tags
+    for (int required_tag : _config.required_tag_ids) {
+      for (int entity_tag : grid_obj->tag_ids) {
+        if (required_tag == entity_tag) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  // Accessor for EventScheduler pre-filtering
+  const std::vector<int>& required_tag_ids() const { return _config.required_tag_ids; }
+
+private:
+  TagFilterConfig _config;
+};
+
+/**
+ * ObjectTypeFilter: Check if entity has a specific tag
+ * Used by events to select objects by their type (tag).
+ */
+class ObjectTypeFilter : public Filter {
+public:
+  explicit ObjectTypeFilter(const ObjectTypeFilterConfig& config) : _config(config) {}
+
+  bool passes(const HandlerContext& ctx) const override {
+    // Get GridObject to access tag_ids
+    GridObject* grid_obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
+    if (grid_obj == nullptr) {
+      return false;
+    }
+
     // Check if entity has the required tag
     for (int entity_tag : grid_obj->tag_ids) {
       if (entity_tag == _config.tag_id) {
@@ -131,6 +170,9 @@ public:
 
     return false;
   }
+
+  // Accessor for EventScheduler pre-filtering
+  int tag_id() const { return _config.tag_id; }
 
 private:
   TagFilterConfig _config;
