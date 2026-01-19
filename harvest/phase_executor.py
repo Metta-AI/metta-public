@@ -2022,14 +2022,14 @@ class PhaseExecutor:
         # Check if we should return to assembler area
         # Tether when:
         # 1. We've seen assembler before AND haven't seen it in a while
-        # 2. Either: we have all extractors discovered (exploration done) OR substantial progress
+        # 2. Either: we have all extractors discovered (exploration done) AND started extracting OR substantial progress
         # 3. Not currently working on extracting
         steps_since_assembler = state.step_count - state.last_assembler_seen_step
         should_return_to_assembler = (
             state.last_assembler_seen_step > 0  # We've seen assembler at least once
             and steps_since_assembler > 150  # Haven't seen it in a while (reduced from 250)
             and (
-                have_all_extractors_discovered  # Exploration done - stay near assembler
+                (have_all_extractors_discovered and gathering_progress > 0.05)  # Exploration done AND started extracting
                 or resources_complete >= 2  # Have 2+ resource types complete
                 or gathering_progress > 0.4  # Have 40%+ of resources
             )
