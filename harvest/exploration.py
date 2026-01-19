@@ -203,17 +203,17 @@ class ExplorationManager:
         """Rebuild the frontier cache with a limited search radius.
 
         PERFORMANCE FIX: The old implementation scanned up to 500k cells on large maps.
-        Now we use a fixed small radius (50 cells) which gives ~10k cells max.
+        Now we use a fixed small radius (30 cells) which gives ~3.6k cells max.
         This is still plenty for finding nearby frontiers.
 
-        Performance: O(R²) where R = search_radius (50), so ~10,000 cells max.
+        Performance: O(R²) where R = search_radius (30), so ~3,600 cells max.
         """
         self._frontier_cache.clear()
 
         # PERFORMANCE: Use a small fixed radius instead of scaling with map size
-        # 50 cells is plenty - if there's no frontier within 50 cells, we have bigger problems
-        # This reduces worst case from ~500k cells to ~10k cells (50x speedup!)
-        search_radius = 50
+        # 30 cells is plenty - if there's no frontier within 30 cells, agent is in well-explored area
+        # This reduces worst case from ~10k cells to ~3.6k cells (2.8x speedup!)
+        search_radius = 30
 
         start_r = max(0, state.row - search_radius)
         end_r = min(state.map_height, state.row + search_radius + 1)

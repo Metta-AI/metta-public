@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import random
 import time
+from collections import deque
 from typing import Literal, Optional
 
 from mettagrid.policy.policy import (
@@ -122,6 +123,11 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
         # Track current step for logging
         self._current_step = 0
+
+        # Performance tracking
+        self._last_step_time: Optional[float] = None
+        self._step_durations = deque(maxlen=100)  # Keep last 100 step durations
+        self._max_100_step_avg = 0.0
 
         # Set up logging with custom formatter
         self._logger = logging.getLogger(f"HarvestPolicy.Agent{agent_id}")
@@ -537,6 +543,29 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
 
     def step_with_state(self, obs: AgentObservation, state: HarvestState) -> tuple[Action, HarvestState]:
         """Main step function - delegates to specialized managers."""
+        # Performance tracking: capture timestamp at the start
+        current_time = time.perf_counter()
+        if self._last_step_time is not None:
+            step_duration = current_time - self._last_step_time
+            self._step_durations.append(step_duration)
+
+            # Print average every 100 steps
+            if len(self._step_durations) == 100 and state.step_count % 100 == 0:
+                avg_100 = sum(self._step_durations) / len(self._step_durations)
+                self._max_100_step_avg = max(self._max_100_step_avg, avg_100)
+                self._logger.info(
+                    f"⏱️  PERF: 100-step avg = {avg_100*1000:.3f}ms "
+                    f"(last step = {step_duration*1000:.3f}ms)"
+                )
+
+                # Print maximum every 1000 steps
+                if state.step_count % 1000 == 0:
+                    self._logger.info(
+                        f"⏱️  PERF: Max 100-step avg so far = {self._max_100_step_avg*1000:.3f}ms"
+                    )
+
+        self._last_step_time = current_time
+
         state.step_count += 1
         # Update step number for logging
         self._current_step = state.step_count
