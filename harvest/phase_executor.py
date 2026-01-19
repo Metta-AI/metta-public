@@ -844,6 +844,8 @@ class PhaseExecutor:
                 self._logger.info(
                     f"  👁️  OBS NAV: ADJACENT to {target_name} at obs{target}, using NOOP to extract"
                 )
+                # Mark as using object to prevent "stuck" detection while extracting
+                state.using_object_this_step = True
                 return "noop", f"obs_nav_extract_{target_name}"
             else:
                 # Assembler/chest/charger - move into them
