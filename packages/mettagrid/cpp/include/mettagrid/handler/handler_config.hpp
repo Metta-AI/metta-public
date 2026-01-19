@@ -135,6 +135,16 @@ struct StatsMutationConfig {
   StatsTarget target = StatsTarget::collective;  // Which stats tracker to log to
 };
 
+struct AddTagMutationConfig {
+  EntityRef entity = EntityRef::target;
+  int tag_id = -1;
+};
+
+struct RemoveTagMutationConfig {
+  EntityRef entity = EntityRef::target;
+  int tag_id = -1;
+};
+
 // Variant type for all mutation configs
 using MutationConfig = std::variant<ResourceDeltaMutationConfig,
                                     ResourceTransferMutationConfig,
@@ -143,7 +153,9 @@ using MutationConfig = std::variant<ResourceDeltaMutationConfig,
                                     StatsMutationConfig,
                                     FreezeMutationConfig,
                                     ClearInventoryMutationConfig,
-                                    AttackMutationConfig>;
+                                    AttackMutationConfig,
+                                    AddTagMutationConfig,
+                                    RemoveTagMutationConfig>;
 
 // ============================================================================
 // Handler Config

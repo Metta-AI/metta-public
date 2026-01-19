@@ -146,6 +146,24 @@ class ClearInventoryMutationConfig:
     entity: EntityRef
     resource_ids: list[int]
 
+class AddTagMutationConfig:
+    def __init__(
+        self,
+        entity: EntityRef = ...,
+        tag_id: int = -1,
+    ) -> None: ...
+    entity: EntityRef
+    tag_id: int
+
+class RemoveTagMutationConfig:
+    def __init__(
+        self,
+        entity: EntityRef = ...,
+        tag_id: int = -1,
+    ) -> None: ...
+    entity: EntityRef
+    tag_id: int
+
 # Handler config
 
 class HandlerConfig:

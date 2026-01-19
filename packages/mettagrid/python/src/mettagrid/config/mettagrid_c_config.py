@@ -71,7 +71,7 @@ def _convert_handlers(
         limit_name_to_resource_ids: Dict mapping limit names to lists of resource IDs
         vibe_name_to_id: Dict mapping vibe names to IDs
         collective_name_to_id: Dict mapping collective names to IDs
-        tag_name_to_id: Dict mapping tag names to IDs (for align_to_collective tag support)
+        tag_name_to_id: Dict mapping tag names to IDs
 
     Returns:
         List of CppHandlerConfig objects

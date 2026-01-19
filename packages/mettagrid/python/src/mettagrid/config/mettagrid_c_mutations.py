@@ -1,23 +1,28 @@
 """Shared mutation conversion utilities for Python-to-C++ config conversion."""
 
 from mettagrid.config.mutation_config import (
+    AddTagMutation,
+    AlignmentEntityTarget,
     AlignmentMutation,
     AlignTo,
     AlignToCollectiveMutation,
     ClearInventoryMutation,
     EntityTarget,
     FreezeMutation,
+    RemoveTagMutation,
     ResourceDeltaMutation,
     ResourceTransferMutation,
     StatsMutation,
     StatsTarget,
 )
+from mettagrid.mettagrid_c import AddTagMutationConfig as CppAddTagMutationConfig
 from mettagrid.mettagrid_c import AlignmentMutationConfig as CppAlignmentMutationConfig
 from mettagrid.mettagrid_c import AlignTo as CppAlignTo
 from mettagrid.mettagrid_c import AlignToCollectiveMutationConfig as CppAlignToCollectiveMutationConfig
 from mettagrid.mettagrid_c import ClearInventoryMutationConfig as CppClearInventoryMutationConfig
 from mettagrid.mettagrid_c import EntityRef as CppEntityRef
 from mettagrid.mettagrid_c import FreezeMutationConfig as CppFreezeMutationConfig
+from mettagrid.mettagrid_c import RemoveTagMutationConfig as CppRemoveTagMutationConfig
 from mettagrid.mettagrid_c import ResourceDeltaMutationConfig as CppResourceDeltaMutationConfig
 from mettagrid.mettagrid_c import ResourceTransferMutationConfig as CppResourceTransferMutationConfig
 from mettagrid.mettagrid_c import StatsMutationConfig as CppStatsMutationConfig
@@ -42,6 +47,12 @@ _STATS_TARGET_TO_CPP: dict[StatsTarget, CppStatsTarget] = {
     StatsTarget.GAME: CppStatsTarget.game,
     StatsTarget.AGENT: CppStatsTarget.agent,
     StatsTarget.COLLECTIVE: CppStatsTarget.collective,
+}
+
+# Mapping from Python AlignmentEntityTarget enum to C++ EntityRef enum (actor/target only)
+_ALIGNMENT_ENTITY_TARGET_TO_CPP: dict[AlignmentEntityTarget, CppEntityRef] = {
+    AlignmentEntityTarget.ACTOR: CppEntityRef.actor,
+    AlignmentEntityTarget.TARGET: CppEntityRef.target,
 }
 
 
@@ -97,8 +108,10 @@ def convert_mutations(
         resource_name_to_id: Dict mapping resource names to IDs
         limit_name_to_resource_ids: Dict mapping limit names to lists of resource IDs
         context: Description for error messages (e.g., "handler 'foo'")
-        tag_name_to_id: Optional dict mapping tag names to IDs (for align_to_collective tag support)
+        tag_name_to_id: Dict mapping tag names to IDs (optional, needed for tag mutations)
     """
+    if tag_name_to_id is None:
+        tag_name_to_id = {}
     for mutation in mutations:
         if isinstance(mutation, ResourceDeltaMutation):
             # Resource delta mutation can have multiple deltas - add one mutation per resource
@@ -160,3 +173,29 @@ def convert_mutations(
             cpp_mutation.delta = float(mutation.delta)
             cpp_mutation.target = convert_stats_target(mutation.target)
             target_obj.add_stats_mutation(cpp_mutation)
+
+        elif isinstance(mutation, AddTagMutation):
+            cpp_mutation = CppAddTagMutationConfig()
+            cpp_mutation.entity = _ALIGNMENT_ENTITY_TARGET_TO_CPP.get(mutation.target, CppEntityRef.target)
+            tag_name = mutation.tag
+            if tag_name not in tag_name_to_id:
+                ctx_msg = f" in {context}" if context else ""
+                raise ValueError(
+                    f"AddTagMutation{ctx_msg} references unknown tag '{tag_name}'. "
+                    f"Available tags: {list(tag_name_to_id.keys())}"
+                )
+            cpp_mutation.tag_id = tag_name_to_id[tag_name]
+            target_obj.add_add_tag_mutation(cpp_mutation)
+
+        elif isinstance(mutation, RemoveTagMutation):
+            cpp_mutation = CppRemoveTagMutationConfig()
+            cpp_mutation.entity = _ALIGNMENT_ENTITY_TARGET_TO_CPP.get(mutation.target, CppEntityRef.target)
+            tag_name = mutation.tag
+            if tag_name not in tag_name_to_id:
+                ctx_msg = f" in {context}" if context else ""
+                raise ValueError(
+                    f"RemoveTagMutation{ctx_msg} references unknown tag '{tag_name}'. "
+                    f"Available tags: {list(tag_name_to_id.keys())}"
+                )
+            cpp_mutation.tag_id = tag_name_to_id[tag_name]
+            target_obj.add_remove_tag_mutation(cpp_mutation)
