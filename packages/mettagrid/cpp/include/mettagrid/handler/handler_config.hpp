@@ -63,6 +63,22 @@ struct TagFilterConfig {
   int tag_id = 0;  // Single tag ID that must be present on the object (from name:value format)
 };
 
+struct ObjectTypeFilterConfig {
+  EntityRef entity = EntityRef::target;
+  int tag_id = 0;  // Single tag ID that must be present on the object
+};
+
+struct CollectiveFilterConfig {
+  EntityRef entity = EntityRef::target;
+  int collective_id = -1;  // ID (index) of the collective the object must belong to (-1 = unset)
+};
+
+struct NearCollectiveFilterConfig {
+  EntityRef entity = EntityRef::target;
+  std::string collective;  // Collective to check proximity to
+  int radius = 1;          // Radius (chebyshev distance) to check
+};
+
 // Forward declaration for recursive filter config
 struct NearFilterConfig;
 
@@ -76,8 +92,14 @@ struct NearFilterConfig {
 };
 
 // Variant type for all filter configs
-using FilterConfig =
-    std::variant<VibeFilterConfig, ResourceFilterConfig, AlignmentFilterConfig, TagFilterConfig, NearFilterConfig>;
+using FilterConfig = std::variant<VibeFilterConfig,
+                                  ResourceFilterConfig,
+                                  AlignmentFilterConfig,
+                                  TagFilterConfig,
+                                  ObjectTypeFilterConfig,
+                                  CollectiveFilterConfig,
+                                  NearCollectiveFilterConfig,
+                                  NearFilterConfig>;
 
 // ============================================================================
 // Mutation Configs

@@ -164,9 +164,6 @@ private:
   // Tag index for efficient tag-based object lookup
   mettagrid::TagIndex _tag_index;
 
-  // Event scheduler for timestep-based events
-  std::unique_ptr<mettagrid::EventScheduler> _event_scheduler;
-
   // Pre-computed goal_obs tokens per agent (when enabled)
   std::vector<std::vector<PartialObservationToken>> _agent_goal_obs_tokens;
 

@@ -62,6 +62,22 @@ inline void bind_handler_config(py::module& m) {
       .def_readwrite("entity", &TagFilterConfig::entity)
       .def_readwrite("tag_id", &TagFilterConfig::tag_id);
 
+  py::class_<ObjectTypeFilterConfig>(m, "ObjectTypeFilterConfig")
+      .def(py::init<>())
+      .def_readwrite("entity", &ObjectTypeFilterConfig::entity)
+      .def_readwrite("tag_id", &ObjectTypeFilterConfig::tag_id);
+
+  py::class_<CollectiveFilterConfig>(m, "CollectiveFilterConfig")
+      .def(py::init<>())
+      .def_readwrite("entity", &CollectiveFilterConfig::entity)
+      .def_readwrite("collective_id", &CollectiveFilterConfig::collective_id);
+
+  py::class_<NearCollectiveFilterConfig>(m, "NearCollectiveFilterConfig")
+      .def(py::init<>())
+      .def_readwrite("entity", &NearCollectiveFilterConfig::entity)
+      .def_readwrite("collective", &NearCollectiveFilterConfig::collective)
+      .def_readwrite("radius", &NearCollectiveFilterConfig::radius);
+
   py::class_<NearFilterConfig>(m, "NearFilterConfig")
       .def(py::init<>())
       .def_readwrite("entity", &NearFilterConfig::entity)
@@ -214,6 +230,7 @@ inline void bind_handler_config(py::module& m) {
       .def(py::init<const std::string&>(), py::arg("name"))
       .def_readwrite("name", &EventConfig::name)
       .def_readwrite("timesteps", &EventConfig::timesteps)
+      .def_readwrite("max_targets", &EventConfig::max_targets)
       // Add filter methods - each type wraps into the variant
       .def(
           "add_vibe_filter",

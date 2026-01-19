@@ -4,6 +4,9 @@
 
 from mettagrid.config.event_config import EventConfig, once, periodic
 from mettagrid.config.filter_config import (
+    BelongsToCollective,
+    HasTag,
+    NearCollective,
     NearFilter,
     TagFilter,
     hasTag,
@@ -19,6 +22,7 @@ from mettagrid.config.mettagrid_config import (
     ObsConfig,
 )
 from mettagrid.config.mutation_config import (
+    AlignToCollective,
     AlignToCollectiveMutation,
     LogStat,
     StatsMutation,
@@ -208,7 +212,7 @@ class TestEventConfig:
         event = EventConfig(
             name="test_event",
             timesteps=[100, 200, 300],
-            filters=[hasTag("type", "charger")],
+            filters=[HasTag("type:charger")],
             mutations=[LogStat("event.test")],
         )
         assert event.name == "test_event"
@@ -258,7 +262,7 @@ class TestEventConfig:
         event = EventConfig(
             name="test",
             timesteps=[100],
-            filters=[hasTag("type", "agent"), isAlignedTo("team1")],
+            filters=[HasTag("type:agent"), isAlignedTo("team1")],
             mutations=[LogStat("test.stat")],
         )
         json_str = event.model_dump_json()
@@ -303,7 +307,7 @@ class TestEventsInGameConfig:
                 "test_event": EventConfig(
                     name="test_event",
                     timesteps=[100],
-                    filters=[hasTag("type", "charger")],
+                    filters=[HasTag("type:charger")],
                     mutations=[LogStat("event.test")],
                 )
             },
@@ -340,7 +344,7 @@ class TestFilterPolymorphism:
             name="mixed_filters",
             timesteps=[100],
             filters=[
-                hasTag("type", "charger"),
+                HasTag("type:charger"),
                 isAlignedTo("cogs"),
                 isNear(isAlignedTo("team_b"), radius=2),
             ],
@@ -348,17 +352,19 @@ class TestFilterPolymorphism:
         )
         data = event.model_dump()
         assert len(data["filters"]) == 3
-        assert data["filters"][0]["filter_type"] == "tag"
+        assert data["filters"][0]["filter_type"] == "object_type"  # HasTag returns ObjectTypeFilter
         assert data["filters"][1]["filter_type"] == "tag"  # isAlignedTo returns TagFilter
         assert data["filters"][2]["filter_type"] == "near"
 
     def test_mixed_filters_deserialization(self):
         """Test deserialization restores correct filter types."""
+        from mettagrid.config.filter_config import ObjectTypeFilter
+
         event = EventConfig(
             name="mixed_filters",
             timesteps=[100],
             filters=[
-                hasTag("type", "charger"),
+                HasTag("type:charger"),
                 isAlignedTo("cogs"),
                 isNear(isAlignedTo("team_a"), radius=1),
             ],
@@ -367,7 +373,7 @@ class TestFilterPolymorphism:
         json_str = event.model_dump_json()
         restored = EventConfig.model_validate_json(json_str)
         assert len(restored.filters) == 3
-        assert isinstance(restored.filters[0], TagFilter)
+        assert isinstance(restored.filters[0], ObjectTypeFilter)  # HasTag returns ObjectTypeFilter
         assert isinstance(restored.filters[1], TagFilter)  # isAlignedTo returns TagFilter
         assert isinstance(restored.filters[2], NearFilter)
 

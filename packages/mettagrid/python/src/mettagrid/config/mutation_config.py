@@ -336,6 +336,16 @@ def alignTo(collective: str) -> AlignToCollectiveMutation:
     return AlignToCollectiveMutation(collective=collective)
 
 
+# Alias for alignTo with capitalized name
+def AlignToCollective(collective: str) -> AlignToCollectiveMutation:
+    """Mutation: align target to a specific collective by name.
+
+    Args:
+        collective: Name of the collective to align target to.
+    """
+    return AlignToCollectiveMutation(collective=collective)
+
+
 def LogStat(stat: str, delta: int = 1, target: StatsTarget = StatsTarget.COLLECTIVE) -> StatsMutation:
     """Mutation: log a stat with a specified delta.
 

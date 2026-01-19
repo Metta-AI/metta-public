@@ -139,14 +139,7 @@ MettaGrid::MettaGrid(const GameConfig& game_config, const py::list map, unsigned
 
   // Initialize event scheduler if events are configured
   if (!game_config.events.empty()) {
-    // Convert from shared_ptr map to value map for EventScheduler
-    std::map<std::string, mettagrid::EventConfig> events_by_value;
-    for (const auto& [name, event_ptr] : game_config.events) {
-      if (event_ptr) {
-        events_by_value[name] = *event_ptr;
-      }
-    }
-    _event_scheduler = std::make_unique<mettagrid::EventScheduler>(events_by_value, _collectives_by_name);
+    _event_scheduler = std::make_unique<mettagrid::EventScheduler>(game_config.events, _collectives_by_name);
   }
 
   // Pre-compute goal_obs tokens for each agent

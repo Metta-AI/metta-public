@@ -101,6 +101,58 @@ class TagFilter(Filter):
     value: str = Field(description="Tag value (second part after colon)")
 
 
+class ObjectTypeFilter(Filter):
+    """Filter that checks if the target has a specific tag (for events).
+
+    This is used by events to select objects by type tag. The tag field
+    should be in "name:value" format matching the object's tags.
+
+    Example:
+        ObjectTypeFilter(tag="type:assembler")  # only affects assembler objects
+        ObjectTypeFilter(tag="type:wall")  # only affects wall objects
+    """
+
+    filter_type: Literal["object_type"] = "object_type"
+    target: HandlerTarget = Field(
+        default=HandlerTarget.TARGET,
+        description="Entity to check the filter against",
+    )
+    tag: str = Field(description="Full tag in name:value format")
+
+
+class CollectiveFilter(Filter):
+    """Filter that checks if the target belongs to a specific collective.
+
+    Example:
+        CollectiveFilter(collective="cogs")  # only affects cogs-aligned objects
+    """
+
+    filter_type: Literal["collective"] = "collective"
+    target: HandlerTarget = Field(
+        default=HandlerTarget.TARGET,
+        description="Entity to check the filter against",
+    )
+    collective: str = Field(description="Collective name to check membership against")
+
+
+class NearCollectiveFilter(Filter):
+    """Filter that checks if the target is near a collective's objects.
+
+    This is useful for events that should affect objects near a collective.
+
+    Example:
+        NearCollectiveFilter(collective="cogs", radius=2)  # near cogs objects
+    """
+
+    filter_type: Literal["near_collective"] = "near_collective"
+    target: HandlerTarget = Field(
+        default=HandlerTarget.TARGET,
+        description="Entity to check the filter against",
+    )
+    collective: str = Field(description="Collective name to check proximity to")
+    radius: int = Field(default=1, description="Chebyshev distance (square radius) to check")
+
+
 # Forward reference for recursive filter types - resolved after NearFilter is defined
 InnerFilter = Annotated[
     Union[
@@ -142,6 +194,9 @@ AnyFilter = Annotated[
         Annotated[ResourceFilter, Tag("resource")],
         Annotated[AlignmentFilter, Tag("alignment")],
         Annotated[TagFilter, Tag("tag")],
+        Annotated[ObjectTypeFilter, Tag("object_type")],
+        Annotated[CollectiveFilter, Tag("collective")],
+        Annotated[NearCollectiveFilter, Tag("near_collective")],
         Annotated[NearFilter, Tag("near")],
     ],
     Discriminator("filter_type"),
@@ -203,6 +258,47 @@ def hasTag(name: str, value: str) -> TagFilter:
     return TagFilter(name=name, value=value)
 
 
+# Helper for ObjectTypeFilter
+def HasTag(tag: str) -> ObjectTypeFilter:
+    """Filter: target has the specified tag (for events).
+
+    Args:
+        tag: Full tag in name:value format (e.g., "type:assembler")
+
+    Example:
+        HasTag("type:wall")  # only affects wall objects
+        HasTag("target_wall")  # matches tag "target_wall"
+    """
+    return ObjectTypeFilter(tag=tag)
+
+
+# Helper for CollectiveFilter
+def BelongsToCollective(collective: str) -> CollectiveFilter:
+    """Filter: target belongs to the specified collective.
+
+    Args:
+        collective: Name of the collective
+
+    Example:
+        BelongsToCollective("cogs")  # only affects cogs-aligned objects
+    """
+    return CollectiveFilter(collective=collective)
+
+
+# Helper for NearCollectiveFilter
+def NearCollective(collective: str, radius: int = 1) -> NearCollectiveFilter:
+    """Filter: target is near objects of the specified collective.
+
+    Args:
+        collective: Name of the collective to check proximity to
+        radius: Chebyshev distance (default 1)
+
+    Example:
+        NearCollective("cogs", radius=2)  # near cogs objects within 2 tiles
+    """
+    return NearCollectiveFilter(collective=collective, radius=radius)
+
+
 def isA(type_value: str) -> TagFilter:
     """Filter: target has a type tag with the specified value."""
     return TagFilter(name="type", value=type_value)
@@ -243,6 +339,9 @@ __all__ = [
     "ResourceFilter",
     "AlignmentFilter",
     "TagFilter",
+    "ObjectTypeFilter",
+    "CollectiveFilter",
+    "NearCollectiveFilter",
     "NearFilter",
     "InnerFilter",
     "AnyFilter",
@@ -257,6 +356,9 @@ __all__ = [
     "ActorCollectiveHas",
     "TargetCollectiveHas",
     "hasTag",
+    "HasTag",
+    "BelongsToCollective",
+    "NearCollective",
     "isA",
     "isAlignedTo",
     "isNear",

@@ -11,12 +11,19 @@ These tests verify:
 import pytest
 
 from mettagrid.config.event_config import EventConfig, periodic
-from mettagrid.config.filter_config import HasTag, NearCollective
+from mettagrid.config.filter_config import (
+    HasTag,
+    NearCollective,
+    NearFilter,
+    TagFilter,
+    isAlignedTo,
+    isNear,
+)
 from mettagrid.config.mettagrid_config import (
     CollectiveConfig,
     MettaGridConfig,
 )
-from mettagrid.config.mutation_config import RemoveAlignment, alignTo
+from mettagrid.config.mutation_config import AlignToCollective, RemoveAlignment
 
 
 class TestNearFilter:
@@ -160,16 +167,12 @@ class TestFilterPolymorphismWithNearFilter:
 
     def test_mixed_filters_with_near_filter(self):
         """Test serialization of events with mixed filter types including NearFilter."""
-        from mettagrid.config.filter_config import (
-            hasTag,
-            isAlignedTo,
-        )
 
         event = EventConfig(
             name="mixed_filters",
             timesteps=[100],
             filters=[
-                hasTag("type", "building"),
+                HasTag("type:building"),  # ObjectTypeFilter required for events
                 isAlignedTo("team_a"),
                 isNear(isAlignedTo("team_b"), radius=2),
             ],
@@ -177,18 +180,20 @@ class TestFilterPolymorphismWithNearFilter:
         )
         data = event.model_dump()
         assert len(data["filters"]) == 3
-        assert data["filters"][0]["filter_type"] == "tag"
+        assert data["filters"][0]["filter_type"] == "object_type"
         assert data["filters"][1]["filter_type"] == "tag"
         assert data["filters"][2]["filter_type"] == "near"
 
     def test_mixed_filters_deserialization(self):
         """Test deserialization restores correct filter types including NearFilter."""
+        from mettagrid.config.filter_config import ObjectTypeFilter
+
         event = EventConfig(
             name="mixed_filters",
             timesteps=[100],
             filters=[
-                TagFilter(name="type", value="junction"),
-                TagFilter(name="collective", value="cogs"),
+                HasTag("type:junction"),  # ObjectTypeFilter required for events
+                isAlignedTo("cogs"),
                 isNear(isAlignedTo("clips"), radius=1),
             ],
             mutations=[],
@@ -196,7 +201,7 @@ class TestFilterPolymorphismWithNearFilter:
         json_str = event.model_dump_json()
         restored = EventConfig.model_validate_json(json_str)
         assert len(restored.filters) == 3
-        assert isinstance(restored.filters[0], TagFilter)
+        assert isinstance(restored.filters[0], ObjectTypeFilter)
         assert isinstance(restored.filters[1], TagFilter)
         assert isinstance(restored.filters[2], NearFilter)
 

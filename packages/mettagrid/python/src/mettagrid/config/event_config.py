@@ -86,6 +86,10 @@ class EventConfig(Config):
         default_factory=list,
         description="Mutations to apply to matching objects",
     )
+    max_targets: Optional[int] = Field(
+        default=None,
+        description="Maximum number of targets to apply mutations to (None = unlimited)",
+    )
 
     @model_validator(mode="after")
     def validate_has_tag_filter(self) -> "EventConfig":

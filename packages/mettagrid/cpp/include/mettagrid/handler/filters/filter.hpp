@@ -109,7 +109,7 @@ private:
 
 /**
  * TagFilter: Check if entity has a specific tag (from name:value format)
- * Used by events to select objects by their type (tag).
+ * Used by handlers to filter by tag.
  */
 class TagFilter : public Filter {
 public:
@@ -122,17 +122,10 @@ public:
       return false;
     }
 
-    // Empty required tags means pass
-    if (_config.required_tag_ids.empty()) {
-      return true;
-    }
-
-    // Check if entity has any of the required tags
-    for (int required_tag : _config.required_tag_ids) {
-      for (int entity_tag : grid_obj->tag_ids) {
-        if (required_tag == entity_tag) {
-          return true;
-        }
+    // Check if entity has the required tag
+    for (int entity_tag : grid_obj->tag_ids) {
+      if (entity_tag == _config.tag_id) {
+        return true;
       }
     }
 
@@ -140,7 +133,7 @@ public:
   }
 
   // Accessor for EventScheduler pre-filtering
-  const std::vector<int>& required_tag_ids() const { return _config.required_tag_ids; }
+  int tag_id() const { return _config.tag_id; }
 
 private:
   TagFilterConfig _config;
@@ -175,7 +168,7 @@ public:
   int tag_id() const { return _config.tag_id; }
 
 private:
-  TagFilterConfig _config;
+  ObjectTypeFilterConfig _config;
 };
 
 /**

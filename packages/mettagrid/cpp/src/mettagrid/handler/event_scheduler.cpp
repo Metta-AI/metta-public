@@ -62,7 +62,7 @@ int EventScheduler::process_timestep(int timestep,
       size_t smallest_count = SIZE_MAX;
 
       for (const auto& filter : event->get_filters()) {
-        // Check for ObjectTypeFilter first (single tag)
+        // Check for ObjectTypeFilter (single tag, used by events)
         if (auto* otf = dynamic_cast<ObjectTypeFilter*>(filter.get())) {
           int tag_id = otf->tag_id();
           size_t count = tag_index.count_objects_with_tag(tag_id);
@@ -71,14 +71,13 @@ int EventScheduler::process_timestep(int timestep,
             best_tag_id = tag_id;
           }
         }
-        // Check for TagFilter (multiple tags)
+        // Check for TagFilter (single tag, used by handlers)
         else if (auto* tf = dynamic_cast<TagFilter*>(filter.get())) {
-          for (int tag_id : tf->required_tag_ids()) {
-            size_t count = tag_index.count_objects_with_tag(tag_id);
-            if (count < smallest_count) {
-              smallest_count = count;
-              best_tag_id = tag_id;
-            }
+          int tag_id = tf->tag_id();
+          size_t count = tag_index.count_objects_with_tag(tag_id);
+          if (count < smallest_count) {
+            smallest_count = count;
+            best_tag_id = tag_id;
           }
         }
       }
