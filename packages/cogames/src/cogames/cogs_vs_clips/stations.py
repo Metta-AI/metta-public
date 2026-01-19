@@ -8,20 +8,21 @@ from mettagrid.config.handler_config import (
     ActorCollectiveHas,
     ActorHas,
     Align,
-    AOEEffectConfig,
+    AOEConfig,
     ClearInventoryMutation,
     CollectiveDeposit,
     CollectiveWithdraw,
     EntityTarget,
     Handler,
-    RemoveAlignment,
     TargetCollectiveHas,
     TargetCollectiveUpdate,
     UpdateActor,
+    UpdateTarget,
     Withdraw,
-    isAligned,
-    isEnemy,
-    isNeutral,
+    alignTo,
+    isAlignedTo,
+    isAlignedToActor,
+    isNotAlignedToActor,
 )
 from mettagrid.config.mettagrid_config import (
     AssemblerConfig,
@@ -320,21 +321,23 @@ class JunctionConfig(CvCStationConfig):
             render_symbol="📦",
             collective=self.team,
             aoes=[
-                AOEEffectConfig(range=self.aoe_range, resource_deltas=self.influence_deltas, filters=[isAligned()]),
-                AOEEffectConfig(range=self.aoe_range, resource_deltas=self.attack_deltas, filters=[isEnemy()]),
+                AOEConfig(
+                    radius=self.aoe_range, filters=[isAlignedToActor()], mutations=[UpdateTarget(self.influence_deltas)]
+                ),
+                AOEConfig(radius=self.aoe_range, filters=[isNotAlignedToActor()], mutations=[UpdateTarget(self.attack_deltas)]),
             ],
             on_use_handlers={
                 "deposit": Handler(
-                    filters=[isAligned()],
+                    filters=[isAlignedToActor()],
                     mutations=[CollectiveDeposit({resource: 100 for resource in self.elements})],
                 ),
                 "align": Handler(
-                    filters=[isNeutral(), ActorHas({"aligner": 1, "influence": 1, **self.align_cost})],
+                    filters=[isAlignedTo(None), ActorHas({"aligner": 1, "influence": 1, **self.align_cost})],
                     mutations=[UpdateActor(_neg(self.align_cost)), Align()],
                 ),
                 "scramble": Handler(
-                    filters=[isEnemy(), ActorHas({"scrambler": 1, **self.scramble_cost})],
-                    mutations=[RemoveAlignment(), UpdateActor(_neg(self.scramble_cost))],
+                    filters=[isNotAlignedToActor(), ActorHas({"scrambler": 1, **self.scramble_cost})],
+                    mutations=[alignTo(None), UpdateActor(_neg(self.scramble_cost))],
                 ),
             },
         )
@@ -350,12 +353,14 @@ class HubConfig(JunctionConfig):
             render_symbol="📦",
             collective=self.team,
             aoes=[
-                AOEEffectConfig(range=self.aoe_range, resource_deltas=self.influence_deltas, filters=[isAligned()]),
-                AOEEffectConfig(range=self.aoe_range, resource_deltas=self.attack_deltas, filters=[isEnemy()]),
+                AOEConfig(
+                    radius=self.aoe_range, filters=[isAlignedToActor()], mutations=[UpdateTarget(self.influence_deltas)]
+                ),
+                AOEConfig(radius=self.aoe_range, filters=[isNotAlignedToActor()], mutations=[UpdateTarget(self.attack_deltas)]),
             ],
             on_use_handlers={
                 "deposit": Handler(
-                    filters=[isAligned()],
+                    filters=[isAlignedToActor()],
                     mutations=[CollectiveDeposit({resource: 100 for resource in self.elements})],
                 ),
             },
@@ -376,11 +381,11 @@ class CogsGuardChestConfig(CvCStationConfig):
             collective=self.collective,
             on_use_handlers={
                 "get_heart": Handler(
-                    filters=[isAligned(), TargetCollectiveHas({"heart": 1})],
+                    filters=[isAlignedToActor(), TargetCollectiveHas({"heart": 1})],
                     mutations=[CollectiveWithdraw({"heart": 1})],
                 ),
                 "make_heart": Handler(
-                    filters=[isAligned(), TargetCollectiveHas(self.heart_cost)],
+                    filters=[isAlignedToActor(), TargetCollectiveHas(self.heart_cost)],
                     mutations=[
                         TargetCollectiveUpdate(_neg(self.heart_cost)),
                         UpdateActor({"heart": 1}),
@@ -406,11 +411,11 @@ class GearStationConfig(CvCStationConfig):
             collective=self.collective,
             on_use_handlers={
                 "keep_gear": Handler(
-                    filters=[isAligned(), ActorHas({self.gear_type: 1})],
+                    filters=[isAlignedToActor(), ActorHas({self.gear_type: 1})],
                     mutations=[],
                 ),
                 "change_gear": Handler(
-                    filters=[isAligned(), ActorCollectiveHas(cost)],
+                    filters=[isAlignedToActor(), ActorCollectiveHas(cost)],
                     mutations=[
                         ClearInventoryMutation(target=EntityTarget.ACTOR, limit_name="gear"),
                         TargetCollectiveUpdate(_neg(cost)),

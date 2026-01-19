@@ -4,47 +4,48 @@
 
 These tests verify that:
 1. max_targets configuration works correctly
-2. max_targets=None means unlimited (default is 1)
-3. max_targets is properly serialized and deserialized
+2. max_targets defaults to 1 (safe default)
+3. max_targets=0 means unlimited
+4. max_targets is properly serialized and deserialized
 """
 
 import pytest
 
 from mettagrid.config.event_config import EventConfig
-from mettagrid.config.filter_config import HasTag
+from mettagrid.config.filter_config import hasTag
 from mettagrid.config.mutation_config import LogStat
 
 
 class TestMaxTargetsConfig:
     """Test max_targets configuration."""
 
-    def test_max_targets_default_is_none(self):
-        """Test that max_targets defaults to None (unlimited)."""
+    def test_max_targets_default_is_one(self):
+        """Test that max_targets defaults to 1 (safe default)."""
         event = EventConfig(
             name="test_event",
             timesteps=[10],
-            filters=[HasTag("test:target")],
+            filters=[hasTag("test:target")],
             mutations=[LogStat("test.stat")],
         )
-        assert event.max_targets is None
+        assert event.max_targets == 1
 
-    def test_max_targets_can_be_set_to_none(self):
-        """Test that max_targets can be set to None (unlimited)."""
+    def test_max_targets_zero_means_unlimited(self):
+        """Test that max_targets=0 means unlimited."""
         event = EventConfig(
             name="test_event",
             timesteps=[10],
-            filters=[HasTag("test:target")],
+            filters=[hasTag("test:target")],
             mutations=[LogStat("test.stat")],
-            max_targets=None,
+            max_targets=0,
         )
-        assert event.max_targets is None
+        assert event.max_targets == 0
 
     def test_max_targets_can_be_set(self):
         """Test that max_targets can be explicitly set."""
         event = EventConfig(
             name="test_event",
             timesteps=[10],
-            filters=[HasTag("test:target")],
+            filters=[hasTag("test:target")],
             mutations=[LogStat("test.stat")],
             max_targets=5,
         )
@@ -55,7 +56,7 @@ class TestMaxTargetsConfig:
         event = EventConfig(
             name="test_event",
             timesteps=[10],
-            filters=[HasTag("test:target")],
+            filters=[hasTag("test:target")],
             mutations=[LogStat("test.stat")],
             max_targets=3,
         )
@@ -63,25 +64,25 @@ class TestMaxTargetsConfig:
         restored = EventConfig.model_validate_json(json_str)
         assert restored.max_targets == 3
 
-    def test_max_targets_none_serialization(self):
-        """Test that max_targets=None survives serialization."""
+    def test_max_targets_zero_serialization(self):
+        """Test that max_targets=0 survives serialization."""
         event = EventConfig(
             name="test_event",
             timesteps=[10],
-            filters=[HasTag("test:target")],
+            filters=[hasTag("test:target")],
             mutations=[LogStat("test.stat")],
-            max_targets=None,
+            max_targets=0,
         )
         json_str = event.model_dump_json()
         restored = EventConfig.model_validate_json(json_str)
-        assert restored.max_targets is None
+        assert restored.max_targets == 0
 
     def test_max_targets_model_dump(self):
         """Test that max_targets is included in model_dump."""
         event = EventConfig(
             name="test_event",
             timesteps=[10],
-            filters=[HasTag("test:target")],
+            filters=[hasTag("test:target")],
             mutations=[],
             max_targets=7,
         )

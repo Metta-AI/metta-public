@@ -37,13 +37,8 @@ static void _set_up_handlers(GridObject* obj, const GridObjectConfig* config) {
   }
   obj->set_on_update_handlers(std::move(on_update_handlers));
 
-  // AOE handlers
-  std::vector<std::shared_ptr<Handler>> aoe_handlers;
-  aoe_handlers.reserve(config->aoe_handlers.size());
-  for (const auto& handler_config : config->aoe_handlers) {
-    aoe_handlers.push_back(std::make_shared<Handler>(handler_config));
-  }
-  obj->set_aoe_handlers(std::move(aoe_handlers));
+  // AOE configs (processed directly by AOETracker, not converted to Handlers)
+  obj->set_aoe_configs(config->aoe_configs);
 }
 
 // Create a GridObject from config (without handlers)

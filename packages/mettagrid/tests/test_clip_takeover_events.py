@@ -12,10 +12,10 @@ import pytest
 
 from mettagrid.config.event_config import EventConfig, periodic
 from mettagrid.config.filter_config import (
-    HasTag,
     NearCollective,
     NearFilter,
     TagFilter,
+    hasTag,
     isAlignedTo,
     isNear,
 )
@@ -23,7 +23,7 @@ from mettagrid.config.mettagrid_config import (
     CollectiveConfig,
     MettaGridConfig,
 )
-from mettagrid.config.mutation_config import AlignToCollective, RemoveAlignment
+from mettagrid.config.mutation_config import alignTo
 
 
 class TestNearFilter:
@@ -67,18 +67,25 @@ class TestNearFilter:
         assert restored.radius == 3
 
 
-class TestRemoveAlignmentMutation:
-    """Tests for RemoveAlignment mutation configuration."""
+class TestAlignToMutation:
+    """Tests for alignTo mutation helper."""
 
-    def test_remove_alignment_creation(self):
-        """Test creating RemoveAlignment mutation."""
-        m = RemoveAlignment()
+    def test_align_to_collective(self):
+        """Test alignTo with a collective name."""
+        m = alignTo("clips")
+        assert m.mutation_type == "align_to_collective"
+        assert m.collective == "clips"
+
+    def test_align_to_none_removes_alignment(self):
+        """Test alignTo(None) removes alignment."""
+        m = alignTo(None)
         assert m.mutation_type == "alignment"
         assert m.target == "target"
+        assert m.align_to == "none"
 
-    def test_remove_alignment_serialization(self):
-        """Test RemoveAlignment mutation serialization."""
-        m = RemoveAlignment()
+    def test_align_to_serialization(self):
+        """Test alignTo mutation serialization."""
+        m = alignTo(None)
         data = m.model_dump()
         assert data["mutation_type"] == "alignment"
         assert data["align_to"] == "none"
@@ -92,8 +99,8 @@ class TestTakeoverEventConfigs:
         event = EventConfig(
             name="expand_territory",
             timesteps=periodic(start=100, period=100, end=500),
-            filters=[HasTag("building"), NearCollective("team_b", radius=2)],
-            mutations=[AlignToCollective("team_b")],
+            filters=[hasTag("building"), NearCollective("team_b", radius=2)],
+            mutations=[alignTo("team_b")],
         )
         assert event.name == "expand_territory"
         assert event.timesteps == [100, 200, 300, 400, 500]
@@ -118,8 +125,8 @@ class TestTakeoverEventConfigs:
             "expand_territory": EventConfig(
                 name="expand_territory",
                 timesteps=periodic(start=100, period=100, end=500),
-                filters=[HasTag("building"), NearCollective("team_b", radius=1)],
-                mutations=[AlignToCollective("team_b")],
+                filters=[hasTag("building"), NearCollective("team_b", radius=1)],
+                mutations=[alignTo("team_b")],
             ),
         }
         assert len(cfg.game.events) == 1
@@ -136,8 +143,8 @@ class TestTakeoverEventConfigs:
             "capture_territory": EventConfig(
                 name="capture_territory",
                 timesteps=[100, 200],
-                filters=[HasTag("building"), NearCollective("attackers", radius=1)],
-                mutations=[AlignToCollective("attackers")],
+                filters=[hasTag("building"), NearCollective("attackers", radius=1)],
+                mutations=[alignTo("attackers")],
             ),
         }
 
@@ -172,7 +179,7 @@ class TestFilterPolymorphismWithNearFilter:
             name="mixed_filters",
             timesteps=[100],
             filters=[
-                HasTag("type:building"),  # ObjectTypeFilter required for events
+                hasTag("type:building"),  # ObjectTypeFilter required for events
                 isAlignedTo("team_a"),
                 isNear(isAlignedTo("team_b"), radius=2),
             ],
@@ -192,7 +199,7 @@ class TestFilterPolymorphismWithNearFilter:
             name="mixed_filters",
             timesteps=[100],
             filters=[
-                HasTag("type:junction"),  # ObjectTypeFilter required for events
+                hasTag("type:junction"),  # ObjectTypeFilter required for events
                 isAlignedTo("cogs"),
                 isNear(isAlignedTo("clips"), radius=1),
             ],

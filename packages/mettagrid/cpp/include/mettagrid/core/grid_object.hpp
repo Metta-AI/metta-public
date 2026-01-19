@@ -63,13 +63,16 @@ struct GridObjectConfig {
   InventoryConfig inventory_config;
   std::unordered_map<InventoryItem, InventoryQuantity> initial_inventory;
 
-  // Three types of handlers on GridObject:
+  // Handler types on GridObject:
   // - on_use: Triggered when agent uses/activates this object (context: actor=agent, target=this)
   // - on_update: Triggered after mutations are applied to this object (context: actor=null, target=this)
-  // - aoe: Triggered per-tick for objects within radius (context: actor=this, target=affected)
   std::vector<mettagrid::HandlerConfig> on_use_handlers;
   std::vector<mettagrid::HandlerConfig> on_update_handlers;
-  std::vector<mettagrid::HandlerConfig> aoe_handlers;
+
+  // AOE configs: Applied per-tick to objects within radius (context: actor=this, target=affected)
+  // Fixed AOE (mobile=false): Pre-computed cells for static sources
+  // Mobile AOE (mobile=true): Re-evaluated each tick for moving sources
+  std::vector<mettagrid::AOEConfig> aoe_configs;
 
   GridObjectConfig(TypeId type_id, const std::string& type_name, ObservationType initial_vibe = 0)
       : type_id(type_id),
@@ -80,7 +83,7 @@ struct GridObjectConfig {
         inventory_config(),
         on_use_handlers(),
         on_update_handlers(),
-        aoe_handlers() {}
+        aoe_configs() {}
 
   virtual ~GridObjectConfig() = default;
 };
@@ -89,7 +92,7 @@ struct GridObjectConfig {
 namespace mettagrid {
 class Handler;
 class TagIndex;
-}
+}  // namespace mettagrid
 
 class GridObject : public HasVibe, public Alignable, public HasInventory, public Usable {
 public:
@@ -115,14 +118,14 @@ public:
   // Set handlers for each type
   void set_on_use_handlers(std::vector<std::shared_ptr<mettagrid::Handler>> handlers);
   void set_on_update_handlers(std::vector<std::shared_ptr<mettagrid::Handler>> handlers);
-  void set_aoe_handlers(std::vector<std::shared_ptr<mettagrid::Handler>> handlers);
+  void set_aoe_configs(std::vector<mettagrid::AOEConfig> configs);
 
   // Check if this object has any handlers of each type
   bool has_on_use_handlers() const;
   bool has_on_update_handlers() const;
 
-  // Get handlers for AOE processing
-  const std::vector<std::shared_ptr<mettagrid::Handler>>& aoe_handlers() const;
+  // Get AOE configs for registration with AOETracker
+  const std::vector<mettagrid::AOEConfig>& aoe_configs() const;
 
   // Override onUse to try on_use handlers
   bool onUse(Agent& actor, ActionArg arg) override;
@@ -136,7 +139,9 @@ public:
   void remove_tag(int tag_id);
 
   // Set the tag index reference (called by MettaGrid)
-  void set_tag_index(mettagrid::TagIndex* index) { _tag_index = index; }
+  void set_tag_index(mettagrid::TagIndex* index) {
+    _tag_index = index;
+  }
 
   virtual std::vector<PartialObservationToken> obs_features() const {
     return {};  // Default: no observable features
@@ -145,7 +150,7 @@ public:
 protected:
   std::vector<std::shared_ptr<mettagrid::Handler>> _on_use_handlers;
   std::vector<std::shared_ptr<mettagrid::Handler>> _on_update_handlers;
-  std::vector<std::shared_ptr<mettagrid::Handler>> _aoe_handlers;
+  std::vector<mettagrid::AOEConfig> _aoe_configs;
 
 private:
   mettagrid::TagIndex* _tag_index = nullptr;

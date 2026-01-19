@@ -25,7 +25,7 @@ class TestCogsGuardMissionEvents:
         assert "cogs_to_neutral" in env.game.events
         assert "neutral_to_clips" in env.game.events
 
-        # Verify cogs_to_neutral event uses HasTag, NearCollective and BelongsToCollective
+        # Verify cogs_to_neutral event uses isA, NearCollective and isAlignedTo
         e1 = env.game.events["cogs_to_neutral"]
         assert len(e1.filters) == 3
         assert e1.filters[0].filter_type == "object_type"

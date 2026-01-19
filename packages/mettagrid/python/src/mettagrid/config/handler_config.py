@@ -11,8 +11,6 @@ Handlers consist of filters (conditions that must be met) and mutations (effects
 
 from __future__ import annotations
 
-from typing import Optional
-
 from pydantic import Field
 
 from mettagrid.base_config import Config
@@ -31,11 +29,9 @@ from mettagrid.config.filter_config import (
     TargetCollectiveHas,
     TargetHas,
     VibeFilter,
-    hasCollective,
-    isAligned,
-    isEnemy,
-    isNeutral,
-    isNotAligned,
+    isAlignedTo,
+    isAlignedToActor,
+    isNotAlignedToActor,
 )
 
 # Import mutations from mutation_config
@@ -54,48 +50,44 @@ from mettagrid.config.mutation_config import (
     EntityTarget,
     FreezeMutation,
     Mutation,
-    RemoveAlignment,
     ResourceDeltaMutation,
     ResourceTransferMutation,
     TargetCollectiveUpdate,
     UpdateActor,
     UpdateTarget,
     Withdraw,
+    alignTo,
 )
 
 
-class AOEEffectConfig(Config):
-    """Configuration for Area of Effect (AOE) resource effects.
+class AOEConfig(Config):
+    """Configuration for Area of Effect (AOE) handlers.
 
-    When attached to a grid object, objects with inventory within range receive the resource_deltas each tick.
+    AOE handlers apply mutations to targets within radius each tick.
+    - Fixed AOE (mobile=False): Pre-computed cell registration for static sources.
+    - Mobile AOE (mobile=True): Re-evaluated each tick for moving sources.
 
-    Target filtering:
-    - target_tags: If set, only objects with at least one matching tag are affected.
-                   If None or empty, all HasInventory objects are affected.
-                   Agents are always checked every tick (they move).
-                   Static objects are registered/unregistered with the AOE for efficiency.
-    - filters: List of filters that must all pass for the effect to apply.
-               Uses the same filter types as activation handlers (AlignmentFilter, VibeFilter, ResourceFilter).
-               In AOE context, "actor" refers to the AOE source object and "target" refers to the affected object.
+    In AOE context, "actor" refers to the AOE source object and "target" refers to the affected object.
     """
 
-    range: int = Field(ge=0, description="Radius of effect (L-infinity/Chebyshev distance)")
-    resource_deltas: dict[str, int] = Field(
-        default_factory=dict,
-        description="Resource changes per tick for objects in range. Positive = gain, negative = lose.",
-    )
-    target_tags: Optional[list[str]] = Field(
-        default=None,
-        description="If set, only objects with at least one matching tag are affected. "
-        "If None, all HasInventory objects are affected.",
+    radius: int = Field(default=1, ge=0, description="Radius of effect (L-infinity/Chebyshev distance)")
+    mobile: bool = Field(
+        default=False,
+        description="If True, re-evaluate position each tick (for moving sources). "
+        "If False, pre-compute affected cells at registration (for static sources).",
     )
     filters: list[AnyFilter] = Field(
         default_factory=list,
-        description="Filters that must all pass for effect to apply. "
+        description="All filters must pass for AOE to affect target. "
         "In AOE context, 'actor' = source object, 'target' = affected object.",
+    )
+    mutations: list[AnyMutation] = Field(
+        default_factory=list,
+        description="Mutations applied to targets within radius when filters pass.",
     )
 
 
+# Backwards compatibility alias
 class Handler(Config):
     """Configuration for a handler on GridObject.
 
@@ -150,21 +142,19 @@ __all__ = [
     "AttackMutation",
     "AnyMutation",
     # Config classes
-    "AOEEffectConfig",
+    "AOEConfig",
     "Handler",
     # Filter helpers
-    "isAligned",
-    "hasCollective",
-    "isNeutral",
-    "isNotAligned",
-    "isEnemy",
+    "isAlignedToActor",
+    "isAlignedTo",
+    "isNotAlignedToActor",
     "ActorHas",
     "TargetHas",
     "ActorCollectiveHas",
     "TargetCollectiveHas",
     # Mutation helpers
     "Align",
-    "RemoveAlignment",
+    "alignTo",
     "Withdraw",
     "Deposit",
     "CollectiveDeposit",

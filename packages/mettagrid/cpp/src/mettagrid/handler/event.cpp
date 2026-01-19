@@ -1,5 +1,6 @@
 #include "handler/event.hpp"
 
+#include <cassert>
 #include <iostream>
 
 #include "core/grid_object.hpp"
@@ -70,32 +71,18 @@ bool Event::check_filters(HasInventory* target) const {
   // For events, there's no actor - the target is the only entity
   HandlerContext ctx(nullptr, target);
 
-  // Get object info for logging
-  GridObject* target_obj = dynamic_cast<GridObject*>(target);
-  std::string obj_info = "unknown";
-  if (target_obj != nullptr) {
-    Collective* coll = target_obj->getCollective();
-    std::string coll_name = coll ? coll->name : "none";
-    obj_info = "id=" + std::to_string(target_obj->id) + " tags=[";
-    for (size_t i = 0; i < target_obj->tag_ids.size(); i++) {
-      if (i > 0) obj_info += ",";
-      obj_info += std::to_string(target_obj->tag_ids[i]);
-    }
-    obj_info += "] collective=" + coll_name;
-  }
-
-  int filter_idx = 0;
+  int filters_checked = 0;
   for (const auto& filter : _filters) {
-    bool passed = filter->passes(ctx);
-    if (!passed) {
-      std::cout << "[Event] " << _name << ": object " << obj_info << " FAILED filter " << filter_idx << std::endl;
+    // Skip ObjectTypeFilter - it's used for TagIndex pre-selection, not runtime filtering
+    if (dynamic_cast<ObjectTypeFilter*>(filter.get()) != nullptr) {
+      continue;
+    }
+    if (!filter->passes(ctx)) {
       return false;
     }
-    filter_idx++;
+    filters_checked++;
   }
 
-  std::cout << "[Event] " << _name << ": object " << obj_info << " PASSED all " << _filters.size() << " filters"
-            << std::endl;
   return true;
 }
 
@@ -112,6 +99,8 @@ std::unique_ptr<Filter> create_inner_filter(const InnerFilterConfig& config) {
           return std::make_unique<AlignmentFilter>(cfg);
         } else if constexpr (std::is_same_v<T, TagFilterConfig>) {
           return std::make_unique<TagFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, CollectiveFilterConfig>) {
+          return std::make_unique<CollectiveFilter>(cfg);
         } else {
           return nullptr;
         }
@@ -132,6 +121,18 @@ std::unique_ptr<Filter> Event::create_filter(const FilterConfig& config) {
           return std::make_unique<AlignmentFilter>(cfg);
         } else if constexpr (std::is_same_v<T, TagFilterConfig>) {
           return std::make_unique<TagFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, ObjectTypeFilterConfig>) {
+          // ObjectTypeFilter is used for TagIndex pre-selection in EventScheduler,
+          // not for runtime filtering. Return the filter for TagIndex lookup but
+          // it won't be applied during check_filters().
+          return std::make_unique<ObjectTypeFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, CollectiveFilterConfig>) {
+          return std::make_unique<CollectiveFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, NearCollectiveFilterConfig>) {
+          // TODO: Implement NearCollectiveFilter in C++
+          // For now, skip this filter (return nullptr) - it won't be added to the filter list
+          std::cerr << "WARNING: NearCollectiveFilter not yet implemented, skipping filter" << std::endl;
+          return nullptr;
         } else if constexpr (std::is_same_v<T, NearFilterConfig>) {
           auto filter = std::make_unique<NearFilter>(cfg);
           // Create inner filters from config
@@ -145,6 +146,8 @@ std::unique_ptr<Filter> Event::create_filter(const FilterConfig& config) {
           filter->set_inner_filters(std::move(inner_filters));
           return filter;
         } else {
+          // All filter types should be handled - fail loudly if we hit this
+          static_assert(sizeof(T) == 0, "Unhandled filter type in Event::create_filter");
           return nullptr;
         }
       },

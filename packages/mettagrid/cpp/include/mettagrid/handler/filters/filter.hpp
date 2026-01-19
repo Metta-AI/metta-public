@@ -4,6 +4,7 @@
 #include "core/grid_object.hpp"
 #include "handler/handler_config.hpp"
 #include "handler/handler_context.hpp"
+#include "objects/collective.hpp"
 
 namespace mettagrid {
 
@@ -133,7 +134,9 @@ public:
   }
 
   // Accessor for EventScheduler pre-filtering
-  int tag_id() const { return _config.tag_id; }
+  int tag_id() const {
+    return _config.tag_id;
+  }
 
 private:
   TagFilterConfig _config;
@@ -165,10 +168,42 @@ public:
   }
 
   // Accessor for EventScheduler pre-filtering
-  int tag_id() const { return _config.tag_id; }
+  int tag_id() const {
+    return _config.tag_id;
+  }
 
 private:
   ObjectTypeFilterConfig _config;
+};
+
+/**
+ * CollectiveFilter: Check if entity belongs to a specific collective
+ * Checks the entity's collective ID against the config's collective_id.
+ */
+class CollectiveFilter : public Filter {
+public:
+  explicit CollectiveFilter(const CollectiveFilterConfig& config) : _config(config) {}
+
+  bool passes(const HandlerContext& ctx) const override {
+    // Get GridObject to access collective
+    GridObject* grid_obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
+    if (grid_obj == nullptr) {
+      return false;
+    }
+
+    // Get the object's collective
+    Collective* obj_collective = grid_obj->getCollective();
+    if (obj_collective == nullptr) {
+      // Object has no collective - doesn't match any specific collective
+      return false;
+    }
+
+    // Check if collective ID matches
+    return obj_collective->id == _config.collective_id;
+  }
+
+private:
+  CollectiveFilterConfig _config;
 };
 
 /**

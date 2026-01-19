@@ -4,6 +4,7 @@
 #include <climits>
 #include <functional>
 #include <iostream>
+#include <random>
 
 #include "core/grid_object.hpp"
 #include "handler/mutations/mutation.hpp"
@@ -11,7 +12,9 @@
 namespace mettagrid {
 
 EventScheduler::EventScheduler(const std::map<std::string, EventConfig>& event_configs,
-                               const std::unordered_map<std::string, Collective*>& collectives_by_name) {
+                               const std::unordered_map<std::string, Collective*>& collectives_by_name,
+                               std::mt19937* rng)
+    : _rng(rng) {
   // Create events and build the schedule
   for (const auto& [name, config] : event_configs) {
     auto event = std::make_unique<Event>(config);
@@ -93,10 +96,23 @@ int EventScheduler::process_timestep(int timestep,
         targets = get_targets();
       }
 
-      // Apply event to each target
+      // Apply event to each target, respecting max_targets limit
+      int max_targets = event->max_targets();
+      int targets_applied = 0;
+
+      // If max_targets is limited and we have more candidates than needed,
+      // shuffle to select targets randomly
+      if (max_targets > 0 && targets.size() > static_cast<size_t>(max_targets) && _rng != nullptr) {
+        std::shuffle(targets.begin(), targets.end(), *_rng);
+      }
+
       for (auto* target : targets) {
+        if (max_targets > 0 && targets_applied >= max_targets) {
+          break;  // Reached the limit
+        }
         if (event->try_apply(target)) {
           ++events_fired;
+          ++targets_applied;
         }
       }
     }

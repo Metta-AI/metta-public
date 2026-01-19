@@ -98,6 +98,10 @@ inline void bind_handler_config(py::module& m) {
       .def(
           "add_tag_filter",
           [](NearFilterConfig& self, const TagFilterConfig& cfg) { self.inner_filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_collective_filter",
+          [](NearFilterConfig& self, const CollectiveFilterConfig& cfg) { self.inner_filters.push_back(cfg); },
           py::arg("filter"));
 
   // Mutation configs
@@ -222,6 +226,66 @@ inline void bind_handler_config(py::module& m) {
       .def(
           "add_remove_tag_mutation",
           [](HandlerConfig& self, const RemoveTagMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"));
+
+  // AOEConfig with methods to add filters and mutations
+  py::class_<AOEConfig, std::shared_ptr<AOEConfig>>(m, "AOEConfig")
+      .def(py::init<>())
+      .def_readwrite("radius", &AOEConfig::radius)
+      .def_readwrite("mobile", &AOEConfig::mobile)
+      // Add filter methods - each type wraps into the variant
+      .def(
+          "add_vibe_filter",
+          [](AOEConfig& self, const VibeFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_resource_filter",
+          [](AOEConfig& self, const ResourceFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_alignment_filter",
+          [](AOEConfig& self, const AlignmentFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_tag_filter",
+          [](AOEConfig& self, const TagFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_near_filter",
+          [](AOEConfig& self, const NearFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      // Add mutation methods - each type wraps into the variant
+      .def(
+          "add_resource_delta_mutation",
+          [](AOEConfig& self, const ResourceDeltaMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_resource_transfer_mutation",
+          [](AOEConfig& self, const ResourceTransferMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_alignment_mutation",
+          [](AOEConfig& self, const AlignmentMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_freeze_mutation",
+          [](AOEConfig& self, const FreezeMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_clear_inventory_mutation",
+          [](AOEConfig& self, const ClearInventoryMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_attack_mutation",
+          [](AOEConfig& self, const AttackMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_align_to_collective_mutation",
+          [](AOEConfig& self, const AlignToCollectiveMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_stats_mutation",
+          [](AOEConfig& self, const StatsMutationConfig& cfg) { self.mutations.push_back(cfg); },
           py::arg("mutation"));
 
   // EventConfig with methods to add filters and mutations

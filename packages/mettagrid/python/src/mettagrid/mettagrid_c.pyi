@@ -30,6 +30,13 @@ class AlignTo(Enum):
     actor_collective = ...
     none = ...
 
+class StatsTarget(Enum):
+    """Stats mutation target."""
+
+    game = ...
+    agent = ...
+    collective = ...
+
 # Handler filter configs
 
 class VibeFilterConfig:
@@ -61,7 +68,6 @@ class AlignmentFilterConfig:
     entity: EntityRef
     condition: AlignmentCondition
 
-# Handler mutation configs
 class TagFilterConfig:
     def __init__(
         self,
@@ -70,10 +76,6 @@ class TagFilterConfig:
     ) -> None: ...
     entity: EntityRef
     tag_id: int
-
-    ) -> None: ...
-    entity: EntityRef
-    collective_id: int
 
 class NearFilterConfig:
     def __init__(
@@ -164,6 +166,19 @@ class RemoveTagMutationConfig:
     entity: EntityRef
     tag_id: int
 
+class AttackMutationConfig:
+    def __init__(self) -> None: ...
+    weapon_resource: int
+    armor_resource: int
+    health_resource: int
+    damage_multiplier: float
+
+class StatsMutationConfig:
+    def __init__(self) -> None: ...
+    stat_name: str
+    delta: float
+    target: StatsTarget
+
 # Handler config
 
 class HandlerConfig:
@@ -198,6 +213,27 @@ class EventConfig:
     def add_resource_delta_mutation(self, mutation: ResourceDeltaMutationConfig) -> None: ...
     def add_alignment_mutation(self, mutation: AlignmentMutationConfig) -> None: ...
     def add_align_to_collective_mutation(self, mutation: AlignToCollectiveMutationConfig) -> None: ...
+
+class AOEConfig:
+    def __init__(self) -> None: ...
+    radius: int
+    mobile: bool
+    filters: list
+    mutations: list
+
+    def add_alignment_filter(self, filter: AlignmentFilterConfig) -> None: ...
+    def add_resource_filter(self, filter: ResourceFilterConfig) -> None: ...
+    def add_vibe_filter(self, filter: VibeFilterConfig) -> None: ...
+    def add_tag_filter(self, filter: TagFilterConfig) -> None: ...
+    def add_near_filter(self, filter: NearFilterConfig) -> None: ...
+    def add_resource_delta_mutation(self, mutation: ResourceDeltaMutationConfig) -> None: ...
+    def add_resource_transfer_mutation(self, mutation: ResourceTransferMutationConfig) -> None: ...
+    def add_alignment_mutation(self, mutation: AlignmentMutationConfig) -> None: ...
+    def add_freeze_mutation(self, mutation: FreezeMutationConfig) -> None: ...
+    def add_clear_inventory_mutation(self, mutation: ClearInventoryMutationConfig) -> None: ...
+    def add_attack_mutation(self, mutation: AttackMutationConfig) -> None: ...
+    def add_align_to_collective_mutation(self, mutation: AlignToCollectiveMutationConfig) -> None: ...
+    def add_stats_mutation(self, mutation: StatsMutationConfig) -> None: ...
 
 # Data types exported from C++
 dtype_observations: np.dtype
@@ -260,7 +296,7 @@ class GridObjectConfig:
     initial_vibe: int
     on_use_handlers: list[HandlerConfig]
     on_update_handlers: list[HandlerConfig]
-    aoe_handlers: list[HandlerConfig]
+    aoe_configs: list[AOEConfig]
 
 class LimitDef:
     def __init__(

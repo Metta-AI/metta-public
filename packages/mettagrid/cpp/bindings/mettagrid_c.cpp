@@ -21,7 +21,6 @@
 #include "core/grid_object_factory.hpp"
 #include "handler/handler_bindings.hpp"
 #include "config/observation_features.hpp"
-#include "core/aoe_bindings.hpp"
 #include "core/grid.hpp"
 #include "core/types.hpp"
 #include "objects/agent.hpp"
@@ -71,7 +70,7 @@ MettaGrid::MettaGrid(const GameConfig& game_config, const py::list map, unsigned
   GridCoord width = static_cast<GridCoord>(py::len(map[0]));
 
   _grid = std::make_unique<Grid>(height, width);
-  _aoe_grid = std::make_unique<mettagrid::AOEEffectGrid>(height, width);
+  _aoe_tracker = std::make_unique<mettagrid::AOETracker>(height, width);
   _obs_encoder = std::make_unique<ObservationEncoder>(
       game_config.protocol_details_obs, resource_names, game_config.feature_ids, game_config.token_value_base);
 
@@ -139,7 +138,7 @@ MettaGrid::MettaGrid(const GameConfig& game_config, const py::list map, unsigned
 
   // Initialize event scheduler if events are configured
   if (!game_config.events.empty()) {
-    _event_scheduler = std::make_unique<mettagrid::EventScheduler>(game_config.events, _collectives_by_name);
+    _event_scheduler = std::make_unique<mettagrid::EventScheduler>(game_config.events, _collectives_by_name, &_rng);
   }
 
   // Pre-compute goal_obs tokens for each agent
@@ -206,9 +205,9 @@ void MettaGrid::_init_grid(const GameConfig& game_config, const py::list& map) {
       created_object->set_tag_index(&_tag_index);
       _tag_index.register_object(created_object);
 
-      // Register AOE handlers for this object (possibly none)
-      for (const auto& handler : created_object->aoe_handlers()) {
-        _aoe_grid->register_source(*created_object, handler);
+      // Register AOE configs for this object (possibly none)
+      for (const auto& aoe_config : created_object->aoe_configs()) {
+        _aoe_tracker->register_source(*created_object, aoe_config);
       }
 
       // Handle agent-specific setup (agent_id and registration)
@@ -577,10 +576,13 @@ void MettaGrid::_step() {
     }
   }
 
-  // Apply AOE effects to all agents at their current location
+  // Apply fixed AOE effects to all agents at their current location
   for (auto* agent : _agents) {
-    _aoe_grid->apply_effects_at(agent->location, *agent);
+    _aoe_tracker->apply_fixed(*agent);
   }
+
+  // Apply mobile AOE effects (sources checked against all agents)
+  _aoe_tracker->apply_mobile(_agents);
 
   // Update held stats for all collectives (tracks how long objects are aligned)
   for (auto& collective : _collectives) {

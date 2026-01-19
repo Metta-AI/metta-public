@@ -7,7 +7,7 @@ Filters check conditions on actors, targets, or their collectives.
 from __future__ import annotations
 
 from enum import StrEnum, auto
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal, Optional, Union
 
 from pydantic import Discriminator, Field, Tag
 
@@ -89,7 +89,8 @@ class TagFilter(Filter):
 
     Example:
         TagFilter(name="type", value="assembler")  # only affects objects with "type:assembler" tag
-        TagFilter(name="collective", value="cogs")  # only affects objects in cogs collective
+
+    Note: For collective/alignment checks, use CollectiveFilter or isAlignedTo() instead.
     """
 
     filter_type: Literal["tag"] = "tag"
@@ -160,6 +161,7 @@ InnerFilter = Annotated[
         Annotated["ResourceFilter", Tag("resource")],
         Annotated["AlignmentFilter", Tag("alignment")],
         Annotated["TagFilter", Tag("tag")],
+        Annotated["CollectiveFilter", Tag("collective")],
     ],
     Discriminator("filter_type"),
 ]
@@ -207,29 +209,14 @@ AnyFilter = Annotated[
 # Factory functions for creating common filter configurations
 
 
-def isAligned() -> AlignmentFilter:
+def isAlignedToActor() -> AlignmentFilter:
     """Filter: target is aligned to actor (same collective)."""
     return AlignmentFilter(target=AlignmentTarget.TARGET, alignment=AlignmentCondition.SAME_COLLECTIVE)
 
 
-def hasCollective() -> AlignmentFilter:
-    """Filter: target has any collective alignment."""
-    return AlignmentFilter(target=AlignmentTarget.TARGET, alignment=AlignmentCondition.ALIGNED)
-
-
-def isNeutral() -> AlignmentFilter:
-    """Filter: target has no alignment (unaligned)."""
-    return AlignmentFilter(target=AlignmentTarget.TARGET, alignment=AlignmentCondition.UNALIGNED)
-
-
-def isNotAligned() -> AlignmentFilter:
+def isNotAlignedToActor() -> AlignmentFilter:
     """Filter: target is NOT aligned to actor (unaligned OR different collective)."""
     return AlignmentFilter(target=AlignmentTarget.TARGET, alignment=AlignmentCondition.NOT_SAME_COLLECTIVE)
-
-
-def isEnemy() -> AlignmentFilter:
-    """Filter: target is aligned to a different collective than actor."""
-    return AlignmentFilter(target=AlignmentTarget.TARGET, alignment=AlignmentCondition.DIFFERENT_COLLECTIVE)
 
 
 def ActorHas(resources: dict[str, int]) -> ResourceFilter:
@@ -252,39 +239,6 @@ def TargetCollectiveHas(resources: dict[str, int]) -> ResourceFilter:
     return ResourceFilter(target=HandlerTarget.TARGET_COLLECTIVE, resources=resources)
 
 
-# Helper for TagFilter
-def hasTag(name: str, value: str) -> TagFilter:
-    """Filter: target has a tag with the specified name:value pair."""
-    return TagFilter(name=name, value=value)
-
-
-# Helper for ObjectTypeFilter
-def HasTag(tag: str) -> ObjectTypeFilter:
-    """Filter: target has the specified tag (for events).
-
-    Args:
-        tag: Full tag in name:value format (e.g., "type:assembler")
-
-    Example:
-        HasTag("type:wall")  # only affects wall objects
-        HasTag("target_wall")  # matches tag "target_wall"
-    """
-    return ObjectTypeFilter(tag=tag)
-
-
-# Helper for CollectiveFilter
-def BelongsToCollective(collective: str) -> CollectiveFilter:
-    """Filter: target belongs to the specified collective.
-
-    Args:
-        collective: Name of the collective
-
-    Example:
-        BelongsToCollective("cogs")  # only affects cogs-aligned objects
-    """
-    return CollectiveFilter(collective=collective)
-
-
 # Helper for NearCollectiveFilter
 def NearCollective(collective: str, radius: int = 1) -> NearCollectiveFilter:
     """Filter: target is near objects of the specified collective.
@@ -299,14 +253,28 @@ def NearCollective(collective: str, radius: int = 1) -> NearCollectiveFilter:
     return NearCollectiveFilter(collective=collective, radius=radius)
 
 
-def isA(type_value: str) -> TagFilter:
-    """Filter: target has a type tag with the specified value."""
-    return TagFilter(name="type", value=type_value)
+def hasTag(tag: str) -> ObjectTypeFilter:
+    """Filter: target has the specified tag (for events)."""
+    return ObjectTypeFilter(tag=tag)
 
 
-def isAlignedTo(collective: str) -> TagFilter:
-    """Filter: target is aligned to (belongs to) the specified collective."""
-    return TagFilter(name="collective", value=collective)
+def isA(type_value: str) -> ObjectTypeFilter:
+    """Filter: target has a type tag with the specified value (for events).
+
+    This is a convenience wrapper that creates hasTag("type:{type_value}").
+    """
+    return hasTag(f"type:{type_value}")
+
+
+def isAlignedTo(collective: Optional[str]) -> CollectiveFilter | AlignmentFilter:
+    """Filter: target is aligned to the specified collective, or neutral if None.
+
+    Args:
+        collective: Name of collective to check alignment to, or None for neutral (unaligned).
+    """
+    if collective is None:
+        return AlignmentFilter(target=AlignmentTarget.TARGET, alignment=AlignmentCondition.UNALIGNED)
+    return CollectiveFilter(collective=collective)
 
 
 # Helper for NearFilter
@@ -346,18 +314,13 @@ __all__ = [
     "InnerFilter",
     "AnyFilter",
     # Filter helpers
-    "isAligned",
-    "hasCollective",
-    "isNeutral",
-    "isNotAligned",
-    "isEnemy",
+    "isAlignedToActor",
+    "isNotAlignedToActor",
     "ActorHas",
     "TargetHas",
     "ActorCollectiveHas",
     "TargetCollectiveHas",
     "hasTag",
-    "HasTag",
-    "BelongsToCollective",
     "NearCollective",
     "isA",
     "isAlignedTo",

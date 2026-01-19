@@ -83,7 +83,8 @@ struct NearCollectiveFilterConfig {
 struct NearFilterConfig;
 
 // Inner filter config - non-recursive filters that can be used inside NearFilter
-using InnerFilterConfig = std::variant<VibeFilterConfig, ResourceFilterConfig, AlignmentFilterConfig, TagFilterConfig>;
+using InnerFilterConfig = std::
+    variant<VibeFilterConfig, ResourceFilterConfig, AlignmentFilterConfig, TagFilterConfig, CollectiveFilterConfig>;
 
 struct NearFilterConfig {
   EntityRef entity = EntityRef::target;
@@ -193,6 +194,19 @@ struct HandlerConfig {
 
   HandlerConfig() = default;
   explicit HandlerConfig(const std::string& handler_name) : name(handler_name) {}
+};
+
+// ============================================================================
+// AOE Config - Area of Effect handlers
+// ============================================================================
+
+struct AOEConfig {
+  int radius = 1;                         // L-infinity (Chebyshev) distance
+  bool mobile = false;                    // If true, re-evaluate position each tick
+  std::vector<FilterConfig> filters;      // All must pass for AOE to affect target
+  std::vector<MutationConfig> mutations;  // Applied to targets within radius
+
+  AOEConfig() = default;
 };
 
 // ============================================================================

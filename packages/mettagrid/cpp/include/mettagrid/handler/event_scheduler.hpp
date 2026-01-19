@@ -5,12 +5,11 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <random>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
-#include <unordered_map>
 
 #include "core/tag_index.hpp"
 #include "handler/event.hpp"
@@ -38,9 +37,10 @@ namespace mettagrid {
  */
 class EventScheduler {
 public:
-  // Constructor that takes events and a collectives map for resolving collective names to pointers
+  // Constructor that takes events, collectives map, and RNG for random target selection
   EventScheduler(const std::map<std::string, EventConfig>& event_configs,
-                 const std::unordered_map<std::string, Collective*>& collectives_by_name);
+                 const std::unordered_map<std::string, Collective*>& collectives_by_name,
+                 std::mt19937* rng);
 
   // Process all events scheduled for this timestep
   // For each event that fires, uses TagIndex to efficiently get candidate targets,
@@ -76,6 +76,9 @@ private:
 
   // Index of next event in schedule
   size_t _next_idx = 0;
+
+  // Random number generator for random target selection
+  std::mt19937* _rng{nullptr};
 };
 
 }  // namespace mettagrid

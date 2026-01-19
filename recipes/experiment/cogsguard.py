@@ -28,7 +28,7 @@ from metta.tools.train import TrainTool
 from mettagrid.config.mettagrid_config import MettaGridConfig
 
 
-def make_env(num_agents: int = 10, max_steps: int = 1000) -> MettaGridConfig:
+def make_env(num_agents: int = 10, max_steps: int = 10000) -> MettaGridConfig:
     """Create a CogsGuard environment."""
     return make_cogsguard_mission(num_agents, max_steps).make_env()
 

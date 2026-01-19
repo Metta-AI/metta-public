@@ -27,7 +27,7 @@ from mettagrid.config.action_config import (  # noqa: F401 - re-exported for bac
 )
 from mettagrid.config.event_config import EventConfig
 from mettagrid.config.handler_config import (
-    AOEEffectConfig,
+    AOEConfig,
     Handler,
 )
 from mettagrid.config.id_map import IdMap
@@ -179,7 +179,7 @@ class GridObjectConfig(Config):
         default=None,
         description="Name of collective this object belongs to. Adds 'collective:{name}' tag automatically.",
     )
-    aoes: list[AOEEffectConfig] = Field(
+    aoes: list[AOEConfig] = Field(
         default_factory=list,
         description="List of AOE effects this object emits to agents within range each tick",
     )

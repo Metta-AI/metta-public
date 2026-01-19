@@ -11,7 +11,8 @@ import pytest
 from mettagrid.config.handler_config import (
     AlignmentCondition,
     AlignmentFilter,
-    AOEEffectConfig,
+    AOEConfig,
+    UpdateTarget,
 )
 from mettagrid.config.mettagrid_config import (
     CollectiveConfig,
@@ -59,9 +60,11 @@ class TestAOEBasicFunctionality:
             name="aoe_source",
             map_name="aoe_source",
             aoes=[
-                AOEEffectConfig(
-                    range=2,  # Agent is 1 cell away, so within range
-                    resource_deltas={"energy": 10, "influence": 5},
+                AOEConfig(
+                    radius=2,  # Agent is 1 cell away, so within range
+                    mutations=[
+                        UpdateTarget(deltas={"energy": 10, "influence": 5}),
+                    ],
                 ),
             ],
         )
@@ -118,14 +121,16 @@ class TestAOEBasicFunctionality:
         cfg.game.inventory_regen_interval = 0
         cfg.game.actions.noop.enabled = True
 
-        # AOE source with range 2 - agent is ~4 cells away (outside range)
+        # AOE source with radius 2 - agent is ~4 cells away (outside range)
         cfg.game.objects["aoe_source"] = GridObjectConfig(
             name="aoe_source",
             map_name="aoe_source",
             aoes=[
-                AOEEffectConfig(
-                    range=2,
-                    resource_deltas={"energy": 10},
+                AOEConfig(
+                    radius=2,
+                    mutations=[
+                        UpdateTarget(deltas={"energy": 10}),
+                    ],
                 ),
             ],
         )
@@ -174,10 +179,12 @@ class TestAOEWithAlignmentFilters:
             map_name="aoe_source",
             collective="cogs",  # Same collective as agent
             aoes=[
-                AOEEffectConfig(
-                    range=2,
-                    resource_deltas={"energy": 10},
+                AOEConfig(
+                    radius=2,
                     filters=[AlignmentFilter(alignment=AlignmentCondition.SAME_COLLECTIVE)],
+                    mutations=[
+                        UpdateTarget(deltas={"energy": 10}),
+                    ],
                 ),
             ],
         )
@@ -229,10 +236,12 @@ class TestAOEWithAlignmentFilters:
             map_name="aoe_source",
             collective="clips",  # Different collective from agent
             aoes=[
-                AOEEffectConfig(
-                    range=2,
-                    resource_deltas={"hp": -10},  # Damage
+                AOEConfig(
+                    radius=2,
                     filters=[AlignmentFilter(alignment=AlignmentCondition.DIFFERENT_COLLECTIVE)],
+                    mutations=[
+                        UpdateTarget(deltas={"hp": -10}),  # Damage
+                    ],
                 ),
             ],
         )
@@ -288,9 +297,11 @@ class TestAOEMultipleSources:
             name="aoe_source",
             map_name="aoe_source",
             aoes=[
-                AOEEffectConfig(
-                    range=2,
-                    resource_deltas={"energy": 5},
+                AOEConfig(
+                    radius=2,
+                    mutations=[
+                        UpdateTarget(deltas={"energy": 5}),
+                    ],
                 ),
             ],
         )

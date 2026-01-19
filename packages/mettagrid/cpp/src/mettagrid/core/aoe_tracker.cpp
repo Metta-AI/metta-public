@@ -1,0 +1,289 @@
+#include "core/aoe_tracker.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <type_traits>
+
+#include "handler/filters/filter.hpp"
+#include "handler/handler_context.hpp"
+#include "handler/mutations/mutation.hpp"
+#include "objects/has_inventory.hpp"
+
+namespace mettagrid {
+
+// Helper to create a filter from InnerFilterConfig
+static std::unique_ptr<Filter> create_inner_filter(const InnerFilterConfig& config) {
+  return std::visit(
+      [](auto&& cfg) -> std::unique_ptr<Filter> {
+        using T = std::decay_t<decltype(cfg)>;
+        if constexpr (std::is_same_v<T, VibeFilterConfig>) {
+          return std::make_unique<VibeFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, ResourceFilterConfig>) {
+          return std::make_unique<ResourceFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, AlignmentFilterConfig>) {
+          return std::make_unique<AlignmentFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, TagFilterConfig>) {
+          return std::make_unique<TagFilter>(cfg);
+        } else {
+          return nullptr;
+        }
+      },
+      config);
+}
+
+static std::unique_ptr<Filter> create_filter(const FilterConfig& config) {
+  return std::visit(
+      [](auto&& cfg) -> std::unique_ptr<Filter> {
+        using T = std::decay_t<decltype(cfg)>;
+        if constexpr (std::is_same_v<T, VibeFilterConfig>) {
+          return std::make_unique<VibeFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, ResourceFilterConfig>) {
+          return std::make_unique<ResourceFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, AlignmentFilterConfig>) {
+          return std::make_unique<AlignmentFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, TagFilterConfig>) {
+          return std::make_unique<TagFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, NearFilterConfig>) {
+          auto filter = std::make_unique<NearFilter>(cfg);
+          std::vector<std::unique_ptr<Filter>> inner_filters;
+          for (const auto& inner_cfg : cfg.inner_filters) {
+            auto inner_filter = create_inner_filter(inner_cfg);
+            if (inner_filter) {
+              inner_filters.push_back(std::move(inner_filter));
+            }
+          }
+          filter->set_inner_filters(std::move(inner_filters));
+          return filter;
+        } else {
+          return nullptr;
+        }
+      },
+      config);
+}
+
+static std::unique_ptr<Mutation> create_mutation(const MutationConfig& config) {
+  return std::visit(
+      [](auto&& cfg) -> std::unique_ptr<Mutation> {
+        using T = std::decay_t<decltype(cfg)>;
+        if constexpr (std::is_same_v<T, ResourceDeltaMutationConfig>) {
+          return std::make_unique<ResourceDeltaMutation>(cfg);
+        } else if constexpr (std::is_same_v<T, ResourceTransferMutationConfig>) {
+          return std::make_unique<ResourceTransferMutation>(cfg);
+        } else if constexpr (std::is_same_v<T, AlignmentMutationConfig>) {
+          return std::make_unique<AlignmentMutation>(cfg);
+        } else if constexpr (std::is_same_v<T, FreezeMutationConfig>) {
+          return std::make_unique<FreezeMutation>(cfg);
+        } else if constexpr (std::is_same_v<T, ClearInventoryMutationConfig>) {
+          return std::make_unique<ClearInventoryMutation>(cfg);
+        } else if constexpr (std::is_same_v<T, AttackMutationConfig>) {
+          return std::make_unique<AttackMutation>(cfg);
+        } else if constexpr (std::is_same_v<T, AlignToCollectiveMutationConfig>) {
+          return std::make_unique<AlignToCollectiveMutation>(cfg);
+        } else if constexpr (std::is_same_v<T, StatsMutationConfig>) {
+          return std::make_unique<StatsMutation>(cfg);
+        } else {
+          return nullptr;
+        }
+      },
+      config);
+}
+
+// AOESource implementation
+
+AOESource::AOESource(GridObject* src, const AOEConfig& cfg) : source(src), config(cfg) {
+  // Instantiate filters
+  for (const auto& filter_cfg : config.filters) {
+    filters.push_back(create_filter(filter_cfg));
+  }
+  // Instantiate mutations
+  for (const auto& mutation_cfg : config.mutations) {
+    mutations.push_back(create_mutation(mutation_cfg));
+  }
+}
+
+AOESource::~AOESource() = default;
+
+AOESource::AOESource(AOESource&& other) noexcept
+    : source(other.source),
+      config(std::move(other.config)),
+      filters(std::move(other.filters)),
+      mutations(std::move(other.mutations)) {
+  other.source = nullptr;
+}
+
+AOESource& AOESource::operator=(AOESource&& other) noexcept {
+  if (this != &other) {
+    source = other.source;
+    config = std::move(other.config);
+    filters = std::move(other.filters);
+    mutations = std::move(other.mutations);
+    other.source = nullptr;
+  }
+  return *this;
+}
+
+bool AOESource::try_apply(GridObject* target) {
+  // Create context: actor=source, target=affected object
+  HandlerContext ctx(source, target);
+
+  // Check all filters
+  for (const auto& filter : filters) {
+    if (!filter->passes(ctx)) {
+      return false;
+    }
+  }
+
+  // Apply all mutations
+  for (const auto& mutation : mutations) {
+    mutation->apply(ctx);
+  }
+
+  return true;
+}
+
+// AOETracker implementation
+
+AOETracker::AOETracker(GridCoord height, GridCoord width) : _height(height), _width(width) {}
+
+void AOETracker::register_source(GridObject& source, const AOEConfig& config) {
+  if (config.mobile) {
+    register_mobile(source, config);
+  } else {
+    register_fixed(source, config);
+  }
+}
+
+void AOETracker::unregister_source(GridObject& source) {
+  unregister_fixed(source);
+  unregister_mobile(source);
+}
+
+void AOETracker::register_fixed(GridObject& source, const AOEConfig& config) {
+  auto aoe_source = std::make_shared<AOESource>(&source, config);
+  _fixed_sources[&source].push_back(aoe_source);
+
+  const GridLocation& source_loc = source.location;
+  int radius = config.radius;
+
+  // Register at all cells within L-infinity (Chebyshev) distance
+  for (int dr = -radius; dr <= radius; ++dr) {
+    int cell_r = static_cast<int>(source_loc.r) + dr;
+    if (cell_r < 0 || cell_r >= static_cast<int>(_height)) {
+      continue;
+    }
+    for (int dc = -radius; dc <= radius; ++dc) {
+      int cell_c = static_cast<int>(source_loc.c) + dc;
+      if (cell_c < 0 || cell_c >= static_cast<int>(_width)) {
+        continue;
+      }
+      GridLocation cell_loc(static_cast<GridCoord>(cell_r), static_cast<GridCoord>(cell_c));
+      _cell_effects[cell_loc].push_back(aoe_source);
+    }
+  }
+}
+
+void AOETracker::register_mobile(GridObject& source, const AOEConfig& config) {
+  auto aoe_source = std::make_shared<AOESource>(&source, config);
+  _mobile_sources.push_back(aoe_source);
+}
+
+void AOETracker::unregister_fixed(GridObject& source) {
+  auto sources_it = _fixed_sources.find(&source);
+  if (sources_it == _fixed_sources.end()) {
+    return;
+  }
+
+  // Get the maximum radius from all configs for this source
+  int max_radius = 0;
+  for (const auto& aoe_source : sources_it->second) {
+    max_radius = std::max(max_radius, aoe_source->config.radius);
+  }
+
+  const GridLocation& source_loc = source.location;
+
+  // Remove all AOE sources from this object from all cells within max radius
+  for (int dr = -max_radius; dr <= max_radius; ++dr) {
+    int cell_r = static_cast<int>(source_loc.r) + dr;
+    if (cell_r < 0 || cell_r >= static_cast<int>(_height)) {
+      continue;
+    }
+    for (int dc = -max_radius; dc <= max_radius; ++dc) {
+      int cell_c = static_cast<int>(source_loc.c) + dc;
+      if (cell_c < 0 || cell_c >= static_cast<int>(_width)) {
+        continue;
+      }
+      GridLocation cell_loc(static_cast<GridCoord>(cell_r), static_cast<GridCoord>(cell_c));
+      auto cell_it = _cell_effects.find(cell_loc);
+      if (cell_it != _cell_effects.end()) {
+        auto& effects = cell_it->second;
+        effects.erase(std::remove_if(effects.begin(),
+                                     effects.end(),
+                                     [&source](const std::shared_ptr<AOESource>& e) { return e->source == &source; }),
+                      effects.end());
+        if (effects.empty()) {
+          _cell_effects.erase(cell_it);
+        }
+      }
+    }
+  }
+
+  _fixed_sources.erase(sources_it);
+}
+
+void AOETracker::unregister_mobile(GridObject& source) {
+  _mobile_sources.erase(
+      std::remove_if(_mobile_sources.begin(),
+                     _mobile_sources.end(),
+                     [&source](const std::shared_ptr<AOESource>& aoe) { return aoe->source == &source; }),
+      _mobile_sources.end());
+}
+
+void AOETracker::apply_fixed(GridObject& target) {
+  auto cell_it = _cell_effects.find(target.location);
+  if (cell_it == _cell_effects.end()) {
+    return;
+  }
+
+  for (const auto& aoe_source : cell_it->second) {
+    // Skip if target is the source
+    if (aoe_source->source == &target) {
+      continue;
+    }
+
+    aoe_source->try_apply(&target);
+  }
+}
+
+bool AOETracker::in_radius(const GridLocation& source_loc, const GridLocation& target_loc, int radius) {
+  int dr = std::abs(static_cast<int>(source_loc.r) - static_cast<int>(target_loc.r));
+  int dc = std::abs(static_cast<int>(source_loc.c) - static_cast<int>(target_loc.c));
+  return std::max(dr, dc) <= radius;
+}
+
+void AOETracker::apply_mobile(const std::vector<Agent*>& agents) {
+  for (const auto& aoe_source : _mobile_sources) {
+    for (Agent* agent : agents) {
+      // Skip if agent is the source
+      if (aoe_source->source == agent) {
+        continue;
+      }
+
+      // Check if agent is within radius
+      if (!in_radius(aoe_source->source->location, agent->location, aoe_source->config.radius)) {
+        continue;
+      }
+
+      aoe_source->try_apply(agent);
+    }
+  }
+}
+
+size_t AOETracker::fixed_effect_count_at(const GridLocation& loc) const {
+  auto cell_it = _cell_effects.find(loc);
+  if (cell_it == _cell_effects.end()) {
+    return 0;
+  }
+  return cell_it->second.size();
+}
+
+}  // namespace mettagrid

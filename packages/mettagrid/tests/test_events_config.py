@@ -4,12 +4,13 @@
 
 from mettagrid.config.event_config import EventConfig, once, periodic
 from mettagrid.config.filter_config import (
-    BelongsToCollective,
-    HasTag,
+    CollectiveFilter,
     NearCollective,
     NearFilter,
+    ObjectTypeFilter,
     TagFilter,
     hasTag,
+    isA,
     isAlignedTo,
     isNear,
 )
@@ -22,7 +23,6 @@ from mettagrid.config.mettagrid_config import (
     ObsConfig,
 )
 from mettagrid.config.mutation_config import (
-    AlignToCollective,
     AlignToCollectiveMutation,
     LogStat,
     StatsMutation,
@@ -73,11 +73,10 @@ class TestTagFilter:
 
     def test_has_tag_helper(self):
         """Test hasTag helper function."""
-        f = hasTag("type", "charger")
-        assert isinstance(f, TagFilter)
-        assert f.filter_type == "tag"
-        assert f.name == "type"
-        assert f.value == "charger"
+        f = hasTag("type:charger")
+        assert isinstance(f, ObjectTypeFilter)
+        assert f.filter_type == "object_type"
+        assert f.tag == "type:charger"
 
     def test_tag_filter_serialization(self):
         """Test TagFilter serialization."""
@@ -89,23 +88,21 @@ class TestTagFilter:
 
 
 class TestIsAlignedToHelper:
-    """Tests for isAlignedTo helper function (creates TagFilter with collective)."""
+    """Tests for isAlignedTo helper function (creates CollectiveFilter with collective)."""
 
     def test_is_aligned_to_creation(self):
-        """Test isAlignedTo creates TagFilter with collective name."""
+        """Test isAlignedTo creates CollectiveFilter with collective name."""
         f = isAlignedTo("cogs")
-        assert isinstance(f, TagFilter)
-        assert f.filter_type == "tag"
-        assert f.name == "collective"
-        assert f.value == "cogs"
+        assert isinstance(f, CollectiveFilter)
+        assert f.filter_type == "collective"
+        assert f.collective == "cogs"
 
     def test_is_aligned_to_serialization(self):
         """Test isAlignedTo result serialization."""
         f = isAlignedTo("clips")
         data = f.model_dump()
-        assert data["filter_type"] == "tag"
-        assert data["name"] == "collective"
-        assert data["value"] == "clips"
+        assert data["filter_type"] == "collective"
+        assert data["collective"] == "clips"
 
 
 class TestNearFilter:
@@ -212,7 +209,7 @@ class TestEventConfig:
         event = EventConfig(
             name="test_event",
             timesteps=[100, 200, 300],
-            filters=[HasTag("type:charger")],
+            filters=[hasTag("type:charger")],
             mutations=[LogStat("event.test")],
         )
         assert event.name == "test_event"
@@ -225,8 +222,8 @@ class TestEventConfig:
         event = EventConfig(
             name="periodic_event",
             timesteps=periodic(start=0, period=100, end=500),
-            filters=[HasTag("agent"), BelongsToCollective("cogs")],
-            mutations=[AlignToCollective("clips")],
+            filters=[hasTag("agent"), isAlignedTo("cogs")],
+            mutations=[alignTo("clips")],
         )
         assert event.timesteps == [0, 100, 200, 300, 400, 500]
 
@@ -235,7 +232,7 @@ class TestEventConfig:
         event = EventConfig(
             name="one_time_event",
             timesteps=once(1000),
-            filters=[HasTag("agent")],
+            filters=[hasTag("agent")],
             mutations=[LogStat("event.triggered")],
         )
         assert event.timesteps == [1000]
@@ -245,7 +242,7 @@ class TestEventConfig:
         event = EventConfig(
             name="proximity_event",
             timesteps=[50, 100],
-            filters=[HasTag("agent"), NearCollective("cogs", radius=2)],
+            filters=[hasTag("agent"), NearCollective("cogs", radius=2)],
             mutations=[LogStat("proximity.touched")],
         )
         data = event.model_dump()
@@ -262,7 +259,7 @@ class TestEventConfig:
         event = EventConfig(
             name="test",
             timesteps=[100],
-            filters=[HasTag("type:agent"), isAlignedTo("team1")],
+            filters=[hasTag("type:agent"), isAlignedTo("team1")],
             mutations=[LogStat("test.stat")],
         )
         json_str = event.model_dump_json()
@@ -284,14 +281,14 @@ class TestEventsInGameConfig:
                 "periodic_stat": EventConfig(
                     name="periodic_stat",
                     timesteps=periodic(0, 100, 500),
-                    filters=[HasTag("agent")],
+                    filters=[hasTag("agent")],
                     mutations=[LogStat("tick.marker")],
                 ),
                 "proximity_check": EventConfig(
                     name="proximity_check",
                     timesteps=once(250),
-                    filters=[HasTag("assembler"), NearCollective("team_a", radius=2)],
-                    mutations=[AlignToCollective("neutral")],
+                    filters=[isA("assembler"), NearCollective("team_a", radius=2)],
+                    mutations=[alignTo("neutral")],
                 ),
             },
         )
@@ -307,7 +304,7 @@ class TestEventsInGameConfig:
                 "test_event": EventConfig(
                     name="test_event",
                     timesteps=[100],
-                    filters=[HasTag("type:charger")],
+                    filters=[hasTag("type:charger")],
                     mutations=[LogStat("event.test")],
                 )
             },
@@ -324,7 +321,7 @@ class TestEventsInGameConfig:
             "room_event": EventConfig(
                 name="room_event",
                 timesteps=once(500),
-                filters=[HasTag("agent")],
+                filters=[hasTag("agent")],
                 mutations=[LogStat("event.room")],
             )
         }
@@ -344,7 +341,7 @@ class TestFilterPolymorphism:
             name="mixed_filters",
             timesteps=[100],
             filters=[
-                HasTag("type:charger"),
+                hasTag("type:charger"),
                 isAlignedTo("cogs"),
                 isNear(isAlignedTo("team_b"), radius=2),
             ],
@@ -352,8 +349,8 @@ class TestFilterPolymorphism:
         )
         data = event.model_dump()
         assert len(data["filters"]) == 3
-        assert data["filters"][0]["filter_type"] == "object_type"  # HasTag returns ObjectTypeFilter
-        assert data["filters"][1]["filter_type"] == "tag"  # isAlignedTo returns TagFilter
+        assert data["filters"][0]["filter_type"] == "object_type"  # isA returns ObjectTypeFilter
+        assert data["filters"][1]["filter_type"] == "collective"  # isAlignedTo returns CollectiveFilter
         assert data["filters"][2]["filter_type"] == "near"
 
     def test_mixed_filters_deserialization(self):
@@ -364,7 +361,7 @@ class TestFilterPolymorphism:
             name="mixed_filters",
             timesteps=[100],
             filters=[
-                HasTag("type:charger"),
+                hasTag("type:charger"),
                 isAlignedTo("cogs"),
                 isNear(isAlignedTo("team_a"), radius=1),
             ],
@@ -373,8 +370,8 @@ class TestFilterPolymorphism:
         json_str = event.model_dump_json()
         restored = EventConfig.model_validate_json(json_str)
         assert len(restored.filters) == 3
-        assert isinstance(restored.filters[0], ObjectTypeFilter)  # HasTag returns ObjectTypeFilter
-        assert isinstance(restored.filters[1], TagFilter)  # isAlignedTo returns TagFilter
+        assert isinstance(restored.filters[0], ObjectTypeFilter)  # isA returns ObjectTypeFilter
+        assert isinstance(restored.filters[1], CollectiveFilter)  # isAlignedTo returns CollectiveFilter
         assert isinstance(restored.filters[2], NearFilter)
 
 
@@ -386,7 +383,7 @@ class TestMutationPolymorphism:
         event = EventConfig(
             name="mixed_mutations",
             timesteps=[100],
-            filters=[HasTag("agent")],
+            filters=[hasTag("agent")],
             mutations=[
                 alignTo("team_a"),
                 LogStat("event.test", delta=5),
@@ -402,7 +399,7 @@ class TestMutationPolymorphism:
         event = EventConfig(
             name="mixed_mutations",
             timesteps=[100],
-            filters=[HasTag("agent")],
+            filters=[hasTag("agent")],
             mutations=[
                 alignTo("team_a"),
                 LogStat("event.test", delta=5),
@@ -419,6 +416,150 @@ class TestMutationPolymorphism:
 
 class TestEventSchedulerIntegration:
     """Integration tests verifying events fire during simulation."""
+
+    def test_max_targets_limits_affected_objects(self):
+        """Test that max_targets limits how many objects are affected by an event."""
+        from mettagrid.config.mettagrid_config import WallConfig
+        from mettagrid.map_builder.ascii import AsciiMapBuilder
+        from mettagrid.mapgen.utils.ascii_grid import DEFAULT_CHAR_TO_NAME
+        from mettagrid.simulator import Simulation
+
+        # Create config with 4 walls, all belonging to cogs collective
+        # Event will try to align them to clips, but max_targets=1 should limit to 1 wall
+        config = MettaGridConfig(
+            game=GameConfig(
+                num_agents=1,
+                obs=ObsConfig(width=5, height=5, num_tokens=100),
+                max_steps=100,
+                actions=ActionsConfig(noop=NoopActionConfig()),
+                resource_names=[],
+                objects={
+                    "wall": WallConfig(collective="cogs", tags=["target_wall"]),
+                },
+                collectives={
+                    "cogs": CollectiveConfig(),
+                    "clips": CollectiveConfig(),
+                },
+                events={
+                    # Event fires at timestep 10, but should only affect 1 wall due to max_targets
+                    "wall_takeover": EventConfig(
+                        name="wall_takeover",
+                        timesteps=[10],
+                        filters=[hasTag("target_wall")],
+                        mutations=[alignTo("clips")],
+                        max_targets=1,  # Only affect 1 wall
+                    ),
+                },
+                map_builder=AsciiMapBuilder.Config(
+                    map_data=[
+                        ["#", ".", "#", ".", "#"],
+                        [".", "@", ".", ".", "."],
+                        ["#", ".", ".", ".", "."],
+                        [".", ".", ".", ".", "."],
+                        [".", ".", ".", ".", "."],
+                    ],
+                    char_to_map_name=DEFAULT_CHAR_TO_NAME,
+                ),
+            )
+        )
+
+        sim = Simulation(config)
+
+        # Get initial wall count and their collectives
+        objects = sim.grid_objects()
+        walls = [obj for obj in objects.values() if obj.get("type_name") == "wall"]
+        assert len(walls) == 4, f"Should have 4 walls, got {len(walls)}"
+
+        # All walls should initially be in cogs collective
+        initial_collective_id = walls[0].get("collective_id")
+        for wall in walls:
+            assert wall.get("collective_id") == initial_collective_id, "All walls should start in same collective"
+
+        # Run simulation until event fires (timestep 10)
+        for _ in range(10):
+            sim.step()
+
+        # Check how many walls changed collective
+        objects = sim.grid_objects()
+        walls = [obj for obj in objects.values() if obj.get("type_name") == "wall"]
+        assert len(walls) == 4, f"Should still have 4 walls, got {len(walls)}"
+
+        # Count walls that changed collective
+        walls_with_new_collective = sum(1 for wall in walls if wall.get("collective_id") != initial_collective_id)
+
+        # With max_targets=1, only 1 wall should have changed
+        assert walls_with_new_collective == 1, (
+            f"Expected exactly 1 wall to change collective (max_targets=1), "
+            f"but {walls_with_new_collective} walls changed"
+        )
+
+    def test_max_targets_zero_means_unlimited(self):
+        """Test that max_targets=0 means unlimited (all matching objects affected)."""
+        from mettagrid.config.mettagrid_config import WallConfig
+        from mettagrid.map_builder.ascii import AsciiMapBuilder
+        from mettagrid.mapgen.utils.ascii_grid import DEFAULT_CHAR_TO_NAME
+        from mettagrid.simulator import Simulation
+
+        # Create config with 4 walls, event has max_targets=0 (unlimited)
+        config = MettaGridConfig(
+            game=GameConfig(
+                num_agents=1,
+                obs=ObsConfig(width=5, height=5, num_tokens=100),
+                max_steps=100,
+                actions=ActionsConfig(noop=NoopActionConfig()),
+                resource_names=[],
+                objects={
+                    "wall": WallConfig(collective="cogs", tags=["target_wall"]),
+                },
+                collectives={
+                    "cogs": CollectiveConfig(),
+                    "clips": CollectiveConfig(),
+                },
+                events={
+                    "wall_takeover": EventConfig(
+                        name="wall_takeover",
+                        timesteps=[10],
+                        filters=[hasTag("target_wall")],
+                        mutations=[alignTo("clips")],
+                        max_targets=0,  # 0 means unlimited
+                    ),
+                },
+                map_builder=AsciiMapBuilder.Config(
+                    map_data=[
+                        ["#", ".", "#", ".", "#"],
+                        [".", "@", ".", ".", "."],
+                        ["#", ".", ".", ".", "."],
+                        [".", ".", ".", ".", "."],
+                        [".", ".", ".", ".", "."],
+                    ],
+                    char_to_map_name=DEFAULT_CHAR_TO_NAME,
+                ),
+            )
+        )
+
+        sim = Simulation(config)
+
+        # Get initial wall count and collective
+        objects = sim.grid_objects()
+        walls = [obj for obj in objects.values() if obj.get("type_name") == "wall"]
+        assert len(walls) == 4, f"Should have 4 walls, got {len(walls)}"
+
+        initial_collective_id = walls[0].get("collective_id")
+
+        # Run simulation until event fires
+        for _ in range(10):
+            sim.step()
+
+        # All walls should have changed collective
+        objects = sim.grid_objects()
+        walls = [obj for obj in objects.values() if obj.get("type_name") == "wall"]
+
+        walls_with_new_collective = sum(1 for wall in walls if wall.get("collective_id") != initial_collective_id)
+
+        assert walls_with_new_collective == 4, (
+            f"Expected all 4 walls to change collective (max_targets=0 = unlimited), "
+            f"but only {walls_with_new_collective} walls changed"
+        )
 
     def test_event_fires_at_specified_timestep(self):
         """Test that events fire at the specified timestep and apply mutations."""
@@ -448,8 +589,8 @@ class TestEventSchedulerIntegration:
                     "wall_takeover": EventConfig(
                         name="wall_takeover",
                         timesteps=[10],  # Fire at timestep 10
-                        filters=[HasTag("target_wall")],
-                        mutations=[AlignToCollective("clips")],
+                        filters=[hasTag("target_wall")],
+                        mutations=[alignTo("clips")],
                     ),
                 },
                 map_builder=AsciiMapBuilder.Config(
@@ -539,14 +680,14 @@ class TestEventSchedulerIntegration:
                     "align_to_b": EventConfig(
                         name="align_to_b",
                         timesteps=periodic(start=5, period=10, end=25),  # [5, 15, 25]
-                        filters=[HasTag("target")],
-                        mutations=[AlignToCollective("team_b")],
+                        filters=[hasTag("target")],
+                        mutations=[alignTo("team_b")],
                     ),
                     "align_to_a": EventConfig(
                         name="align_to_a",
                         timesteps=periodic(start=10, period=10, end=20),  # [10, 20]
-                        filters=[HasTag("target")],
-                        mutations=[AlignToCollective("team_a")],
+                        filters=[hasTag("target")],
+                        mutations=[alignTo("team_a")],
                     ),
                 },
                 map_builder=AsciiMapBuilder.Config(

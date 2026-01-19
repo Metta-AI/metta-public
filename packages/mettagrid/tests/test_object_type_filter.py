@@ -9,6 +9,7 @@ from mettagrid.config.filter_config import (
     AnyFilter,
     Filter,
     HandlerTarget,
+    ObjectTypeFilter,
     TagFilter,
     hasTag,
 )
@@ -28,11 +29,10 @@ class TestTagFilter:
 
     def test_has_tag_helper(self):
         """Test hasTag helper function."""
-        f = hasTag("type", "charger")
-        assert isinstance(f, TagFilter)
-        assert f.filter_type == "tag"
-        assert f.name == "type"
-        assert f.value == "charger"
+        f = hasTag("type:charger")
+        assert isinstance(f, ObjectTypeFilter)
+        assert f.filter_type == "object_type"
+        assert f.tag == "type:charger"
 
     def test_tag_filter_serialization(self):
         """Test TagFilter serialization."""
@@ -144,17 +144,16 @@ class TestTagFilterInHandler:
         assert isinstance(handler.filters[1], VibeFilter)
 
     def test_handler_with_tag_filter_serialization(self):
-        """Handler with TagFilter should serialize correctly."""
+        """Handler with ObjectTypeFilter should serialize correctly."""
         handler = Handler(
             radius=1,
-            filters=[hasTag("type", "miner")],
+            filters=[hasTag("type:miner")],
             mutations=[],
         )
         data = handler.model_dump()
         assert len(data["filters"]) == 1
-        assert data["filters"][0]["filter_type"] == "tag"
-        assert data["filters"][0]["name"] == "type"
-        assert data["filters"][0]["value"] == "miner"
+        assert data["filters"][0]["filter_type"] == "object_type"
+        assert data["filters"][0]["tag"] == "type:miner"
 
 
 class TestTagFilterEdgeCases:

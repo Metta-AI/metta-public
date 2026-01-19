@@ -10,7 +10,7 @@ class GridObject;
 namespace mettagrid {
 
 class TagIndex {
- public:
+public:
   TagIndex() = default;
 
   // Register object and index all its tags
@@ -31,7 +31,7 @@ class TagIndex {
   // Count objects with a specific tag
   size_t count_objects_with_tag(int tag_id) const;
 
- private:
+private:
   std::unordered_map<int, std::vector<GridObject*>> _objects_by_tag;
   static const std::vector<GridObject*> _empty;
 };

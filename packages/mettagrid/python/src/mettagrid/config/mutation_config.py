@@ -6,7 +6,7 @@ Mutations are the effects that handlers apply when triggered.
 from __future__ import annotations
 
 from enum import StrEnum, auto
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal, Optional, Union
 
 from pydantic import Discriminator, Field, Tag
 
@@ -246,11 +246,6 @@ def Align() -> AlignmentMutation:
     return AlignmentMutation(target="target", align_to=AlignTo.ACTOR_COLLECTIVE)
 
 
-def RemoveAlignment() -> AlignmentMutation:
-    """Mutation: remove target's alignment (set collective to none)."""
-    return AlignmentMutation(target="target", align_to=AlignTo.NONE)
-
-
 def Withdraw(resources: dict[str, int]) -> ResourceTransferMutation:
     """Mutation: transfer resources from target to actor.
 
@@ -327,22 +322,14 @@ def ActorCollectiveUpdate(deltas: dict[str, int]) -> ResourceDeltaMutation:
     return ResourceDeltaMutation(target=EntityTarget.ACTOR_COLLECTIVE, deltas=deltas)
 
 
-def alignTo(collective: str) -> AlignToCollectiveMutation:
-    """Mutation: align target to a specific collective by name.
+def alignTo(collective: Optional[str]) -> AlignToCollectiveMutation | AlignmentMutation:
+    """Mutation: align target to a specific collective, or remove alignment.
 
     Args:
-        collective: Name of the collective to align target to.
+        collective: Name of the collective to align target to, or None to remove alignment.
     """
-    return AlignToCollectiveMutation(collective=collective)
-
-
-# Alias for alignTo with capitalized name
-def AlignToCollective(collective: str) -> AlignToCollectiveMutation:
-    """Mutation: align target to a specific collective by name.
-
-    Args:
-        collective: Name of the collective to align target to.
-    """
+    if collective is None:
+        return AlignmentMutation(target="target", align_to=AlignTo.NONE)
     return AlignToCollectiveMutation(collective=collective)
 
 

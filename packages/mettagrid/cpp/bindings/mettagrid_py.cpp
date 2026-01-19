@@ -358,7 +358,7 @@ PYBIND11_MODULE(mettagrid_c, m) {
       .def_readwrite("initial_vibe", &GridObjectConfig::initial_vibe)
       .def_readwrite("on_use_handlers", &GridObjectConfig::on_use_handlers)
       .def_readwrite("on_update_handlers", &GridObjectConfig::on_update_handlers)
-      .def_readwrite("aoe_handlers", &GridObjectConfig::aoe_handlers);
+      .def_readwrite("aoe_configs", &GridObjectConfig::aoe_configs);
 
   bind_wall_config(m);
 

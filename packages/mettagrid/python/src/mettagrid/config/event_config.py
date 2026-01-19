@@ -17,10 +17,10 @@ from __future__ import annotations
 
 from typing import Optional
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from mettagrid.base_config import Config
-from mettagrid.config.filter_config import AnyFilter, ObjectTypeFilter
+from mettagrid.config.filter_config import AnyFilter
 from mettagrid.config.mutation_config import AnyMutation
 
 
@@ -65,12 +65,11 @@ class EventConfig(Config):
         timesteps: List of timesteps when this event fires
         filters: List of filters to select target objects (all must pass)
         mutations: List of mutations to apply to matching objects
-        max_targets: Maximum number of targets to apply mutations to (None = unlimited)
+        max_targets: Maximum number of targets to apply mutations to (0 = unlimited, default 1)
 
     Note:
         Filters target GridObjects, not agents. Use TagFilter to select
-        by tag (name:value), TagFilter with name="collective" to select by collective membership,
-        or NearFilter (via isNear helper) to select objects near those matching inner filters.
+        by tag (name:value), or NearFilter (via isNear helper) to select objects near those matching inner filters.
     """
 
     name: str = Field(description="Unique name for this event")
@@ -86,22 +85,8 @@ class EventConfig(Config):
         default_factory=list,
         description="Mutations to apply to matching objects",
     )
-    max_targets: Optional[int] = Field(
-        default=None,
-        description="Maximum number of targets to apply mutations to (None = unlimited)",
+    max_targets: int = Field(
+        default=1,
+        ge=0,
+        description="Maximum number of targets to apply mutations to (0 = unlimited)",
     )
-
-    @model_validator(mode="after")
-    def validate_has_tag_filter(self) -> "EventConfig":
-        """Ensure event has at least one tag-based filter for efficient lookup.
-
-        Events require tag-based filters (like ObjectTypeFilter) so the TagIndex
-        can be used for O(1) candidate lookup instead of iterating all objects.
-        """
-        tag_filters = [f for f in self.filters if isinstance(f, ObjectTypeFilter)]
-        if not tag_filters:
-            raise ValueError(
-                f"Event '{self.name}' must have at least one ObjectTypeFilter. "
-                "Events require tag-based filters for efficient object lookup via TagIndex."
-            )
-        return self
