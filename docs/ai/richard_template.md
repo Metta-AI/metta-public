@@ -65,6 +65,100 @@ Source notes:
 
 ---
 
+## Metta workspace: /Users/relh/Code/metta
+
+### /review-main
+
+Purpose: review the merge diff vs `main` and return prioritized, actionable findings.
+
+Template prompt:
+
+```
+Review the code changes against the base branch 'main'. Start by finding the merge diff between the current branch and main's upstream e.g. (`git merge-base HEAD "$(git rev-parse --abbrev-ref "main@{upstream}")"`), then run `git diff` against that SHA to see what changes we would merge into the main branch. Provide prioritized, actionable findings.
+```
+
+### /branch-hygiene
+
+Purpose: audit the branch for unintended changes vs `main`, list files touched, and call out cleanup or missing tests.
+
+Template prompt:
+
+```
+Audit this branch against origin/main. Show the merge-base SHA, list the files changed, and call out anything that looks unintended or risky. Keep the diff surface minimal and suggest cleanups if needed.
+```
+
+### /debug-command
+
+Purpose: run a command (often `metta`, `uv run`, or `cogames`) and debug until it succeeds; summarize root cause and fix.
+
+Template prompt:
+
+```
+Run this command and keep debugging until it works. If it fails, identify the root cause, fix it minimally, and re-run:
+
+<COMMAND>
+```
+
+### /fix-traceback
+
+Purpose: analyze a traceback or error log and patch the minimal fix with a short root-cause summary.
+
+Template prompt:
+
+```
+Here is the traceback/error output. Identify the root cause and implement the smallest sensible fix. Summarize why it broke and why the fix works:
+
+<TRACEBACK_OR_LOG>
+```
+
+### /simplify-diff
+
+Purpose: make a change more concise or reduce diff size while preserving behavior.
+
+Template prompt:
+
+```
+Make this change more concise while preserving behavior. Prefer inlining or removing redundant code/comments and keep the diff minimal:
+
+<FILE_OR_SNIPPET>
+```
+
+### /cogames-command
+
+Purpose: craft or adjust `cogames`/`uv run` commands for missions, variants, and policies.
+
+Template prompt:
+
+```
+I want to run or modify this cogames command. Please adjust it to fit the goal and explain the final command:
+
+<COMMAND_AND_GOAL>
+```
+
+### /lint-fix
+
+Purpose: run `metta lint --fix`, address remaining issues, and summarize changes.
+
+Template prompt:
+
+```
+Run `metta lint --fix`, fix any remaining lint failures, and summarize what changed.
+```
+
+### /review-comments
+
+Purpose: address code review comments or change requests and respond to each one.
+
+Template prompt:
+
+```
+Here are review comments. Please address each comment in code and respond to each one with what you changed:
+
+<COMMENTS>
+```
+
+---
+
 ## Candidate skills / slash commands (workspace/metta)
 
 Notes:
