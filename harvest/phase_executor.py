@@ -700,22 +700,30 @@ class PhaseExecutor:
         dc = target_c - obs_center
         manhattan_dist = abs(dr) + abs(dc)
 
-        # If target is ADJACENT (distance 1), MOVE INTO IT to interact!
-        # The assembler/chest/extractor onUse() is triggered when agent moves INTO the cell.
+        # If target is ADJACENT (distance 1), interact with it!
+        # - EXTRACTORS: Use NOOP when adjacent to extract resources
+        # - ASSEMBLER/CHEST: Move INTO them to interact
         if manhattan_dist == 1:
-            # Determine direction to move into target
-            if dr == -1:
-                direction = "north"
-            elif dr == 1:
-                direction = "south"
-            elif dc == -1:
-                direction = "west"
+            # Check if target is an extractor - they require NOOP when adjacent
+            if "extractor" in target_name.lower():
+                self._logger.info(
+                    f"  👁️  OBS NAV: ADJACENT to {target_name} at obs{target}, using NOOP to extract"
+                )
+                return "noop", f"obs_nav_extract_{target_name}"
             else:
-                direction = "east"
-            self._logger.info(
-                f"  👁️  OBS NAV: ADJACENT to {target_name} at obs{target}, moving {direction} INTO it to interact"
-            )
-            return self._make_move(state, obs, direction, f"obs_nav_interact_{target_name}")
+                # Assembler/chest/charger - move into them
+                if dr == -1:
+                    direction = "north"
+                elif dr == 1:
+                    direction = "south"
+                elif dc == -1:
+                    direction = "west"
+                else:
+                    direction = "east"
+                self._logger.info(
+                    f"  👁️  OBS NAV: ADJACENT to {target_name} at obs{target}, moving {direction} INTO it to interact"
+                )
+                return self._make_move(state, obs, direction, f"obs_nav_interact_{target_name}")
 
         # If target is at same position (distance 0), move off to re-approach
         if manhattan_dist == 0:
@@ -2122,6 +2130,37 @@ class PhaseExecutor:
                 else:
                     # Claim failed (someone else claimed it)
                     return "noop", "claim_failed_extractor_taken"
+
+        # OBSERVATION-BASED EXTRACTION: If we can't find discovered extractors (low position confidence),
+        # check if we can see extractors in our observation window and extract from them directly
+        belief_conf = state.belief.position.confidence if state.belief else 0.0
+        if belief_conf < 0.30:  # Low confidence - can't reliably discover/navigate to world positions
+            obs_center = 5  # Agent is always at (5,5) in 11×11 observation
+            visible_extractors, _, _, _ = self._find_visible_objects(state, obs)
+
+            # Check each visible extractor for needed resources
+            for resource, obs_pos in visible_extractors.items():
+                if needed_resources.get(resource, False):
+                    obs_row, obs_col = obs_pos
+                    distance = abs(obs_row - obs_center) + abs(obs_col - obs_center)
+
+                    if distance == 1:
+                        # Adjacent to extractor - extract using NOOP!
+                        self._logger.info(
+                            f"  👁️  OBS EXTRACTION: {resource} extractor adjacent at obs{obs_pos}, "
+                            f"using NOOP (belief_conf={belief_conf:.2f})"
+                        )
+                        return "noop", f"obs_extract_{resource}"
+                    elif distance <= 5:
+                        # Extractor visible but not adjacent - navigate toward it using observation
+                        result = self._navigate_toward_visible_object(state, obs, obs_pos, f"{resource}_extractor")
+                        if result:
+                            action_name, reason = result
+                            self._logger.info(
+                                f"  👁️  OBS NAVIGATION: Moving toward {resource} extractor at obs{obs_pos} "
+                                f"(belief_conf={belief_conf:.2f})"
+                            )
+                            return action_name, reason
 
         # No unclaimed extractors available - check if exploration is necessary
 
