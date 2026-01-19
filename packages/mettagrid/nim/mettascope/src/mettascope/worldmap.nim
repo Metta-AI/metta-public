@@ -3,7 +3,7 @@ import
   vmath, windy, boxy,
   common, actions, utils, replays,
   pathfinding, tilemap, pixelator, shaderquad,
-  panels, objectinfo
+  panels, objectinfo, heatmap, heatmapshader
 
 proc foo() =
   echo window.size.x, "x", window.size.y
@@ -23,6 +23,8 @@ var
   px*: Pixelator
   sq*: ShaderQuad
   previousPanelSize*: Vec2 = vec2(0, 0)
+  worldHeatmap*: Heatmap
+  heatmapShaderInitialized*: bool = false
   needsInitialFit*: bool = true
 
 proc weightedRandomInt*(weights: seq[int]): int =
@@ -61,7 +63,7 @@ proc generateTerrainMap(): TileMap =
     width = width,
     height = height,
     tileSize = 128,
-    atlasPath = dataDir & "/terrain/blob7x8.png"
+    atlasPath = dataDir / "terrain/blob7x8.png"
   )
 
   var asteroidMap: seq[bool] = newSeq[bool](width * height)
@@ -187,7 +189,7 @@ proc generateVisibilityMap(): TileMap =
     width = width,
     height = height,
     tileSize = 64,
-    atlasPath = dataDir & "/fog7x8.png"
+    atlasPath = dataDir / "fog7x8.png"
   )
   visibilityMap.rebuildVisibilityMap()
   visibilityMap.setupGPU()
@@ -459,7 +461,7 @@ proc drawGrid*() =
   # Draw the grid using a single quad and shader-based lines.
   bxy.enterRawOpenGLMode()
   if sq == nil:
-    sq = newGridQuad(dataDir & "/view/grid10.png", 10, 10)
+    sq = newGridQuad(dataDir / "view/grid10.png", 10, 10)
   let
     mvp = getProjectionView()
     mapSize = vec2(replay.mapSize[0].float32, replay.mapSize[1].float32)
@@ -566,8 +568,8 @@ proc drawTerrain*() =
   if terrainMap == nil:
     terrainMap = generateTerrainMap()
     px = newPixelator(
-      dataDir & "/atlas.png",
-      dataDir & "/atlas.json"
+      dataDir / "atlas.png",
+      dataDir / "atlas.json"
     )
 
   terrainMap.draw(getProjectionView(), 2.0f, 1.5f)
@@ -596,6 +598,26 @@ proc drawWorldMini*() =
 
   drawTerrain()
 
+  # Draw heatmap if enabled.
+  if settings.showHeatmap and worldHeatmap != nil:
+    # Initialize heatmap shader if needed.
+    if not heatmapShaderInitialized:
+      initHeatmapShader()
+      heatmapShaderInitialized = true
+
+    # Update heatmap texture if step changed.
+    updateTexture(worldHeatmap, step)
+    # Draw heatmap overlay.
+    bxy.enterRawOpenGLMode()
+    let maxHeat = worldHeatmap.getMaxHeat(step).float32
+    draw(
+      worldHeatmap,
+      getProjectionView(),
+      vec2(replay.mapSize[0].float32, replay.mapSize[1].float32),
+      maxHeat
+    )
+    bxy.exitRawOpenGLMode()
+
   # Overlays
   if settings.showVisualRange:
     drawVisualRanges()
@@ -622,6 +644,27 @@ proc centerAt*(zoomInfo: ZoomInfo, entity: Entity) =
 proc drawWorldMain*() =
   ## Draw the world map.
   drawTerrain()
+
+  # Draw heatmap if enabled.
+  if settings.showHeatmap and worldHeatmap != nil:
+    # Initialize heatmap shader if needed.
+    if not heatmapShaderInitialized:
+      initHeatmapShader()
+      heatmapShaderInitialized = true
+
+    # Update heatmap texture if step changed.
+    updateTexture(worldHeatmap, step)
+    # Draw heatmap overlay.
+    bxy.enterRawOpenGLMode()
+    let maxHeat = worldHeatmap.getMaxHeat(step).float32
+    draw(
+      worldHeatmap,
+      getProjectionView(),
+      vec2(replay.mapSize[0].float32, replay.mapSize[1].float32),
+      maxHeat
+    )
+    bxy.exitRawOpenGLMode()
+
   drawTrajectory()
 
   drawObjects()
@@ -751,14 +794,9 @@ proc drawWorldMap*(zoomInfo: ZoomInfo) =
     return
 
   if needsInitialFit:
-    fitFullMap(zoomInfo)
-    var baseEntity: Entity = nil
-    for obj in replay.objects:
-      if obj.typeName == "assembler":
-        baseEntity = obj
-        break
-    if baseEntity != nil:
-      centerAt(zoomInfo, baseEntity)
+    # initial fit needs to happen after the the panel is set up to the correct size and the replay is loaded
+    fitVisibleMap(zoomInfo)
+    # fitFullMap(zoomInfo)
     needsInitialFit = false
 
   ## Draw the world map.

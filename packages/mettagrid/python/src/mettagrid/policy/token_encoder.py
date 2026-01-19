@@ -5,8 +5,8 @@ import torch
 import torch.nn as nn
 
 import pufferlib.pytorch
+from mettagrid.config.action_config import ActionsConfig
 from mettagrid.config.id_map import ObservationFeatureSpec
-from mettagrid.config.mettagrid_config import ActionsConfig
 from mettagrid.mettagrid_c import dtype_actions
 from mettagrid.policy.policy import AgentPolicy, MultiAgentPolicy
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
@@ -27,6 +27,8 @@ def coordinates(observations: torch.Tensor, dtype: torch.dtype = torch.uint8) ->
 
 class TokenPolicyNet(torch.nn.Module):
     """Token-aware per-step encoder inspired by Metta's basic baseline."""
+
+    _feature_scale: torch.Tensor
 
     def __init__(self, features: list[ObservationFeatureSpec], actions_cfg: ActionsConfig):
         super().__init__()

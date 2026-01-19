@@ -1,6 +1,8 @@
 import clsx from 'clsx'
-import { FC, PropsWithChildren } from 'react'
+import { FC, PropsWithChildren, useContext } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+
+import { AppContext } from './AppContext'
 
 const MenuLink: FC<PropsWithChildren<{ to: string; isActive: boolean }>> = ({ to, children, isActive = false }) => {
   return (
@@ -21,15 +23,14 @@ export const TopMenu: FC = () => {
 
   const isPoliciesActive = location.pathname === '/' || location.pathname.startsWith('/policies')
 
+  const { currentUser } = useContext(AppContext)
+
   return (
-    <nav className="border-b border-gray-300 px-5">
+    <nav className="border-b border-gray-300 px-5 flex justify-between items-center">
       <div className="max-w-7xl mx-auto flex items-center">
         <div className="flex">
           <MenuLink to="/" isActive={isPoliciesActive}>
             Policies
-          </MenuLink>
-          <MenuLink to="/leaderboard" isActive={location.pathname.startsWith('/leaderboard')}>
-            Leaderboard
           </MenuLink>
           <MenuLink to="/tournament" isActive={location.pathname.startsWith('/tournament')}>
             Tournament
@@ -43,7 +44,13 @@ export const TopMenu: FC = () => {
           <MenuLink to="/sql-query" isActive={location.pathname === '/sql-query'}>
             SQL Query
           </MenuLink>
+          <MenuLink to="/infra/smart-plugs" isActive={location.pathname.startsWith('/infra/smart-plugs')}>
+            Smart Plugs
+          </MenuLink>
         </div>
+      </div>
+      <div className="flex items-center">
+        <span className="text-sm text-gray-500">{currentUser}</span>
       </div>
     </nav>
   )

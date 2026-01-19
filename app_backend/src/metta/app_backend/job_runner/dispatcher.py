@@ -2,7 +2,8 @@ import functools
 import logging
 
 from kubernetes import client
-from kubernetes import config as kubernetes_config
+from kubernetes.config.incluster_config import load_incluster_config
+from kubernetes.config.kube_config import load_kube_config
 
 from metta.app_backend.job_runner.config import (
     JOB_NAMESPACE,
@@ -23,10 +24,10 @@ def get_k8s_client() -> client.BatchV1Api:
     if cfg.LOCAL_DEV:
         if not cfg.LOCAL_DEV_K8S_CONTEXT:
             raise ValueError("LOCAL_DEV=true requires LOCAL_DEV_K8S_CONTEXT to be set")
-        kubernetes_config.load_kube_config(context=cfg.LOCAL_DEV_K8S_CONTEXT)
+        load_kube_config(context=cfg.LOCAL_DEV_K8S_CONTEXT)
     else:
         # Prod: require in-cluster config, no silent fallback
-        kubernetes_config.load_incluster_config()
+        load_incluster_config()
 
     return client.BatchV1Api()
 
@@ -68,6 +69,57 @@ def create_episode_job(job: JobRequest) -> str:
             )
             volume_mounts.append(client.V1VolumeMount(name=vol_name, mount_path=container_path))
 
+    tolerations: list[client.V1Toleration] | None = (
+        [
+            client.V1Toleration(
+                key="workload-type",
+                operator="Equal",
+                value="jobs",
+                effect="NoSchedule",
+            )
+        ]
+        if not cfg.LOCAL_DEV
+        else None
+    )
+
+    node_selector = (
+        {
+            "workload-type": "jobs",
+        }
+        if not cfg.LOCAL_DEV
+        else None
+    )
+
+    affinity = (
+        client.V1Affinity(
+            node_affinity=client.V1NodeAffinity(
+                preferred_during_scheduling_ignored_during_execution=[
+                    client.V1PreferredSchedulingTerm(
+                        weight=100,
+                        preference=client.V1NodeSelectorTerm(
+                            match_expressions=[
+                                client.V1NodeSelectorRequirement(
+                                    key="node.kubernetes.io/instance-type",
+                                    operator="In",
+                                    values=[
+                                        "c5.xlarge",
+                                        "c5.2xlarge",
+                                        "c6i.xlarge",
+                                        "c6i.2xlarge",
+                                        "c7i.xlarge",
+                                        "c7i.2xlarge",
+                                    ],
+                                )
+                            ]
+                        ),
+                    )
+                ]
+            )
+        )
+        if not cfg.LOCAL_DEV
+        else None
+    )
+
     k8s_job = client.V1Job(
         metadata=client.V1ObjectMeta(
             name=job_name,
@@ -77,17 +129,29 @@ def create_episode_job(job: JobRequest) -> str:
         spec=client.V1JobSpec(
             # No retries for now
             backoff_limit=0,
-            # Kill job if it runs longer than 1 hour
-            active_deadline_seconds=3600,
+            # Kill job if it runs longer than 3 hours. Worst case: 10k steps, 4 agents in
+            # sequence, 250ms each = 10k seconds (~2.8h), so 3h gives some headroom.
+            # The k8s default may give a grace period (SIGTERM before SIGKILL). The orchestrator
+            # has a longer failsafe timeout (TASK_TIMEOUT_MINUTES, default 3.5h) that force-kills
+            # if this doesn't fire.
+            active_deadline_seconds=3 * 60 * 60,
             # Auto-delete job 1 hour after completion (backup; watcher deletes immediately)
             # Longer TTL gives watcher time to catch up if it restarts
             ttl_seconds_after_finished=3600,
             template=client.V1PodTemplateSpec(
-                metadata=client.V1ObjectMeta(labels=labels),
+                metadata=client.V1ObjectMeta(
+                    labels=labels,
+                    annotations={
+                        "karpenter.sh/do-not-disrupt": "true",
+                    },
+                ),
                 spec=client.V1PodSpec(
                     restart_policy="Never",
                     service_account_name="episode-runner" if not cfg.LOCAL_DEV else None,
-                    volumes=volumes if volumes else None,
+                    volumes=volumes,
+                    tolerations=tolerations,
+                    node_selector=node_selector,
+                    affinity=affinity,
                     containers=[
                         client.V1Container(
                             name="worker",
@@ -111,10 +175,10 @@ def create_episode_job(job: JobRequest) -> str:
                                 if cfg.LOCAL_DEV and cfg.LOCAL_DEV_AWS_PROFILE
                                 else []
                             ),
-                            volume_mounts=volume_mounts if volume_mounts else None,
+                            volume_mounts=volume_mounts,
                             resources=client.V1ResourceRequirements(
-                                requests={"cpu": "3", "memory": "8Gi"},
-                                limits={"cpu": "4", "memory": "12Gi"},
+                                requests={"cpu": "3", "memory": ("8Gi" if cfg.LOCAL_DEV else "16Gi")},
+                                limits={"cpu": "4", "memory": ("12Gi" if cfg.LOCAL_DEV else "24Gi")},
                             ),
                         )
                     ],

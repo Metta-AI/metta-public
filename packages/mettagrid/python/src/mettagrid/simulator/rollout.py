@@ -6,7 +6,8 @@ from mettagrid.config.mettagrid_config import MettaGridConfig
 from mettagrid.envs.stats_tracker import StatsTracker
 from mettagrid.policy.policy import AgentPolicy
 from mettagrid.renderer.renderer import Renderer, RenderMode, create_renderer
-from mettagrid.simulator import Simulator, SimulatorEventHandler
+from mettagrid.simulator.interface import SimulatorEventHandler
+from mettagrid.simulator.simulator import Simulator
 from mettagrid.util.stats_writer import StatsWriter
 
 logger = logging.getLogger(__name__)
@@ -43,6 +44,9 @@ class Rollout:
             self._simulator.add_event_handler(handler)
         self._sim = self._simulator.new_simulation(config, seed)
         self._agents = self._sim.agents()
+
+        # Add pointer to policies so that Doxascope EventHandlers can access:
+        self._sim._context["policies"] = self._policies
 
         # Reset policies and create agent policies if needed
         for policy in self._policies:

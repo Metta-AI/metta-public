@@ -1,7 +1,8 @@
 import
-  genny, openGL, jsony, vmath, windy, silky,
+  os, genny, openGL, jsony, vmath, windy, silky,
   ../src/mettascope,
-  ../src/mettascope/[replays, common, worldmap, timeline, envconfig, vibes]
+  ../src/mettascope/[replays, common, worldmap, timeline, envconfig, vibes, replayloader, heatmap]
+
 
 type
   ActionRequest* = object
@@ -22,7 +23,8 @@ proc ctrlCHandler() {.noconv.} =
 proc init(dataDir: string, replay: string): RenderResponse =
   try:
     echo "Initializing Mettascope..."
-    setControlCHook(ctrlCHandler)
+    if os.getEnv("METTASCOPE_DISABLE_CTRL_C", "") == "":
+      setControlCHook(ctrlCHandler)
     result = RenderResponse(shouldClose: false, actions: @[])
     playMode = Realtime
     setDataDir(dataDir)
@@ -35,6 +37,7 @@ proc init(dataDir: string, replay: string): RenderResponse =
     makeContextCurrent(window)
     loadExtensions()
     initMettascope()
+    onReplayLoaded()
     return
   except Exception:
     echo "############ Error initializing Mettascope #################"
@@ -47,11 +50,18 @@ proc init(dataDir: string, replay: string): RenderResponse =
 
 proc render(currentStep: int, replayStep: string): RenderResponse =
   try:
+    let hadAgentsBefore = common.replay.agents.len > 0
     common.replay.apply(replayStep)
+    if worldHeatmap != nil:
+      update(worldHeatmap, currentStep, replay)
     step = currentStep
     stepFloat = currentStep.float32
     previousStep = currentStep
     requestPython = false
+
+    # If agents were just loaded for the first time, refit the world panel.
+    if not hadAgentsBefore and common.replay.agents.len > 0:
+      needsInitialFit = true
     result = RenderResponse(shouldClose: false, actions: @[])
     while true:
       if window.closeRequested:

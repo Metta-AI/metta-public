@@ -6,7 +6,7 @@ from typing import Dict, List, Optional, Set
 
 import numpy as np
 
-from mettagrid.simulator.interface import Action
+from mettagrid.types import Action
 
 
 class RenderMode(str, Enum):
@@ -72,6 +72,7 @@ class MiniscopeState:
     resource_names: Optional[List[str]] = None
     symbol_map: Optional[Dict[str, str]] = None
     vibes: Optional[List[str]] = None
+    show_aoe: bool = True
 
     # Sidebar panel visibility
     sidebar_visibility: Dict[str, bool] = field(default_factory=dict)

@@ -1,15 +1,17 @@
 import functools
 import logging
 import time
-from typing import Literal, TypedDict
+from typing import Literal, TypedDict, cast
 from uuid import UUID
 
 from kubernetes import (
     client,
     watch,  # type: ignore[attr-defined]
 )
-from kubernetes import config as kubernetes_config
-from kubernetes.client.rest import ApiException
+from kubernetes.client.rest import ApiException  # type: ignore[attr-defined]
+from kubernetes.config.incluster_config import load_incluster_config
+from kubernetes.config.kube_config import load_kube_config
+from opentelemetry import trace as otel_trace
 
 from metta.app_backend.clients.stats_client import StatsClient
 from metta.app_backend.health_server import start_health_server, update_heartbeat
@@ -21,11 +23,13 @@ from metta.app_backend.job_runner.config import (
     get_dispatch_config,
 )
 from metta.app_backend.models.job_request import JobRequestUpdate, JobStatus
+from metta.common.otel.tracing import init_otel_tracing, trace
 from metta.common.util.log_config import init_logging, suppress_noisy_logs
 
 logger = logging.getLogger(__name__)
 
 WATCH_TIMEOUT_SECONDS = 30
+RECONCILE_INTERVAL_SECONDS = 60
 
 
 @functools.cache
@@ -34,9 +38,9 @@ def _get_k8s_clients() -> tuple[client.CoreV1Api, client.BatchV1Api]:
     if cfg.LOCAL_DEV:
         if not cfg.LOCAL_DEV_K8S_CONTEXT:
             raise ValueError("LOCAL_DEV=true requires LOCAL_DEV_K8S_CONTEXT to be set")
-        kubernetes_config.load_kube_config(context=cfg.LOCAL_DEV_K8S_CONTEXT)
+        load_kube_config(context=cfg.LOCAL_DEV_K8S_CONTEXT)
     else:
-        kubernetes_config.load_incluster_config()
+        load_incluster_config()
     return client.CoreV1Api(), client.BatchV1Api()
 
 
@@ -63,10 +67,17 @@ def run_watcher():
     stats_client._validate_authenticated()
     logger.info(f"Watcher started: stats_server_uri={cfg.STATS_SERVER_URI}, namespace={JOB_NAMESPACE}")
 
+    last_reconcile = 0.0
+
     try:
         while True:
             try:
                 _watch_pods(stats_client)
+
+                now = time.monotonic()
+                if now - last_reconcile >= RECONCILE_INTERVAL_SECONDS:
+                    _reconcile_stale_jobs(stats_client)
+                    last_reconcile = now
             except Exception as e:
                 logger.error(f"Watch error, restarting: {e}", exc_info=True)
                 time.sleep(1)
@@ -107,6 +118,54 @@ def _watch_pods(stats_client: StatsClient):
             _handle_pod_deleted(stats_client, pod)
 
 
+@trace("tournament.job.reconcile")
+def _reconcile_stale_jobs(stats_client: StatsClient):
+    """Check for jobs marked running/dispatched that have no corresponding pod."""
+    core_v1, _ = _get_k8s_clients()
+    label_selector = f"{LABEL_APP}={LABEL_APP_VALUE}"
+
+    try:
+        pods = core_v1.list_namespaced_pod(namespace=JOB_NAMESPACE, label_selector=label_selector)
+    except Exception as e:
+        logger.error(f"Failed to list pods for reconciliation: {e}")
+        return
+
+    active_job_ids: set[UUID] = set()
+    for pod in pods.items:
+        info = _get_job_info(pod)
+        if info:
+            active_job_ids.add(info[0])
+
+    try:
+        running_jobs = stats_client.list_jobs(statuses=[JobStatus.running, JobStatus.dispatched])
+    except Exception as e:
+        logger.error(f"Failed to list running jobs for reconciliation: {e}")
+        return
+
+    stale_count = 0
+    completed_count = 0
+    for job in running_jobs:
+        if job.id not in active_job_ids:
+            if job.completed_at or job.result:
+                logger.info(f"Reconciliation: job {job.id} has results but status={job.status}, marking completed")
+                _update_job_status(stats_client, job.id, JobStatus.completed)
+                completed_count += 1
+            else:
+                logger.warning(f"Reconciliation: job {job.id} marked {job.status} but no pod found, marking failed")
+                _update_job_status(stats_client, job.id, JobStatus.failed, error="Pod not found (reconciliation)")
+                stale_count += 1
+
+    span = otel_trace.get_current_span()
+    if span.is_recording():
+        span.set_attribute("reconcile.jobs_checked", len(running_jobs))
+        span.set_attribute("reconcile.pods_found", len(active_job_ids))
+        span.set_attribute("reconcile.completed_count", completed_count)
+        span.set_attribute("reconcile.failed_count", stale_count)
+
+    if stale_count > 0 or completed_count > 0:
+        logger.info(f"Reconciliation complete: {completed_count} completed, {stale_count} failed")
+
+
 def _get_job_info(pod: client.V1Pod) -> tuple[UUID, str] | None:
     if not pod.metadata or not pod.metadata.labels:
         return None
@@ -116,6 +175,7 @@ def _get_job_info(pod: client.V1Pod) -> tuple[UUID, str] | None:
     return UUID(job_id_str), pod.metadata.name or "unknown"
 
 
+@trace("tournament.job.status_update")
 def _handle_pod_state(stats_client: StatsClient, pod: client.V1Pod):
     info = _get_job_info(pod)
     if not info or not pod.status:
@@ -123,6 +183,13 @@ def _handle_pod_state(stats_client: StatsClient, pod: client.V1Pod):
 
     job_id, pod_name = info
     phase = pod.status.phase
+
+    span = otel_trace.get_current_span()
+    if span.is_recording():
+        span.set_attribute("job.id", str(job_id))
+        span.set_attribute("pod.name", pod_name)
+        if phase:
+            span.set_attribute("pod.phase", phase)
 
     if phase == "Succeeded":
         _update_job_status(stats_client, job_id, JobStatus.completed)
@@ -159,11 +226,34 @@ def _is_container_running(pod: client.V1Pod) -> bool:
 
 
 def _get_pod_error(pod: client.V1Pod) -> str:
-    if pod.status and pod.status.container_statuses:
-        for cs in pod.status.container_statuses:
-            if cs.state and cs.state.terminated and cs.state.terminated.reason:
-                return cs.state.terminated.reason
+    job_error = _get_job_failure_reason(pod)
+    if job_error:
+        return job_error
+    if pod.status:
+        if pod.status.reason:
+            return pod.status.reason
+        if pod.status.container_statuses:
+            for cs in pod.status.container_statuses:
+                if cs.state and cs.state.terminated and cs.state.terminated.reason:
+                    return cs.state.terminated.reason
     return (pod.status.message if pod.status else None) or "Pod failed"
+
+
+def _get_job_failure_reason(pod: client.V1Pod) -> str | None:
+    """Get failure reason from the parent Job's conditions (e.g., DeadlineExceeded, BackoffLimitExceeded)."""
+    job_name = _get_job_name_for_pod(pod)
+    if not job_name:
+        return None
+    try:
+        _, batch_v1 = _get_k8s_clients()
+        job = cast(client.V1Job, batch_v1.read_namespaced_job(name=job_name, namespace=JOB_NAMESPACE))
+        if job.status and job.status.conditions:
+            for cond in job.status.conditions:
+                if cond.type == "Failed" and cond.reason:
+                    return cond.reason
+    except Exception:
+        pass
+    return None
 
 
 def _get_job_name_for_pod(pod: client.V1Pod) -> str | None:
@@ -212,4 +302,5 @@ def _update_job_status(
 if __name__ == "__main__":
     init_logging()
     suppress_noisy_logs()
+    init_otel_tracing(service_name="job-watcher")
     run_watcher()

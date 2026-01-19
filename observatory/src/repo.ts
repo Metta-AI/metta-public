@@ -174,11 +174,6 @@ export type PublicPolicyVersionRow = {
   version_count?: number
 }
 
-export type EpisodeReplay = {
-  episode_id: string
-  replay_url: string
-}
-
 export type EpisodeWithTags = {
   id: string
   primary_pv_id: string | null
@@ -189,26 +184,6 @@ export type EpisodeWithTags = {
   created_at: string
   tags: Record<string, string>
   avg_rewards: Record<string, number>
-}
-
-export type LeaderboardPolicyEntry = {
-  policy_version: PublicPolicyVersionRow
-  scores: Record<string, number>
-  avg_score: number | null
-  overall_vor: number | null
-  replays: Record<string, EpisodeReplay[]>
-  score_episode_ids: Record<string, string | null>
-}
-
-export type LeaderboardPoliciesResponse = {
-  entries: LeaderboardPolicyEntry[]
-}
-
-export type ValueOverReplacementSummary = {
-  policy_version_id: string
-  overall_vor: number | null
-  overall_vor_std: number | null
-  total_candidate_agents: number
 }
 
 export type PolicyVersionWithName = {
@@ -270,20 +245,15 @@ export type JobStatus = 'pending' | 'dispatched' | 'running' | 'completed' | 'fa
 
 export type MatchStatus = 'pending' | 'scheduled' | 'running' | 'completed' | 'failed'
 
-export type PoolDescription = {
+export type PoolInfo = {
   name: string
   description: string
 }
 
-export type SeasonDescription = {
-  summary: string
-  pools: PoolDescription[]
-}
-
 export type SeasonDetail = {
   name: string
-  description: SeasonDescription
-  pools: string[]
+  summary: string
+  pools: PoolInfo[]
 }
 
 export type PolicyVersionSummary = {
@@ -374,6 +344,15 @@ export type PoliciesResponse = {
 export type PolicyVersionsResponse = {
   entries: PublicPolicyVersionRow[]
   total_count: number
+}
+
+export type SmartPlugStatus = {
+  key: string
+  label: string
+  alias?: string | null
+  online?: boolean | null
+  is_on?: boolean | null
+  apower?: number | null
 }
 
 export class Repo {
@@ -473,6 +452,14 @@ export class Repo {
     return this.apiCall<{ user_email: string }>('/whoami')
   }
 
+  async getSmartPlugStatus(): Promise<{ refreshed_at: string; items: SmartPlugStatus[] }> {
+    return this.apiCall<{ refreshed_at: string; items: SmartPlugStatus[] }>('/infra/smart-plugs/status')
+  }
+
+  async setSmartPlugPower(request: { key: string; on: boolean; toggle_after?: number | null }): Promise<void> {
+    await this.apiCallWithBody<unknown>('/infra/smart-plugs/power', request)
+  }
+
   // SQL query methods
   async listTables(): Promise<TableInfo[]> {
     return this.apiCall<TableInfo[]>('/sql/tables')
@@ -558,31 +545,6 @@ export class Repo {
     policyNames.forEach((name) => params.append('policy_names', name))
     const response = await this.apiCall<{ policy_ids: Record<string, string> }>(`/stats/policies/ids?${params}`)
     return response.policy_ids
-  }
-
-  // Leaderboard / policy version queries
-  async getPublicLeaderboard(): Promise<LeaderboardPoliciesResponse> {
-    return this.apiCall<LeaderboardPoliciesResponse>('/leaderboard/v2')
-  }
-
-  async getPublicLeaderboardWithVor(): Promise<LeaderboardPoliciesResponse> {
-    return this.apiCall<LeaderboardPoliciesResponse>('/leaderboard/v2/vor')
-  }
-
-  async getPersonalLeaderboard(): Promise<LeaderboardPoliciesResponse> {
-    return this.apiCall<LeaderboardPoliciesResponse>('/leaderboard/v2/users/me')
-  }
-
-  async getLeaderboardPolicy(policyVersionId: string): Promise<LeaderboardPoliciesResponse> {
-    return this.apiCall<LeaderboardPoliciesResponse>(`/leaderboard/v2/policy/${policyVersionId}`)
-  }
-
-  async getValueOverReplacementDetail(policyVersionId: string): Promise<ValueOverReplacementSummary | null> {
-    try {
-      return await this.apiCall<ValueOverReplacementSummary>(`/leaderboard/v2/vor/${policyVersionId}`)
-    } catch {
-      return null
-    }
   }
 
   async getPolicyVersion(policyVersionId: string): Promise<PolicyVersionWithName> {
@@ -721,14 +683,15 @@ export class Repo {
   }
 
   async submitToSeason(seasonName: string, policyVersionId: string): Promise<SubmissionResponse> {
-    return this.apiCallWithBody<SubmissionResponse>(`/tournament/seasons/${encodeURIComponent(seasonName)}/submit`, {
-      policy_version_id: policyVersionId,
-    })
+    return this.apiCallWithBody<SubmissionResponse>(
+      `/tournament/seasons/${encodeURIComponent(seasonName)}/submissions`,
+      { policy_version_id: policyVersionId }
+    )
   }
 
-  async getPlayerMemberships(policyVersionId: string): Promise<MembershipHistoryEntry[]> {
+  async getPolicyMemberships(policyVersionId: string): Promise<MembershipHistoryEntry[]> {
     return this.apiCall<MembershipHistoryEntry[]>(
-      `/tournament/players/${encodeURIComponent(policyVersionId)}/memberships`
+      `/tournament/policies/${encodeURIComponent(policyVersionId)}/memberships`
     )
   }
 }

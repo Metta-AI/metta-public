@@ -6,11 +6,13 @@ import multiprocessing
 import platform
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from typing import Any, Callable, Optional
 
 import psutil
+import torch
 from rich.console import Console
 
+import pufferlib.pytorch  # noqa: F401 - ensure modules register with torch
 from cogames.policy.signal_handler import DeferSigintContextManager
 from mettagrid import MettaGridConfig, PufferMettaGridEnv
 from mettagrid.envs.early_reset_handler import EarlyResetHandler
@@ -28,9 +30,6 @@ from mettagrid.util.stats_writer import NoopStatsWriter
 from pufferlib import pufferl
 from pufferlib import vector as pvector
 from pufferlib.pufferlib import set_buffers
-
-if TYPE_CHECKING:
-    import torch
 
 logger = logging.getLogger("cogames.pufferlib")
 
@@ -80,13 +79,14 @@ def _resolve_vector_counts(
 def train(
     env_cfg: Optional[MettaGridConfig],
     policy_class_path: str,
-    device: "torch.device",
+    device: torch.device,
     initial_weights_path: Optional[str],
     num_steps: int,
     checkpoints_path: Path,
     seed: int,
     batch_size: int,
     minibatch_size: int,
+    map_seed: Optional[int] = None,
     missions_arg: Optional[list[str]] = None,
     vector_num_envs: Optional[int] = None,
     vector_batch_size: Optional[int] = None,
@@ -94,8 +94,6 @@ def train(
     env_cfg_supplier: Optional[Callable[[], MettaGridConfig]] = None,
     log_outputs: bool = False,
 ) -> None:
-    import pufferlib.pytorch  # noqa: F401 - ensure modules register with torch
-
     console = Console()
 
     if env_cfg is None and env_cfg_supplier is None:
@@ -178,7 +176,7 @@ def train(
         envs_per_worker,
     )
 
-    env_creator = _EnvCreator(env_cfg, env_cfg_supplier)
+    env_creator = _EnvCreator(env_cfg, env_cfg_supplier, map_seed, seed)
     base_cfg = env_creator.clone_cfg()
 
     vecenv = pvector.make(
@@ -288,6 +286,7 @@ def train(
         vtrace_c_clip=1.0,
         prio_alpha=0.8,
         prio_beta0=0.2,
+        min_lr_ratio=0.0,
     )
 
     trainer = pufferl.PuffeRL(train_args, vecenv, policy.network())
@@ -412,9 +411,13 @@ class _EnvCreator:
         self,
         env_cfg: Optional[MettaGridConfig],
         env_cfg_supplier: Optional[Callable[[], MettaGridConfig]],
+        map_seed: Optional[int],
+        fallback_seed: Optional[int],
     ) -> None:
         self._env_cfg = env_cfg
         self._env_cfg_supplier = env_cfg_supplier
+        self._map_seed = map_seed
+        self._fallback_seed = fallback_seed
 
     def clone_cfg(self) -> MettaGridConfig:
         if self._env_cfg_supplier is not None:
@@ -433,11 +436,11 @@ class _EnvCreator:
     ) -> PufferMettaGridEnv:
         target_cfg = cfg.model_copy(deep=True) if cfg is not None else self.clone_cfg()
 
-        # If this mission uses MapGen and the builder seed is unset, derive a deterministic
-        # MapGen seed from the per-env seed provided by the vectorized runner.
         map_builder = getattr(target_cfg.game, "map_builder", None)
-        if isinstance(map_builder, MapGen.Config) and seed is not None and map_builder.seed is None:
-            map_builder.seed = seed
+        if isinstance(map_builder, MapGen.Config):
+            base_seed = self._map_seed if self._map_seed is not None else self._fallback_seed
+            if base_seed is not None and (self._map_seed is not None or map_builder.seed is None):
+                map_builder.seed = base_seed + (seed or 0)
         simulator = Simulator()
         simulator.add_event_handler(StatsTracker(NoopStatsWriter()))
         simulator.add_event_handler(EarlyResetHandler())

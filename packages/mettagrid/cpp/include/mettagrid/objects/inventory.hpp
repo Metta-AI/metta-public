@@ -1,8 +1,9 @@
 #ifndef PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_OBJECTS_INVENTORY_HPP_
 #define PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_OBJECTS_INVENTORY_HPP_
 
+#include <algorithm>
 #include <limits>
-#include <string>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -13,24 +14,28 @@
 class HasInventory;
 
 struct SharedInventoryLimit {
-  InventoryQuantity base_limit;
+  InventoryQuantity min_limit;
+  InventoryQuantity max_limit;
   // Modifiers: item_id -> bonus_per_item
   std::unordered_map<InventoryItem, InventoryQuantity> modifiers;
   // How much do we have of whatever-this-limit-applies-to
   InventoryQuantity amount;
 
-  // Get the effective limit (base + sum of modifier bonuses)
+  // Get the effective limit: min(max_limit, max(min_limit, sum(modifier_bonus * quantity_held)))
+  // This ensures min_limit acts as a floor and max_limit acts as a ceiling.
   InventoryQuantity effective_limit(const std::unordered_map<InventoryItem, InventoryQuantity>& inventory) const {
-    int effective = base_limit;
+    int modifier_sum = 0;
     for (const auto& [item, bonus] : modifiers) {
       auto it = inventory.find(item);
       if (it != inventory.end()) {
-        effective += static_cast<int>(it->second) * static_cast<int>(bonus);
+        modifier_sum += static_cast<int>(it->second) * static_cast<int>(bonus);
       }
     }
+    // Apply formula: min(max_limit, max(min_limit, modifier_sum))
+    // This avoids UB from std::clamp when min_limit > max_limit; max_limit wins in that case.
+    int effective = std::min(static_cast<int>(max_limit), std::max(static_cast<int>(min_limit), modifier_sum));
     // Clamp to valid range (0 to max InventoryQuantity which is uint16_t)
-    if (effective < 0) effective = 0;
-    if (effective > 65535) effective = 65535;
+    effective = std::clamp(effective, 0, 65535);
     return static_cast<InventoryQuantity>(effective);
   }
 };
@@ -45,10 +50,7 @@ private:
 
 public:
   // Constructor and Destructor
-  explicit Inventory(const InventoryConfig& cfg,
-                     HasInventory* owner = nullptr,
-                     const std::vector<std::string>* resource_names = nullptr,
-                     const std::unordered_map<std::string, ObservationType>* feature_ids = nullptr);
+  explicit Inventory(const InventoryConfig& cfg, HasInventory* owner = nullptr);
   ~Inventory();
 
   // Update the inventory for a specific item

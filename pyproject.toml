@@ -11,6 +11,7 @@ dependencies = [
   "altair>=5.5.0",
   "anywidget>=0.9.18",
   "asana>=5.2.2",
+  "alo",
   "bidict>=0.23.1",
   "boto3>=1.38.32",
   "codebot",
@@ -84,11 +85,16 @@ description = "Metta AI framework"
 readme = "README.md"
 license = { text = "MIT" }
 
+[project.optional-dependencies]
+tribal-village = ["tribal-village"]
+
 [dependency-groups]
 testing = [
   "gcovr>=8.3",
+  "grpcio-tools>=1.76.0",
   "pytest>=8.3.3",
   "pytest-benchmark>=5.1.0",
+  "pytest-httpserver>=1.1.0",
   "pytest-json-report>=1.5.0",
   "pytest-testmon>=2.1.3",
   "pytest-timeout>=2.4.0",
@@ -110,12 +116,7 @@ interactive = [
   "widgetsnbextension>=4.0.14",
 ]
 mcp-servers = ["metta-pr-similarity-mcp"]
-dev = [
-  { include-group = "testing" },
-  { include-group = "lint" },
-  { include-group = "mcp-servers" },
-  "grpcio-tools>=1.76.0",
-]
+dev = [{ include-group = "testing" }, { include-group = "lint" }, { include-group = "mcp-servers" }]
 
 [project.scripts]
 metta = "metta.setup.metta_cli:cli_entry"
@@ -123,7 +124,7 @@ skypilot = "devops.skypilot.launch:cli_entry"
 skypilot-sandbox = "devops.skypilot.sandbox:cli_entry"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "recipes/tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 python_classes = ["Test*"]
@@ -147,6 +148,7 @@ members = [
   "agent",
   "app_backend",
   "common",
+  "packages/alo",
   "packages/codebot",
   "packages/cogames",
   "packages/cortex",
@@ -158,6 +160,7 @@ members = [
 ]
 
 [tool.uv.sources]
+alo = { workspace = true }
 codebot = { workspace = true }
 cogames = { workspace = true }
 cortexcore = { workspace = true }
@@ -168,3 +171,4 @@ metta-common = { workspace = true }
 pufferlib-core = { workspace = true }
 softmax = { workspace = true }
 metta-pr-similarity-mcp = { workspace = true }
+tribal-village = { git = "https://github.com/Metta-AI/tribal-village.git" }

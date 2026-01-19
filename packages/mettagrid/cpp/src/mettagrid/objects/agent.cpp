@@ -4,18 +4,14 @@
 #include <cassert>
 
 #include "config/observation_features.hpp"
+#include "objects/collective.hpp"
 #include "systems/observation_encoder.hpp"
 
 // For std::shuffle
 #include <random>
 
-Agent::Agent(GridCoord r,
-             GridCoord c,
-             const AgentConfig& config,
-             const std::vector<std::string>* resource_names,
-             const std::unordered_map<std::string, ObservationType>* feature_ids)
-    : GridObject(),
-      HasInventory(config.inventory_config, resource_names, feature_ids),
+Agent::Agent(GridCoord r, GridCoord c, const AgentConfig& config, const std::vector<std::string>* resource_names)
+    : GridObject(config.inventory_config),
       group(config.group_id),
       frozen(0),
       freeze_duration(config.freeze_duration),
@@ -29,7 +25,6 @@ Agent::Agent(GridCoord r,
       prev_location(r, c),
       steps_without_motion(0),
       inventory_regen_amounts(config.inventory_regen_amounts),
-      damage_config(config.damage_config),
       resource_names(resource_names),
       diversity_tracked_mask(resource_names != nullptr ? resource_names->size() : 0, 0),
       tracked_resource_presence(resource_names != nullptr ? resource_names->size() : 0, 0),
@@ -115,6 +110,9 @@ void Agent::compute_stat_rewards(StatsTracker* game_stats_tracker) {
     if (game_stats_tracker) {
       stat_value += game_stats_tracker->get(stat_name);
     }
+    if (this->getCollective()) {
+      stat_value += this->getCollective()->stats.get(stat_name);
+    }
     float stats_reward = stat_value * reward_per_unit;
     if (this->stat_reward_max.count(stat_name) > 0) {
       stats_reward = std::min(stats_reward, this->stat_reward_max.at(stat_name));
@@ -129,51 +127,6 @@ void Agent::compute_stat_rewards(StatsTracker* game_stats_tracker) {
     *this->reward += reward_delta;
     this->current_stat_reward = new_stat_reward;
   }
-}
-
-bool Agent::check_and_apply_damage(std::mt19937& rng) {
-  if (!damage_config.enabled()) {
-    return false;
-  }
-
-  // Check if all threshold inventory items are at or above their threshold values
-  for (const auto& [item, threshold_value] : damage_config.threshold) {
-    InventoryQuantity amount = this->inventory.amount(item);
-    if (amount < static_cast<InventoryQuantity>(threshold_value)) {
-      return false;  // Not all thresholds met
-    }
-  }
-
-  // Subtract threshold values from inventory first
-  for (const auto& [item, threshold_value] : damage_config.threshold) {
-    this->inventory.update(item, -static_cast<InventoryDelta>(threshold_value));
-  }
-
-  // Find which resources from the damage map the agent has above their minimum
-  // and build weights based on quantity available for removal (after threshold subtraction)
-  std::vector<InventoryItem> available_resources;
-  std::vector<int> weights;
-  for (const auto& [item, minimum] : damage_config.resources) {
-    InventoryQuantity amount = this->inventory.amount(item);
-    int removable = static_cast<int>(amount) - minimum;
-    if (removable > 0) {
-      available_resources.push_back(item);
-      weights.push_back(removable);
-    }
-  }
-
-  // If resources available, pick one weighted by quantity above minimum
-  if (!available_resources.empty()) {
-    std::discrete_distribution<size_t> dist(weights.begin(), weights.end());
-    size_t selected_idx = dist(rng);
-    InventoryItem item_to_remove = available_resources[selected_idx];
-    this->inventory.update(item_to_remove, -1);
-    this->stats.incr("damage.items_lost");
-    this->stats.incr("damaged." + this->stats.resource_name(item_to_remove));
-  }
-
-  this->stats.incr("damage.triggered");
-  return true;
 }
 
 bool Agent::onUse(Agent& actor, ActionArg arg) {

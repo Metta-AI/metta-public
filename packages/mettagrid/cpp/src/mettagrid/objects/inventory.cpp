@@ -10,15 +10,12 @@
 #include "objects/has_inventory.hpp"
 
 // Constructor implementation
-Inventory::Inventory(const InventoryConfig& cfg,
-                     HasInventory* owner,
-                     const std::vector<std::string>* resource_names,
-                     const std::unordered_map<std::string, ObservationType>* feature_ids)
-    : _inventory(), _limits(), _owner(owner) {
+Inventory::Inventory(const InventoryConfig& cfg, HasInventory* owner) : _inventory(), _limits(), _owner(owner) {
   for (const auto& limit_def : cfg.limit_defs) {
     SharedInventoryLimit* limit = new SharedInventoryLimit();
     limit->amount = 0;
-    limit->base_limit = limit_def.base_limit;
+    limit->min_limit = limit_def.min_limit;
+    limit->max_limit = limit_def.max_limit;
     limit->modifiers = limit_def.modifiers;
     for (const auto& resource : limit_def.resources) {
       this->_limits[resource] = limit;
