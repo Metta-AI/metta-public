@@ -284,3 +284,49 @@ These are candidate slash commands derived from Codex session logs where
 - Inputs: affected files or error logs (PolicySpec, .mpt, safetensors).
 - Actions: trace save/load call graph, verify compatibility points, remove legacy shims when safe.
 - Output: compatibility report + recommended cleanup steps.
+
+---
+
+# Richard Higgins - template slash commands (fourthspace/metta)
+
+These are candidate slash commands derived from Codex session logs where
+`cwd=/Users/relh/Code/fourthspace/metta`.
+
+Notes:
+- Logs scanned: ~/.codex/sessions/2025 and ~/.codex/sessions/2026
+- Workspace filter: /Users/relh/Code/fourthspace/metta
+- Prompts observed: 1024 across 174 session files (user prompts only)
+
+## Command candidates
+
+### /review-main
+- Intent: Review current branch vs origin/main and list prioritized findings.
+- Actions: `git fetch origin`; `base=$(git merge-base HEAD origin/main)`; review `git diff $base`.
+- Output: findings ordered by severity + overall correctness verdict.
+
+### /branch-audit-simplify
+- Intent: Audit branch changes and call out simplification opportunities.
+- Actions: scan diff for redundancy/defensive code; propose minimal cleanups.
+- Output: list of simplifications + suggested edits.
+
+### /lint-test-audit
+- Intent: Run lint and tests, fix issues, and summarize changes.
+- Actions: `metta lint --fix`; run requested tests; resolve failures.
+- Output: fix summary + remaining risks.
+
+### /eval-script-speedup
+- Intent: Run evaluation scripts and propose speedups/parallelization.
+- Inputs: command for `packages/cogames/scripts/evaluate_scripted_agents.py`.
+- Actions: execute command; profile hotspots; propose safe parallelism or caching.
+- Output: speedup plan + verification steps.
+
+### /review-comments
+- Intent: Address PR review comments and respond to each.
+- Inputs: comment list or pasted review thread.
+- Actions: apply requested fixes; reply to each comment with resolution.
+- Output: per-comment responses + code change summary.
+
+### /aggressive-cleanup
+- Intent: Strip defensive/legacy shims and keep only essential code paths.
+- Actions: remove unused shims, simplify control flow, keep behavior intact.
+- Output: concise diff + rationale.
