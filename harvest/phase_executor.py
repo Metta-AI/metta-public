@@ -2475,33 +2475,41 @@ class PhaseExecutor:
                 # DON'T clear assembler position - that causes phase manager to revert to GATHER!
                 # Just navigate to center and we'll rediscover it when we get there
 
-                # Navigate to center
-                action_obj = self.pathfinding_manager.navigate_to_position(
-                    state, (map_center_row, map_center_col), reach_adjacent=False, obs=obs
-                )
-                if action_obj:
-                    return action_obj.name, f"navigate_to_center_to_craft_dist_{dist_to_center}"
-                else:
-                    # Pathfinding failed - use compass navigation to move toward center
-                    current_pos = (state.row, state.col)
-                    dr_to_center = map_center_row - current_pos[0]
-                    dc_to_center = map_center_col - current_pos[1]
-
-                    # Pick direction toward center, alternating for variety
-                    prefer_vertical = state.step_count % 2 == 0
-                    if prefer_vertical and dr_to_center != 0:
-                        direction = "south" if dr_to_center > 0 else "north"
-                    elif not prefer_vertical and dc_to_center != 0:
-                        direction = "east" if dc_to_center > 0 else "west"
-                    elif dr_to_center != 0:
-                        direction = "south" if dr_to_center > 0 else "north"
-                    else:
-                        direction = "east" if dc_to_center > 0 else "west"
-
-                    self._logger.warning(
-                        f"  🧭 PATH BLOCKED, COMPASS TO CENTER: Moving {direction} toward ({map_center_row}, {map_center_col}), dist={dist_to_center}"
+                # OPTIMIZATION: Skip expensive pathfinding when position confidence is too low
+                # With belief_conf < 0.3, the occupancy map is misaligned with reality,
+                # so pathfinding will fail anyway. Use compass navigation directly.
+                belief_conf = state.belief.position.confidence if state.belief else 1.0
+                if belief_conf >= 0.30:
+                    # Position is reliable - try pathfinding
+                    action_obj = self.pathfinding_manager.navigate_to_position(
+                        state, (map_center_row, map_center_col), reach_adjacent=False, obs=obs
                     )
-                    return self._make_move(state, obs, direction, f"compass_to_center_{direction}")
+                    if action_obj:
+                        return action_obj.name, f"navigate_to_center_to_craft_dist_{dist_to_center}"
+                    # Fall through to compass navigation if pathfinding fails
+
+                # Use compass navigation (either low confidence or pathfinding failed)
+                current_pos = (state.row, state.col)
+                dr_to_center = map_center_row - current_pos[0]
+                dc_to_center = map_center_col - current_pos[1]
+
+                # Pick direction toward center, alternating for variety
+                prefer_vertical = state.step_count % 2 == 0
+                if prefer_vertical and dr_to_center != 0:
+                    direction = "south" if dr_to_center > 0 else "north"
+                elif not prefer_vertical and dc_to_center != 0:
+                    direction = "east" if dc_to_center > 0 else "west"
+                elif dr_to_center != 0:
+                    direction = "south" if dr_to_center > 0 else "north"
+                else:
+                    direction = "east" if dc_to_center > 0 else "west"
+
+                reason = "low_conf_compass" if belief_conf < 0.30 else "path_blocked_compass"
+                self._logger.warning(
+                    f"  🧭 COMPASS TO CENTER ({reason}): Moving {direction} toward ({map_center_row}, {map_center_col}), "
+                    f"dist={dist_to_center}, belief_conf={belief_conf:.2f}"
+                )
+                return self._make_move(state, obs, direction, f"compass_to_center_{direction}")
             else:
                 # At center but don't see assembler - search locally
                 self._logger.info(f"  🔍 AT CENTER: Close to center (dist={dist_to_center}), searching for assembler")
