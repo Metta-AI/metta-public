@@ -629,8 +629,10 @@ class PhaseExecutor:
                     state.skip_obs_target_resource_once = committed_resource
                     state.committed_obs_target_resource = None
                     state.committed_obs_target_steps = 0
-                    # Fall through to select next best target
-                    pass
+                    # CRITICAL: Return None/None here to prevent new commitment on same step
+                    # This prevents: COMMITMENT EXPIRED at step N, then NEW COMMITMENT at step N
+                    # The skip flag will take effect on the NEXT step's call to this function
+                    return None, None
                 else:
                     self._logger.debug(
                         f"  🎯 COMMITTED: Continuing to pursue {committed_resource} extractor "
