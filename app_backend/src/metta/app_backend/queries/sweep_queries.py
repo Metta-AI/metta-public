@@ -1,9 +1,39 @@
+from datetime import datetime
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import select, text
 
 from metta.app_backend.database import get_db, with_db
 from metta.app_backend.models.sweep import Sweep
+
+
+class SweepRow(BaseModel):
+    id: UUID
+    name: str
+    project: str
+    entity: str
+    wandb_sweep_id: str
+    state: str
+    run_counter: int
+    user_id: str
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def from_model(cls, sweep: Sweep) -> "SweepRow":
+        return cls(
+            id=sweep.id,
+            name=sweep.name,
+            project=sweep.project,
+            entity=sweep.entity,
+            wandb_sweep_id=sweep.wandb_sweep_id,
+            state=sweep.state,
+            run_counter=sweep.run_counter,
+            user_id=sweep.user_id,
+            created_at=sweep.created_at,
+            updated_at=sweep.updated_at,
+        )
 
 
 @with_db

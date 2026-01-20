@@ -8,7 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from metta.app_backend.auth import User
-from metta.app_backend.metta_repo import MettaRepo, SweepRow
+from metta.app_backend.metta_repo import MettaRepo
+from metta.app_backend.queries.sweep_queries import SweepRow
 from metta.app_backend.server import create_app
 
 
