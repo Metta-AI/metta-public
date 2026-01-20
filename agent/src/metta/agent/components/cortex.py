@@ -231,7 +231,7 @@ class CortexTD(nn.Module):
         if x.shape[0] != B * TT:
             raise ValueError(f"input length {x.shape[0]} must equal batch*bptt ({B}*{TT})")
 
-        resets = _as_reset_mask(td.get("dones", None), None, B=B, TT=TT, device=device)
+        resets = _as_reset_mask(td.get("dones", None), td.get("truncateds", None), B=B, TT=TT, device=device)
 
         if TT == 1:
             if "training_env_ids" not in td.keys():
@@ -292,7 +292,7 @@ class CortexTD(nn.Module):
         if x_seq.dtype is not compute_dtype:
             x_seq = x_seq.to(compute_dtype)
 
-        y_seq, _ = self.stack(x_seq, state0)
+        y_seq, _ = self.stack(x_seq, state0, resets=resets)
         y_seq = self._out(y_seq)
         if y_seq.dtype is not x.dtype:
             y_seq = y_seq.to(x.dtype)
