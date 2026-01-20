@@ -20,7 +20,7 @@ from typing import Optional
 from pydantic import Field
 
 from mettagrid.base_config import Config
-from mettagrid.config.filter_config import AnyFilter
+from mettagrid.config.filter_config import AnyFilter, typeTag
 from mettagrid.config.mutation_config import AnyMutation
 
 
@@ -62,17 +62,26 @@ class EventConfig(Config):
 
     Attributes:
         name: Unique name for this event (used in stat logging as event.<name>)
+        target_tag: Tag to select targets from TagIndex (use typeTag() helper)
         timesteps: List of timesteps when this event fires
         filters: List of filters to select target objects (all must pass)
         mutations: List of mutations to apply to matching objects
         max_targets: Maximum number of targets to apply mutations to (0 = unlimited, default 1)
 
-    Note:
-        Filters target GridObjects, not agents. Use TagFilter to select
-        by tag (name:value), or NearFilter (via isNear helper) to select objects near those matching inner filters.
+    Example:
+        EventConfig(
+            name="damage_agents",
+            target_tag=typeTag("agent"),  # Select all agents from TagIndex
+            timesteps=periodic(100, 50),
+            filters=[isNotAlignedToActor()],  # Then filter
+            mutations=[ResourceDeltaMutation(target=EntityTarget.TARGET, deltas={"hp": -10})]
+        )
     """
 
     name: str = Field(description="Unique name for this event")
+    target_tag: str = Field(
+        description="Tag to select targets from TagIndex (use typeTag() helper)",
+    )
     timesteps: list[int] = Field(
         default_factory=list,
         description="List of timesteps when this event fires",
@@ -90,3 +99,12 @@ class EventConfig(Config):
         ge=0,
         description="Maximum number of targets to apply mutations to (0 = unlimited)",
     )
+
+
+# Re-export for convenience
+__all__ = [
+    "EventConfig",
+    "periodic",
+    "once",
+    "typeTag",  # Re-exported from filter_config
+]
