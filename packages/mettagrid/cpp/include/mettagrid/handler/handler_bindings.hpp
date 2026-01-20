@@ -230,6 +230,7 @@ inline void bind_handler_config(py::module& m) {
       .def_readwrite("range", &AOEConfig::range)
       .def_readwrite("mobile", &AOEConfig::mobile)
       .def_readwrite("effect_self", &AOEConfig::effect_self)
+      .def_readwrite("presence_deltas", &AOEConfig::presence_deltas)
       // Add filter methods - each type wraps into the variant
       .def(
           "add_vibe_filter",
