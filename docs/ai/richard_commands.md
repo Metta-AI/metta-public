@@ -6,13 +6,14 @@ set of workspace-agnostic commands.
 ## Commands
 
 ### /review-main
-Purpose: review branch changes vs main using merge-base diff and return prioritized findings.
+Purpose: review branch changes vs main using merge-base diff and return prioritized findings, including unintended or
+simplification opportunities when relevant.
 Inputs: base_branch=main (default), focus_paths (optional).
 Steps:
 - git fetch origin (if needed)
 - base=$(git merge-base HEAD origin/main)
 - git diff $base
-Output: prioritized, actionable findings + risks.
+Output: prioritized, actionable findings + risks + unintended change callouts (if any).
 
 ### /pr-summary
 Purpose: generate a PR title + description from branch diff vs main.
@@ -22,14 +23,6 @@ Steps:
 - base=$(git merge-base HEAD origin/main)
 - summarize git diff --stat and key file diffs
 Output: title + short body + tests run/recommended.
-
-### /branch-audit
-Purpose: audit branch vs origin/main for unintended changes and simplification opportunities.
-Inputs: base_branch=origin/main (default).
-Steps:
-- git diff origin/main (or merge-base)
-- list changed files and call out risky/unintended diffs
-Output: cleanup suggestions + minimal diff plan.
 
 ### /merge-conflicts
 Purpose: resolve merge conflicts after merging main and explain non-trivial resolutions.
@@ -63,14 +56,8 @@ Steps:
 - execute command(s)
 - capture and summarize failures
 Output: error summary + suggested fixes.
-
-### /run-recipe
-Purpose: run ./tools/run.py recipes for train/play/evaluate and summarize outcomes.
-Inputs: recipe_cmd (required), timeout (optional).
-Steps:
-- run: uv run ./tools/run.py <recipe>.<mode> <args...>
-- summarize outcome and errors
-Output: result summary + next steps.
+Notes:
+- If the command is a recipe run (./tools/run.py), include a reasonable timeout and summarize outcomes or failures.
 
 ### /cogames-command
 Purpose: craft or adjust cogames commands (train/play/eval) for missions/variants/policies.
@@ -135,14 +122,6 @@ Steps:
 - propose stack split
 - draft PR titles/descriptions
 Output: stack plan + PR metadata.
-
-### /simplify-diff
-Purpose: make a change more concise while preserving behavior.
-Inputs: file or snippet (required).
-Steps:
-- remove redundancy
-- keep diff tight
-Output: simplified patch summary.
 
 ### /recipe-curriculum-audit
 Purpose: explain maps/variants/curriculum used by a training command.
