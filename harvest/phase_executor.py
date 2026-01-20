@@ -644,11 +644,14 @@ class PhaseExecutor:
                 if steps_committed > state.obs_target_commitment_duration:
                     self._logger.info(
                         f"  🔄 COMMITMENT EXPIRED: Pursued {committed_resource} for {steps_committed} steps, "
-                        f"reconsidering targets"
+                        f"will skip it once to try other targets"
                     )
+                    # Skip this resource for ONE selection cycle to prevent immediate re-commitment
+                    state.skip_obs_target_resource_once = committed_resource
                     state.committed_obs_target_resource = None
                     state.committed_obs_target_steps = 0
-                    # Fall through to select new target
+                    # Fall through to select next best target
+                    pass
                 else:
                     self._logger.debug(
                         f"  🎯 COMMITTED: Continuing to pursue {committed_resource} extractor "
@@ -701,6 +704,10 @@ class PhaseExecutor:
                 if deficit <= 0:
                     continue  # Don't need more
 
+                # Skip this resource once if commitment just expired (prevents immediate re-commitment loop)
+                if state.skip_obs_target_resource_once == resource:
+                    continue
+
                 has_extractors = extractor_counts.get(resource, 0) > 0
 
                 if not has_extractors:
@@ -742,6 +749,8 @@ class PhaseExecutor:
                         state.committed_obs_target_resource = resource
                         state.committed_obs_target_steps = 1
                         state.committed_obs_target_last_seen_step = state.step_count
+                        # Clear the one-time skip flag since we're committing to a new target
+                        state.skip_obs_target_resource_once = None
                         self._logger.info(
                             f"  🎯 NEW COMMITMENT: {resource} extractor for "
                             f"{state.obs_target_commitment_duration} steps "
@@ -876,27 +885,16 @@ class PhaseExecutor:
                 ("south" if dr > 0 else "north", dr, 0),
             ]
 
-        # Try each direction and check if it's blocked
+        # Try each direction - just pick the first valid one (paths are never truly blocked)
         for direction, delta_row, delta_col in directions_to_try:
             if delta_row == 0 and delta_col == 0:
                 continue  # Skip if no movement in this direction
 
-            # Check if target direction is blocked by ANY impassable object
-            check_r = obs_center + (1 if "south" in direction else (-1 if "north" in direction else 0))
-            check_c = obs_center + (1 if "east" in direction else (-1 if "west" in direction else 0))
-
-            if not self._is_obs_cell_impassable(obs, check_r, check_c):
-                self._logger.info(
-                    f"  👁️  OBS NAV: Moving {direction} toward visible {target_name} at obs{target} "
-                    f"(distance={manhattan_dist})"
-                )
-                return self._make_move(state, obs, direction, f"obs_nav_to_{target_name}")
-
-        # Both directions blocked - return None
-        self._logger.warning(
-            f"  👁️  OBS NAV: Target {target_name} visible at obs{target} but all paths blocked, using random movement"
-        )
-        return None
+            self._logger.info(
+                f"  👁️  OBS NAV: Moving {direction} toward visible {target_name} at obs{target} "
+                f"(distance={manhattan_dist})"
+            )
+            return self._make_move(state, obs, direction, f"obs_nav_to_{target_name}")
 
     def _observation_driven_navigation(self, state: HarvestState, obs: "AgentObservation") -> Optional[tuple[str, str]]:
         """Navigate using ONLY observation when position tracking is lost.
@@ -2515,12 +2513,12 @@ class PhaseExecutor:
                 )
                 return self._make_move(state, obs, direction, "obs_verified_crafting")
             else:
-                # Visible but not adjacent - navigate closer using observation
-                if abs(dr) >= abs(dc):
-                    direction = "north" if dr < 0 else "south"
-                else:
-                    direction = "west" if dc < 0 else "east"
-                return self._make_move(state, obs, direction, f"obs_navigate_to_assembler_dist_{obs_dist}")
+                # Visible but not adjacent - use biased movement toward assembler to avoid oscillation
+                # Convert observation coordinates to world coordinates
+                assembler_world_pos = (state.row + (obs_row - obs_hr), state.col + (obs_col - obs_wr))
+                return self._immediate_observation_move(
+                    state, obs, f"navigating_to_visible_assembler_dist_{obs_dist}", assembler_world_pos
+                )
 
         # Assembler not visible but we have all resources - GO TO MAP CENTER!
         # The assembler is at map center, so just navigate there and we'll find it
@@ -2560,13 +2558,8 @@ class PhaseExecutor:
                 dr_to_center = map_center_row - current_pos[0]
                 dc_to_center = map_center_col - current_pos[1]
 
-                # Pick direction toward center, alternating for variety
-                prefer_vertical = state.step_count % 2 == 0
-                if prefer_vertical and dr_to_center != 0:
-                    direction = "south" if dr_to_center > 0 else "north"
-                elif not prefer_vertical and dc_to_center != 0:
-                    direction = "east" if dc_to_center > 0 else "west"
-                elif dr_to_center != 0:
+                # Pick direction toward center - prefer dominant axis to avoid oscillation
+                if abs(dr_to_center) >= abs(dc_to_center):
                     direction = "south" if dr_to_center > 0 else "north"
                 else:
                     direction = "east" if dc_to_center > 0 else "west"
@@ -2815,13 +2808,8 @@ class PhaseExecutor:
 
                 # If far from center (>20 cells), use compass navigation
                 if dist_to_center > 20:
-                    # Pick direction toward center, alternating for variety
-                    prefer_vertical = state.step_count % 2 == 0
-                    if prefer_vertical and dr_to_center != 0:
-                        direction = "south" if dr_to_center > 0 else "north"
-                    elif not prefer_vertical and dc_to_center != 0:
-                        direction = "east" if dc_to_center > 0 else "west"
-                    elif dr_to_center != 0:
+                    # Pick direction toward center - prefer dominant axis to avoid oscillation
+                    if abs(dr_to_center) >= abs(dc_to_center):
                         direction = "south" if dr_to_center > 0 else "north"
                     else:
                         direction = "east" if dc_to_center > 0 else "west"
