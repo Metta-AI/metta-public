@@ -35,7 +35,7 @@ from mettagrid.config.action_config import (
     VibeTransfer,
 )
 from mettagrid.config.event_config import EventConfig, periodic
-from mettagrid.config.filter_config import NearCollective, isA, isAlignedTo
+from mettagrid.config.filter_config import NearCollective, isA, isAlignedTo, typeTag
 from mettagrid.config.mettagrid_config import (
     AgentConfig,
     AgentRewards,
@@ -360,7 +360,7 @@ class CogsGuardMission(Config):
             objects={
                 "wall": self.wall.station_cfg(),
                 "assembler": HubConfig(map_name="assembler", team="cogs").station_cfg(),
-                "junction": JunctionConfig(map_name="charger", team="cogs").station_cfg(),
+                "junction": JunctionConfig(map_name="charger").station_cfg(),
                 "chest": CogsGuardChestConfig().station_cfg(),
                 **extractor_objects,
                 **gear_objects,
@@ -386,6 +386,7 @@ class CogsGuardMission(Config):
             events={
                 "initial_clips": EventConfig(
                     name="initial_clips",
+                    target_tag=typeTag("junction"),
                     timesteps=[10],
                     filters=[isA("junction")],
                     mutations=[alignTo("clips")],
@@ -393,6 +394,7 @@ class CogsGuardMission(Config):
                 ),
                 "cogs_to_neutral": EventConfig(
                     name="cogs_to_neutral",
+                    target_tag=typeTag("junction"),
                     timesteps=periodic(
                         start=self.clips_scramble_start,
                         period=self.clips_scramble_interval,
@@ -408,6 +410,7 @@ class CogsGuardMission(Config):
                 ),
                 "neutral_to_clips": EventConfig(
                     name="neutral_to_clips",
+                    target_tag=typeTag("junction"),
                     timesteps=periodic(
                         start=self.clips_align_start,
                         period=self.clips_align_interval,

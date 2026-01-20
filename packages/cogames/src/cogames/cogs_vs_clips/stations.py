@@ -23,6 +23,7 @@ from mettagrid.config.handler_config import (
     isAlignedTo,
     isAlignedToActor,
     isNotAlignedToActor,
+    typeTag,
 )
 from mettagrid.config.mettagrid_config import (
     AssemblerConfig,
@@ -322,9 +323,17 @@ class JunctionConfig(CvCStationConfig):
             collective=self.team,
             aoes=[
                 AOEConfig(
-                    radius=self.aoe_range, filters=[isAlignedToActor()], mutations=[UpdateTarget(self.influence_deltas)]
+                    target_tag=typeTag("agent"),
+                    range=self.aoe_range,
+                    filters=[isAlignedToActor()],
+                    mutations=[UpdateTarget(self.influence_deltas)],
                 ),
-                AOEConfig(radius=self.aoe_range, filters=[isNotAlignedToActor()], mutations=[UpdateTarget(self.attack_deltas)]),
+                AOEConfig(
+                    target_tag=typeTag("agent"),
+                    range=self.aoe_range,
+                    filters=[isNotAlignedToActor()],
+                    mutations=[UpdateTarget(self.attack_deltas)],
+                ),
             ],
             on_use_handlers={
                 "deposit": Handler(
@@ -354,9 +363,17 @@ class HubConfig(JunctionConfig):
             collective=self.team,
             aoes=[
                 AOEConfig(
-                    radius=self.aoe_range, filters=[isAlignedToActor()], mutations=[UpdateTarget(self.influence_deltas)]
+                    target_tag=typeTag("agent"),
+                    range=self.aoe_range,
+                    filters=[isAlignedToActor()],
+                    mutations=[UpdateTarget(self.influence_deltas)],
                 ),
-                AOEConfig(radius=self.aoe_range, filters=[isNotAlignedToActor()], mutations=[UpdateTarget(self.attack_deltas)]),
+                AOEConfig(
+                    target_tag=typeTag("agent"),
+                    range=self.aoe_range,
+                    filters=[isNotAlignedToActor()],
+                    mutations=[UpdateTarget(self.attack_deltas)],
+                ),
             ],
             on_use_handlers={
                 "deposit": Handler(

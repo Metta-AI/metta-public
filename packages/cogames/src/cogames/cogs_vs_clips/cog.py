@@ -3,6 +3,13 @@ from __future__ import annotations
 from pydantic import Field
 
 from mettagrid.base_config import Config
+from mettagrid.config.handler_config import (
+    ActorHas,
+    AOEConfig,
+    UpdateTarget,
+    isAlignedToActor,
+    typeTag,
+)
 from mettagrid.config.mettagrid_config import (
     AgentConfig,
     InventoryConfig,
@@ -41,8 +48,24 @@ class CogConfig(Config):
 
     def agent_config(self, gear: list[str], elements: list[str]) -> AgentConfig:
         """Create an AgentConfig for this cog configuration."""
+        # Scout AOE: gives +10 HP to nearby aligned agents (range 2)
+        scout_aoe = AOEConfig(
+            target_tag=typeTag("agent"),  # Select agents from TagIndex
+            range=2,
+            mobile=True,
+            effect_self=True,  # Can heal self
+            filters=[
+                ActorHas({"scout": 1}),  # Actor must have scout gear
+                isAlignedToActor(),  # Target must be aligned to actor
+            ],
+            mutations=[
+                UpdateTarget({"hp": 10}),  # Give +10 HP to target
+            ],
+        )
+
         return AgentConfig(
             collective="cogs",
+            aoes=[scout_aoe],
             inventory=InventoryConfig(
                 limits={
                     "hp": ResourceLimitsConfig(min=self.hp_limit, resources=["hp"], modifiers=self.hp_modifiers),

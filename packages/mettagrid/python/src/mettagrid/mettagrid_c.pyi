@@ -216,8 +216,9 @@ class EventConfig:
 
 class AOEConfig:
     def __init__(self) -> None: ...
-    radius: int
+    range: int
     mobile: bool
+    effect_self: bool
     filters: list
     mutations: list
 
