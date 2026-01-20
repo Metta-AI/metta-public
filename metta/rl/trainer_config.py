@@ -5,10 +5,6 @@ from pydantic import ConfigDict, Field, model_validator
 from metta.rl.loss.losses import LossesConfig
 from metta.rl.policy_assets import PolicyAssetConfig
 from metta.rl.training import HeartbeatConfig
-from metta.rl.training.trajectory_isolation import (
-    TrajectoryIsolationConfig,
-    TrajectoryIsolationSliceConfig,
-)
 from metta.rl.training.update_epochs_tuner import UpdateEpochAutoTunerConfig
 from mettagrid.base_config import Config
 
@@ -56,24 +52,10 @@ class TorchProfilerConfig(Config):
         return self
 
 
-def _default_trajectory_isolation_config() -> TrajectoryIsolationConfig:
-    return TrajectoryIsolationConfig(
-        slices=[
-            TrajectoryIsolationSliceConfig(
-                name="default",
-                env_ratio=1.0,
-                policies=["learner0"],
-                losses=["ppo_actor", "ppo_critic"],
-            )
-        ]
-    )
-
-
 class TrainerConfig(Config):
     total_timesteps: int = Field(default=10_000_000_000, gt=0)
     policy_assets: dict[str, PolicyAssetConfig] = Field(default_factory=lambda: {"learner0": PolicyAssetConfig()})
     losses: LossesConfig = Field(default_factory=LossesConfig)
-    trajectory_isolation: TrajectoryIsolationConfig = Field(default_factory=_default_trajectory_isolation_config)
     advantage: AdvantageConfig = Field(default_factory=AdvantageConfig)
 
     require_contiguous_env_ids: bool = False

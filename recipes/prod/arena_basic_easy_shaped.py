@@ -133,7 +133,7 @@ def train(
     trainer_cfg.losses["ppo_critic_ks"] = PPOCriticConfig()
     trainer_cfg.losses["ppo_actor_ks"] = PPOActorConfig()
 
-    trainer_cfg.trajectory_isolation = TrajectoryIsolationConfig(
+    trajectory_isolation = TrajectoryIsolationConfig(
         slices=[
             TrajectoryIsolationSliceConfig(
                 name="teaching",
@@ -156,6 +156,7 @@ def train(
         evaluator=EvaluatorConfig(simulations=eval_simulations, epoch_interval=300),
         policy_assets=trainer_cfg.policy_assets,
         losses=trainer_cfg.losses,
+        trajectory_isolation=trajectory_isolation,
         torch_profiler=TorchProfilerConfig(),
     )
 

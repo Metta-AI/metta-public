@@ -48,6 +48,10 @@ from metta.rl.training import (
     WandbLogger,
 )
 from metta.rl.training.scheduler import LossScheduler, SchedulerConfig
+from metta.rl.training.trajectory_isolation import (
+    TrajectoryIsolationConfig,
+    default_trajectory_isolation_config,
+)
 from metta.sim.simulation_config import SimulationConfig
 from metta.tools.utils.auto_config import (
     PolicyStorageDecision,
@@ -70,6 +74,7 @@ class TrainTool(Tool):
     training_env: TrainingEnvironmentConfig
     policy_assets: dict[str, PolicyAssetConfig] | None = None
     losses: LossesConfig | None = None
+    trajectory_isolation: TrajectoryIsolationConfig | None = None
     checkpointer: CheckpointerConfig = Field(default_factory=CheckpointerConfig)
     gradient_reporter: GradientReporterConfig = Field(default_factory=GradientReporterConfig)
     stats_server_uri: Optional[str] = auto_stats_server_uri()
@@ -291,11 +296,14 @@ class TrainTool(Tool):
         # Keep TrainerConfig.losses pointing at the same object the Trainer/losses are built from,
         # since the scheduler mutates paths under TrainerConfig (e.g. "losses.ppo_actor.ent_coef").
         self.trainer.losses = effective_losses
+        if self.trajectory_isolation is None:
+            self.trajectory_isolation = default_trajectory_isolation_config()
         trainer = Trainer(
             self.trainer,
             env,
             policy_assets=policy_assets,
             losses_cfg=effective_losses,
+            trajectory_isolation=self.trajectory_isolation,
             device=torch.device(self.system.device),
             distributed_helper=distributed_helper,
             run_name=self.run,

@@ -147,6 +147,19 @@ class TrajectoryIsolationConfig(Config):
             raise ValueError("Invalid TrajectoryIsolationConfig references:\n- " + "\n- ".join(missing))
 
 
+def default_trajectory_isolation_config() -> TrajectoryIsolationConfig:
+    return TrajectoryIsolationConfig(
+        slices=[
+            TrajectoryIsolationSliceConfig(
+                name="default",
+                env_ratio=1.0,
+                policies=["learner0"],
+                losses=["ppo_actor", "ppo_critic"],
+            )
+        ]
+    )
+
+
 def _available_loss_keys(losses: Any) -> set[str]:
     """Return loss-config keys available on a LossesConfig-like object."""
 

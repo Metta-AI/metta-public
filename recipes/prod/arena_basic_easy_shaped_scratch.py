@@ -122,7 +122,7 @@ def train(
         "learner0": PolicyAssetConfig(architecture=policy_architecture),
     }
 
-    trainer_cfg.trajectory_isolation = TrajectoryIsolationConfig(
+    trajectory_isolation = TrajectoryIsolationConfig(
         slices=[
             TrajectoryIsolationSliceConfig(
                 name="ppo",
@@ -139,6 +139,7 @@ def train(
         evaluator=EvaluatorConfig(simulations=eval_simulations, epoch_interval=300),
         policy_assets=trainer_cfg.policy_assets,
         losses=trainer_cfg.losses,
+        trajectory_isolation=trajectory_isolation,
         torch_profiler=TorchProfilerConfig(),
     )
 

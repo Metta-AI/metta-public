@@ -20,7 +20,7 @@ from metta.rl.training import (
     TrainingEnvironment,
 )
 from metta.rl.training.optimizer import create_optimizer, is_schedulefree_optimizer
-from metta.rl.training.trajectory_isolation import TrajectoryIsolator
+from metta.rl.training.trajectory_isolation import TrajectoryIsolationConfig, TrajectoryIsolator
 from mettagrid.profiling.stopwatch import Stopwatch
 
 try:
@@ -41,6 +41,7 @@ class Trainer:
         *,
         policy_assets: PolicyAssetRegistry,
         losses_cfg: Any,
+        trajectory_isolation: TrajectoryIsolationConfig,
         device: torch.device,
         distributed_helper: Optional[DistributedHelper] = None,
         run_name: Optional[str] = None,
@@ -55,6 +56,7 @@ class Trainer:
         self._env = env
         self._policy_assets = policy_assets
         self._cfg = cfg
+        self._trajectory_isolation = trajectory_isolation
         self._device = device
         if self._cfg.detect_anomaly:
             torch.autograd.set_detect_anomaly(True)
@@ -201,9 +203,9 @@ class Trainer:
         # Validate trajectory isolation references once all inputs exist.
         # This is cross-object validation: slice policy/loss names must exist in the
         # policy registry / losses config.
-        self._cfg.trajectory_isolation.validate_references(policy_assets=policy_assets.configs, losses=losses_cfg)
+        self._trajectory_isolation.validate_references(policy_assets=policy_assets.configs, losses=losses_cfg)
 
-        trajectory_isolator = TrajectoryIsolator(config=self._cfg.trajectory_isolation)
+        trajectory_isolator = TrajectoryIsolator(config=self._trajectory_isolation)
         self.register(trajectory_isolator)
 
         self.core_loop = CoreTrainingLoop(
