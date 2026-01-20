@@ -141,6 +141,27 @@ bool AOESource::try_apply(GridObject* target) {
   return true;
 }
 
+bool AOESource::passes_filters(GridObject* target) const {
+  HandlerContext ctx(source, target);
+  for (const auto& filter : filters) {
+    if (!filter->passes(ctx)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void AOESource::apply_presence_deltas(GridObject* target, int multiplier) {
+  auto* has_inv = dynamic_cast<HasInventory*>(target);
+  if (!has_inv) {
+    return;
+  }
+
+  for (const auto& [resource_id, delta] : config.presence_deltas) {
+    has_inv->inventory.update(resource_id, delta * multiplier);
+  }
+}
+
 // AOETracker implementation
 
 AOETracker::AOETracker(GridCoord height, GridCoord width) : _height(height), _width(width) {}
@@ -227,15 +248,37 @@ void AOETracker::unregister_fixed(GridObject& source) {
     }
   }
 
+  // Apply exit deltas to all targets currently inside this source's AOEs
+  for (const auto& aoe_source : sources_it->second) {
+    auto inside_it = _inside.find(aoe_source.get());
+    if (inside_it != _inside.end()) {
+      for (auto* target : inside_it->second) {
+        aoe_source->apply_presence_deltas(target, -1);
+      }
+      _inside.erase(inside_it);
+    }
+  }
+
   _fixed_sources.erase(sources_it);
 }
 
 void AOETracker::unregister_mobile(GridObject& source) {
-  _mobile_sources.erase(
-      std::remove_if(_mobile_sources.begin(),
-                     _mobile_sources.end(),
-                     [&source](const std::shared_ptr<AOESource>& aoe) { return aoe->source == &source; }),
-      _mobile_sources.end());
+  auto it = _mobile_sources.begin();
+  while (it != _mobile_sources.end()) {
+    if ((*it)->source == &source) {
+      // Apply exit deltas to all targets currently inside
+      auto inside_it = _inside.find(it->get());
+      if (inside_it != _inside.end()) {
+        for (auto* target : inside_it->second) {
+          (*it)->apply_presence_deltas(target, -1);
+        }
+        _inside.erase(inside_it);
+      }
+      it = _mobile_sources.erase(it);
+    } else {
+      ++it;
+    }
+  }
 }
 
 void AOETracker::apply_fixed(GridObject& target) {
@@ -250,7 +293,24 @@ void AOETracker::apply_fixed(GridObject& target) {
       continue;
     }
 
-    aoe_source->try_apply(&target);
+    bool now_inside = aoe_source->passes_filters(&target);
+    auto& inside_set = _inside[aoe_source.get()];
+    bool was_inside = inside_set.contains(&target);
+
+    if (now_inside && !was_inside) {
+      // Enter event
+      inside_set.insert(&target);
+      aoe_source->apply_presence_deltas(&target, +1);
+    } else if (!now_inside && was_inside) {
+      // Exit event
+      inside_set.erase(&target);
+      aoe_source->apply_presence_deltas(&target, -1);
+    }
+
+    // Apply tick mutations if inside and has mutations
+    if (now_inside && aoe_source->has_mutations()) {
+      aoe_source->try_apply(&target);
+    }
   }
 }
 
@@ -262,6 +322,9 @@ bool AOETracker::in_range(const GridLocation& source_loc, const GridLocation& ta
 
 void AOETracker::apply_mobile(const std::vector<Agent*>& agents) {
   for (const auto& aoe_source : _mobile_sources) {
+    auto& inside_set = _inside[aoe_source.get()];
+    std::unordered_set<GridObject*> now_inside_set;
+
     for (Agent* agent : agents) {
       // Skip if agent is the source and effect_self is false
       if (!aoe_source->config.effect_self && aoe_source->source == agent) {
@@ -273,8 +336,31 @@ void AOETracker::apply_mobile(const std::vector<Agent*>& agents) {
         continue;
       }
 
-      aoe_source->try_apply(agent);
+      // Check filters
+      if (aoe_source->passes_filters(agent)) {
+        now_inside_set.insert(agent);
+      }
     }
+
+    // Process enter events
+    for (auto* target : now_inside_set) {
+      if (!inside_set.contains(target)) {
+        aoe_source->apply_presence_deltas(target, +1);
+      }
+      // Apply tick mutations if has mutations
+      if (aoe_source->has_mutations()) {
+        aoe_source->try_apply(target);
+      }
+    }
+
+    // Process exit events
+    for (auto* target : inside_set) {
+      if (!now_inside_set.contains(target)) {
+        aoe_source->apply_presence_deltas(target, -1);
+      }
+    }
+
+    inside_set = std::move(now_inside_set);
   }
 }
 

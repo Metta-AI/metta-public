@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -133,6 +134,9 @@ private:
 
   // Mobile AOE: list of (source object, AOE source) pairs
   std::vector<std::shared_ptr<AOESource>> _mobile_sources;
+
+  // Track which targets are currently "inside" each AOE (in range AND passing filters)
+  std::unordered_map<AOESource*, std::unordered_set<GridObject*>> _inside;
 };
 
 }  // namespace mettagrid
