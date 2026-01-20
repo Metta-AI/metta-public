@@ -35,16 +35,28 @@ meaningful comparison between v1→v2→v3 progressions.
 
 ## Design
 
-### Tournament Loop
+### Continuous Tournament Loop
 
-Each generation:
+The tournament runs continuously as an event-driven system. No discrete generations - teams are born and die as results
+stream in.
 
-1. **Match scheduling**: Sample teams to play episodes
-2. **Match execution**: Run episodes, collect team scores
-3. **Strength estimation**: Update strength estimates per team using observed scores
-4. **Selection**: Sample teams to reproduce using `softmax(strength_estimate)`
-5. **Reproduction**: Create child teams via crossover and mutation
-6. **Culling**: Remove lowest-performing teams to maintain population size
+```
+Loop:
+  1. Schedule matches: If outstanding_matches < max_outstanding, sample a team and schedule a match
+  2. On match completion: Update that team's strength estimate
+  3. Cull: If population > target AND eligible teams exist, cull the weakest eligible team
+  4. Reproduce: If population < target, select parents and create one child
+```
+
+**Match sampling**: Prioritize uncertain teams. If any team has `n < min_matches`, sample uniformly from that pool.
+Otherwise sample uniformly from all alive teams. This ensures newborns get tested quickly.
+
+This ensures:
+
+- Always making progress (no waiting for batch completion)
+- Strength updates happen immediately as results arrive
+- Population stays near target size
+- Newborns reach cull-eligibility quickly
 
 ### Qualification Gate
 
@@ -74,9 +86,10 @@ policies on no teams, else picks from general pool).
 
 ### Culling
 
-Teams with fewer than `min_matches` (default 3) are protected from culling - they need enough data before we judge them.
+When population exceeds target, cull one team at a time:
 
-Among eligible teams (those with ≥ min_matches), cull the bottom 50% by strength estimate μ.
+1. Teams with fewer than `min_matches` are protected (need enough data before judging)
+2. Among eligible teams (n ≥ min_matches), cull the one with lowest strength μ
 
 ### Scoring: Share of Final Teams
 
@@ -90,24 +103,21 @@ Policies can participate in multiple tournaments simultaneously; scores are comp
 
 ```
 Policy
-  id, user_id, name, uri, parent_policy_id?, retired, created_at
+  id, user_id, name, uri, parent_policy_id?, retired_at?, created_at
 
 Tournament
   id, name, config, status, created_at
-  config: { population_size, mutation_rate, untested_mutation_bias, min_matches, temperature }
+  config: { population_size, max_outstanding, mutation_rate, untested_mutation_bias, min_matches, temperature }
 
 Team
-  id, tournament_id, generation_created, alive, strength_μ, match_count, created_at
+  id, tournament_id, culled_at?, strength_μ, match_count, created_at
   → members[], parent_team_ids[]
 
 TeamMember
   id, team_id, policy_id, slot_index
 
 Match
-  id, tournament_id, generation, team_id, job_id, map_seed, status, score, created_at
-
-QualificationResult
-  id, policy_id, passed, avg_score, attempts, created_at
+  id, tournament_id, team_id, job_id, map_seed, status, score, created_at, completed_at?
 ```
 
 ### Policy Lineage
@@ -121,35 +131,68 @@ Policies can declare `parent_policy_id` on upload. This is purely metadata for d
 Lineage does NOT affect tournament mechanics. If user wants to "retire" a policy version, they mark it as retired
 (cannot be selected for mutation into new teams, but existing teams keep it).
 
-## Implementation: Alpha Tournament
+## Implementation: Beta Team Tournament
 
-### AlphaTournamentRunner
+### BetaTeamTournamentRunner
 
 Configuration:
 
 - `population_size`: 100 teams
 - `team_size`: 8 (fixed)
+- `max_outstanding`: 10 (max concurrent matches)
 - `mutation_rate`: 0.1
 - `untested_mutation_bias`: 0.5 (probability mutation draws from untested pool)
 - `min_matches`: 3 (teams need this many matches before eligible for culling)
 - `selection_temperature`: 1.0
-- `matches_per_generation`: 50
 
-Each generation cycle:
+### Main Loop
 
-1. Sample 50 teams to play episodes (uniform random selection)
-2. Execute episodes, collect scores
-3. Update strength estimates: `μ = (μ * n + score) / (n + 1)`, increment match count `n`
-4. Cull bottom 50% of teams with `n ≥ 3` (protected newborns survive)
-5. Select parents via softmax(μ), reproduce via crossover + mutation to fill back to 100 teams
-6. Newborn teams start with `μ = 0`, `n = 0` (no inheritance)
+```python
+alive_teams = lambda: [t for t in teams if t.culled_at is None]
+
+def sample_team():
+    alive = alive_teams()
+    uncertain = [t for t in alive if t.match_count < min_matches]
+    if uncertain:
+        return random.choice(uncertain)
+    return random.choice(alive)
+
+# 1. Schedule matches up to max_outstanding
+while outstanding_matches() < max_outstanding:
+    team = sample_team()
+    schedule_match(team)
+
+# 2. Process completed matches
+for match in get_completed_matches():
+    team = match.team
+    team.strength_μ = (team.strength_μ * team.match_count + match.score) / (team.match_count + 1)
+    team.match_count += 1
+
+# 3. Cull if over population
+alive = alive_teams()
+while len(alive) > population_size:
+    eligible = [t for t in alive if t.match_count >= min_matches]
+    if not eligible:
+        break
+    weakest = min(eligible, key=lambda t: t.strength_μ)
+    weakest.culled_at = now()
+    alive = alive_teams()
+
+# 4. Reproduce if under population
+alive = alive_teams()
+while len(alive) < population_size:
+    parent_a, parent_b = softmax_select(alive, temperature)
+    child = crossover_and_mutate(parent_a, parent_b)
+    child.strength_μ = 0
+    child.match_count = 0
+```
 
 ### Initial Population
 
 On tournament start:
 
 1. Query all qualified policies
-2. Create initial teams by random sampling from policy pool
+2. Create `population_size` teams by random sampling from policy pool
 3. All teams start with `μ = 0`, `n = 0`
 
 ### Dashboard Data Queries
