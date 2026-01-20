@@ -219,31 +219,10 @@ class PhaseExecutor:
         if safe_directions[direction]:
             return f"move_{direction}", reason
 
-        # Requested direction is blocked - find a safe alternative
-        # Try alternatives in a sensible order based on original intent
-        if direction in ["north", "south"]:
-            # Was trying vertical, try horizontal alternatives
-            alternatives = ["east", "west", "south" if direction == "north" else "north"]
-        else:
-            # Was trying horizontal, try vertical alternatives
-            alternatives = ["north", "south", "west" if direction == "east" else "east"]
-
-        for alt_dir in alternatives:
-            if safe_directions[alt_dir]:
-                self._logger.info(
-                    f"  🔄 SAFETY REDIRECT: {direction} blocked, using {alt_dir} ({reason})"
-                )
-                return f"move_{alt_dir}", f"safe_alt_{alt_dir}_was_{direction}_{reason}"
-
-        # All directions blocked - check if truly surrounded or at a station
-        if not any(safe_directions.values()):
-            # Truly surrounded - should only happen at stations/extractors
-            self._logger.debug(f"  ⏸️  NO SAFE MOVES: All directions blocked ({reason})")
-            return "noop", f"surrounded_{reason}"
-
-        # Should never reach here
-        self._logger.error("  ❌ IMPOSSIBLE: No safe direction found but some exist")
-        return "noop", f"logic_error_{reason}"
+        # Requested direction is blocked - don't try fallback alternatives (they cause oscillation)
+        # Just return noop and let the caller use a smarter navigation method
+        self._logger.debug(f"  ⏸️  BLOCKED: {direction} not safe ({reason})")
+        return "noop", f"blocked_{reason}"
 
     def _validate_move_against_observation(
         self, state: HarvestState, obs: "AgentObservation", action: str, reason: str
@@ -704,9 +683,17 @@ class PhaseExecutor:
                 if deficit <= 0:
                     continue  # Don't need more
 
-                # Skip this resource once if commitment just expired (prevents immediate re-commitment loop)
+                # Skip this resource once if commitment just expired, BUT only if there are other options
+                # This prevents the re-commitment loop while allowing recovery when it's the only resource needed
                 if state.skip_obs_target_resource_once == resource:
-                    continue
+                    # Check if there are other resources we can pursue
+                    other_resources_available = any(
+                        r != resource and (recipe.get(r, 1) - getattr(state, r, 0)) > 0
+                        for r in ["carbon", "oxygen", "germanium", "silicon"]
+                    )
+                    if other_resources_available:
+                        continue  # Skip this one, pursue others
+                    # else: this is the only resource we need, so don't skip it
 
                 has_extractors = extractor_counts.get(resource, 0) > 0
 
@@ -749,7 +736,7 @@ class PhaseExecutor:
                         state.committed_obs_target_resource = resource
                         state.committed_obs_target_steps = 1
                         state.committed_obs_target_last_seen_step = state.step_count
-                        # Clear the one-time skip flag since we're committing to a new target
+                        # Clear the skip flag since we're committing to a new target
                         state.skip_obs_target_resource_once = None
                         self._logger.info(
                             f"  🎯 NEW COMMITMENT: {resource} extractor for "
