@@ -276,14 +276,14 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Extract agent's actual starting position from simulator (if available)
         # This prevents initializing at wrong position (e.g., map center) which causes position drift
         actual_start_row, actual_start_col = None, None
-        if hasattr(self, '_simulation') and self._simulation is not None:
+        if hasattr(self, "_simulation") and self._simulation is not None:
             try:
                 grid_objs = self._simulation.grid_objects()
                 for obj_data in grid_objs.values():
                     # Find this agent by ID
-                    if 'agent' in obj_data.get('type_name', '') and obj_data.get('agent_id') == self._agent_id:
-                        actual_start_row = obj_data['r']
-                        actual_start_col = obj_data['c']
+                    if "agent" in obj_data.get("type_name", "") and obj_data.get("agent_id") == self._agent_id:
+                        actual_start_row = obj_data["r"]
+                        actual_start_col = obj_data["c"]
                         if self._verbose:
                             self._logger.info(
                                 f"  INIT: Extracted agent starting position from simulator: "
@@ -591,15 +591,12 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 avg_100 = sum(self._step_durations) / len(self._step_durations)
                 self._max_100_step_avg = max(self._max_100_step_avg, avg_100)
                 self._logger.info(
-                    f"⏱️  PERF: 100-step avg = {avg_100*1000:.3f}ms "
-                    f"(last step = {step_duration*1000:.3f}ms)"
+                    f"⏱️  PERF: 100-step avg = {avg_100 * 1000:.3f}ms (last step = {step_duration * 1000:.3f}ms)"
                 )
 
                 # Print maximum every 1000 steps
                 if state.step_count % 1000 == 0:
-                    self._logger.info(
-                        f"⏱️  PERF: Max 100-step avg so far = {self._max_100_step_avg*1000:.3f}ms"
-                    )
+                    self._logger.info(f"⏱️  PERF: Max 100-step avg so far = {self._max_100_step_avg * 1000:.3f}ms")
 
         self._last_step_time = current_time
 
@@ -1374,9 +1371,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         if self._simulation is not None:
             grid_objs = self._simulation.grid_objects()
             for obj_data in grid_objs.values():
-                if 'agent' in obj_data.get('type_name', '') and obj_data.get('agent_id') == self._agent_id:
-                    state.row = obj_data['r']
-                    state.col = obj_data['c']
+                if "agent" in obj_data.get("type_name", "") and obj_data.get("agent_id") == self._agent_id:
+                    state.row = obj_data["r"]
+                    state.col = obj_data["c"]
                     state.belief.position.reset(state.row, state.col, variance=1.0, confidence=1.0)
                     break
 

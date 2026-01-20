@@ -496,7 +496,9 @@ class HarvestState:
     committed_obs_target_resource: Optional[str] = None  # Resource type we're committed to (e.g., "oxygen")
     committed_obs_target_steps: int = 0  # Steps pursuing current target
     committed_obs_target_last_seen_step: int = 0  # Last step target was visible
-    obs_target_commitment_duration: int = 30  # Commit for 30 steps before reconsidering
+    obs_target_commitment_duration: int = 50  # Commit for 50 steps before reconsidering (allows reaching distant resources)
+    skip_obs_target_resource_once: Optional[str] = None  # Skip this resource for next selection only
+    # (prevents re-commitment)
 
     # Current observation
     current_obs: Optional["AgentObservation"] = None

@@ -249,7 +249,7 @@ class PositionTracker:
                     current_walls.add((row, col))
 
         # First observation - no previous to compare
-        if not hasattr(state.nav, 'prev_obs_walls'):
+        if not hasattr(state.nav, "prev_obs_walls"):
             state.nav.prev_obs_walls = current_walls
             return (0, 0)
 
@@ -270,7 +270,7 @@ class PositionTracker:
 
                 # Count how many walls match with this shift
                 matches = 0
-                for (prev_r, prev_c) in state.nav.prev_obs_walls:
+                for prev_r, prev_c in state.nav.prev_obs_walls:
                     shifted_r = prev_r + dr_obs
                     shifted_c = prev_c + dc_obs
                     if (shifted_r, shifted_c) in current_walls:
@@ -285,9 +285,7 @@ class PositionTracker:
 
         if best_match >= 3:  # Need at least 3 matching walls to be confident
             if best_delta != (0, 0):
-                self._logger.debug(
-                    f"  OBSERVATION TRACKING: Detected move {best_delta} ({best_match} wall matches)"
-                )
+                self._logger.debug(f"  OBSERVATION TRACKING: Detected move {best_delta} ({best_match} wall matches)")
             return best_delta
         else:
             # Not enough matching walls - can't determine movement
@@ -402,7 +400,7 @@ class PositionTracker:
         Returns:
             True if observation changed (move succeeded), False otherwise
         """
-        tag_names = getattr(state, 'tag_names', {})
+        tag_names = getattr(state, "tag_names", {})
         delta = self.detect_position_change_from_obs(state, tag_names)
         return delta != (0, 0)
 

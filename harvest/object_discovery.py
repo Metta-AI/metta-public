@@ -243,9 +243,7 @@ class ObjectDiscovery:
                 if distance > 2:
                     # Track consecutive observations at this alternate position
                     pos_tuple = (pos.row, pos.col)
-                    obs_count = DiscoveryStateManager.add_alternate_observation(
-                        state.discovery, "assembler", pos_tuple
-                    )
+                    obs_count = DiscoveryStateManager.add_alternate_observation(state.discovery, "assembler", pos_tuple)
 
                     # If we keep seeing it at this position, update (original was likely wrong)
                     if obs_count >= 3:

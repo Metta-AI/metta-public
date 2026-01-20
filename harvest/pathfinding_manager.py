@@ -382,7 +382,7 @@ class PathfindingManager:
                 return None
         else:
             # No observation - fall back to path-based move (less safe)
-            tag_names = getattr(state, 'tag_names', {})
+            tag_names = getattr(state, "tag_names", {})
             if preferred_direction and self._is_direction_safe(preferred_direction, obs, tag_names):
                 return Action(name=f"move_{preferred_direction}")
             return None
@@ -434,7 +434,7 @@ class PathfindingManager:
         current_pos: tuple[int, int],
         target: tuple[int, int],
         safe_directions: dict[str, bool],
-        preferred_direction: Optional[str] = None
+        preferred_direction: Optional[str] = None,
     ) -> Optional[str]:
         """Pick best safe direction that moves towards target.
 
@@ -790,7 +790,6 @@ class PathfindingManager:
 
                 # ESCAPE: When completely trapped, try backtracking
                 if len(state.nav.position_history) >= 3:
-
                     # Try to backtrack to a previous position
                     for i in range(min(5, len(state.nav.position_history) - 1)):
                         prev_pos = state.nav.position_history[-(i + 2)]  # Skip current position

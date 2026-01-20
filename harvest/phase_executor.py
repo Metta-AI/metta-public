@@ -276,7 +276,6 @@ class PhaseExecutor:
         target_tags = []
 
         for tok in obs.tokens:
-
             if tok.feature.name == "tag" and tok.location == (target_obs_r, target_obs_c):
                 tag_name = self.tag_names.get(tok.value, "").lower()
                 target_tags.append(tag_name)
@@ -315,7 +314,6 @@ class PhaseExecutor:
             # Check if this alternative is also blocked (wall or agent)
             alt_is_blocked = False
             for tok in obs.tokens:
-
                 if tok.feature.name == "tag" and tok.location == (alt_target_r, alt_target_c):
                     alt_tag_name = self.tag_names.get(tok.value, "").lower()
                     if "wall" in alt_tag_name or "agent" in alt_tag_name:
@@ -448,9 +446,7 @@ class PhaseExecutor:
         all_tokens_at_center = []
         if state.parsed_tokens:
             center_pos = (obs_center, obs_center)
-            all_tokens_at_center = [
-                t.tag_name for t in state.parsed_tokens.position_index.get(center_pos, [])
-            ]
+            all_tokens_at_center = [t.tag_name for t in state.parsed_tokens.position_index.get(center_pos, [])]
 
         # Log observation tokens around agent (check for walls at north/east/south/west specifically)
         agent_adjacent = {"north": [], "south": [], "east": [], "west": [], "center": []}
@@ -471,9 +467,7 @@ class PhaseExecutor:
                     elif col == obs_center - 1 and row == obs_center:  # West
                         agent_adjacent["west"].append(tag_name)
 
-        self._logger.warning(
-            f"  🔍 STUCK DEBUG: safe={safe_directions}, world_pos=({state.row},{state.col})"
-        )
+        self._logger.warning(f"  🔍 STUCK DEBUG: safe={safe_directions}, world_pos=({state.row},{state.col})")
         self._logger.warning(
             f"  🔍 PARSED: N={direction_contents['north']}, S={direction_contents['south']}, "
             f"E={direction_contents['east']}, W={direction_contents['west']}, center={all_tokens_at_center}"
@@ -649,9 +643,7 @@ class PhaseExecutor:
             else:
                 # Target gone for 3+ steps or no longer needed - clear commitment
                 reason = "no longer needed" if not still_needed else f"not seen for {steps_since_seen} steps"
-                self._logger.info(
-                    f"  ❌ COMMITMENT CLEARED: {committed_resource} {reason}, selecting new target"
-                )
+                self._logger.info(f"  ❌ COMMITMENT CLEARED: {committed_resource} {reason}, selecting new target")
                 state.committed_obs_target_resource = None
                 state.committed_obs_target_steps = 0
                 # Fall through to select new target
@@ -1000,7 +992,6 @@ class PhaseExecutor:
         searching_for_assembler = "assembler" in reason.lower()
 
         for tok in obs.tokens:
-
             if tok.feature.name == "tag" and tok.location == (check_r, check_c):
                 tag_name = self.tag_names.get(tok.value, "").lower()
 
@@ -1032,7 +1023,6 @@ class PhaseExecutor:
                 # Check if alternative is also blocked (context-aware)
                 alt_is_blocked = False
                 for tok in obs.tokens:
-
                     if tok.feature.name == "tag" and tok.location == (alt_check_r, alt_check_c):
                         alt_tag_name = self.tag_names.get(tok.value, "").lower()
 
@@ -1428,9 +1418,8 @@ class PhaseExecutor:
             # No undiscovered resources or not in GATHER - use random movement
             # Better than falling through to world-coordinate nav with wrong position
             # EXCEPT for RECHARGE and ASSEMBLE phase (with resources) - let those phase handlers deal with it!
-            if (
-                state.phase != HarvestPhase.RECHARGE
-                and not (state.phase == HarvestPhase.ASSEMBLE and self._has_all_resources(state))
+            if state.phase != HarvestPhase.RECHARGE and not (
+                state.phase == HarvestPhase.ASSEMBLE and self._has_all_resources(state)
             ):
                 return self._immediate_observation_move(state, obs, "position_lost_no_visible_targets")
 
@@ -1503,9 +1492,7 @@ class PhaseExecutor:
 
                     # Clear observation-based navigation commitment if we extracted the committed resource
                     if state.committed_obs_target_resource == resource_type:
-                        self._logger.info(
-                            f"  ✅ COMMITMENT SUCCESS: Extracted {resource_type}, clearing commitment"
-                        )
+                        self._logger.info(f"  ✅ COMMITMENT SUCCESS: Extracted {resource_type}, clearing commitment")
                         state.committed_obs_target_resource = None
                         state.committed_obs_target_steps = 0
 
@@ -2436,9 +2423,7 @@ class PhaseExecutor:
                 return action.name, "new_frontier_commitment"
 
         # 4. No frontier - use directional exploration
-        exploration_direction = self.pathfinding_manager.choose_exploration_direction(
-            state, self.map_manager
-        )
+        exploration_direction = self.pathfinding_manager.choose_exploration_direction(state, self.map_manager)
         if exploration_direction:
             return exploration_direction, "new_direction_commitment"
 
@@ -2661,9 +2646,7 @@ class PhaseExecutor:
 
             elif obs_dist == 1:
                 # Agent is ADJACENT to assembler - MOVE INTO it to craft! (same as extractors)
-                self._logger.info(
-                    f"  🔧 OBS CRAFTING: Adjacent to assembler at {world_pos}, moving INTO it to craft!"
-                )
+                self._logger.info(f"  🔧 OBS CRAFTING: Adjacent to assembler at {world_pos}, moving INTO it to craft!")
                 # Move into assembler to craft
                 action = move_into_cell(state, world_pos)
                 return action.name, f"moving_into_assembler_{world_pos}_to_craft"
@@ -2698,9 +2681,7 @@ class PhaseExecutor:
             # If we're adjacent (distance == 1), MOVE INTO assembler to craft (same as extractors)
             # Don't check belief confidence - if we're here with all resources, just craft!
             if manhattan_dist == 1:
-                self._logger.info(
-                    f"  🔧 CRAFTING: Adjacent to assembler at {assembler_pos}, moving INTO it to craft!"
-                )
+                self._logger.info(f"  🔧 CRAFTING: Adjacent to assembler at {assembler_pos}, moving INTO it to craft!")
                 # Move into assembler to craft
                 action = move_into_cell(state, assembler_pos)
                 return action.name, f"moving_into_assembler_{assembler_pos}_to_craft"
@@ -2810,9 +2791,7 @@ class PhaseExecutor:
                     return self._make_move(state, obs, direction, f"compass_to_center_{direction}")
                 else:
                     # Near center - use systematic visual search
-                    self._logger.warning(
-                        f"  🔍 NEAR CENTER: Systematic search for assembler (dist≈{dist_to_center})"
-                    )
+                    self._logger.warning(f"  🔍 NEAR CENTER: Systematic search for assembler (dist≈{dist_to_center})")
                     return self._systematic_search_pattern(state, obs, "visual_search_near_center")
         else:
             # Can't find assembler - explore
