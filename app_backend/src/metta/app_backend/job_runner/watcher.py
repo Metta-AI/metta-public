@@ -321,7 +321,9 @@ def _update_job_status(
             if error and not current.error:
                 stats_client.update_job(job_id, JobRequestUpdate(error=error, error_type=error_type))
             return
-        stats_client.update_job(job_id, JobRequestUpdate(status=status, error=error, error_type=error_type, worker=worker))
+        stats_client.update_job(
+            job_id, JobRequestUpdate(status=status, error=error, error_type=error_type, worker=worker)
+        )
     except Exception as e:
         logger.error(f"Failed to update job {job_id} status to {status}: {e}")
 
