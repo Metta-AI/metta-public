@@ -57,3 +57,7 @@ proc drawVibes*(panel: Panel, frameId: string, contentPos: Vec2, contentSize: Ve
         else:
           # Execute immediately.
           sendAction(selection.agentId, replay.actionNames[vibeActionId])
+
+      if sk.shouldShowTooltip():
+        let vibeName = vibe.split("/")[1]
+        tooltip(vibeName)

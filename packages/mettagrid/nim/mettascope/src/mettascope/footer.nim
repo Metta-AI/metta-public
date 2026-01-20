@@ -15,26 +15,26 @@ proc drawFooter*(pos, size: Vec2) =
 
     sk.at = pos + vec2(16, 16)
     group(vec2(0, 0), LeftToRight):
-      clickableIcon("ui/rewindToStart", step == 0):
+      clickableIcon("ui/rewindToStart", step == 0, "Rewind to start"):
         step = 0
         stepFloat = step.float32
-      clickableIcon("ui/stepBack", false):
+      clickableIcon("ui/stepBack", false, "Step back"):
         step -= 1
         step = clamp(step, 0, replay.maxSteps - 1)
         stepFloat = step.float32
       if play:
-        clickableIcon("ui/pause", true):
+        clickableIcon("ui/pause", true, "Pause"):
           play = false
       else:
-        clickableIcon("ui/play", false):
+        clickableIcon("ui/play", false, "Play"):
           play = true
-      clickableIcon("ui/stepForward", false):
+      clickableIcon("ui/stepForward", false, "Step forward"):
         step += 1
         if step > replay.maxSteps - 1:
           requestPython = true
         step = clamp(step, 0, replay.maxSteps - 1)
         stepFloat = step.float32
-      clickableIcon("ui/rewindToEnd", step == replay.maxSteps - 1):
+      clickableIcon("ui/rewindToEnd", step == replay.maxSteps - 1, "Fast-forward to end"):
         step = replay.maxSteps - 1
         stepFloat = step.float32
 
@@ -42,26 +42,26 @@ proc drawFooter*(pos, size: Vec2) =
     group(vec2(0, 0), LeftToRight):
       for i, speed in Speeds:
         if i == 0:
-          clickableIcon("ui/turtle", playSpeed >= speed):
+          clickableIcon("ui/turtle", playSpeed >= speed, "Speed ×1"):
             playSpeed = speed
         elif i == len(Speeds) - 1:
-          clickableIcon("ui/rabbit", playSpeed >= speed):
+          clickableIcon("ui/rabbit", playSpeed >= speed, "Speed ×1000"):
             playSpeed = speed
         else:
-          clickableIcon("ui/speed", playSpeed >= speed):
+          clickableIcon("ui/speed", playSpeed >= speed, "Speed ×" & $int(speed)):
             playSpeed = speed
 
     sk.at = pos + vec2(size.x - 240, 16)
     group(vec2(0, 0), LeftToRight):
-      clickableIcon("ui/tack", settings.lockFocus):
+      clickableIcon("ui/tack", settings.lockFocus, "Lock focus"):
         settings.lockFocus = not settings.lockFocus
-      clickableIcon("ui/heart", settings.showResources):
+      clickableIcon("ui/heart", settings.showResources, "Show resources"):
         settings.showResources = not settings.showResources
-      clickableIcon("ui/grid", settings.showGrid):
+      clickableIcon("ui/grid", settings.showGrid, "Show grid"):
         settings.showGrid = not settings.showGrid
-      clickableIcon("ui/eye", settings.showVisualRange):
+      clickableIcon("ui/eye", settings.showVisualRange, "Show visual range"):
         settings.showVisualRange = not settings.showVisualRange
-      clickableIcon("ui/cloud", settings.showFogOfWar):
+      clickableIcon("ui/cloud", settings.showFogOfWar, "Show fog of war"):
         settings.showFogOfWar = not settings.showFogOfWar
-      clickableIcon("ui/heatmap", settings.showHeatmap):
+      clickableIcon("ui/heatmap", settings.showHeatmap, "Show heatmap"):
         settings.showHeatmap = not settings.showHeatmap
