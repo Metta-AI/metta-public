@@ -5,6 +5,8 @@ intent distribution, prompt structure, and assistant response characteristics. I
 Higgins) actually use Codex in day-to-day work.
 
 ## Scope and data sources
+![scope](richard_scope.png)
+
 
 - Data source: local Codex CLI session logs under `~/.codex/sessions/2025` and `~/.codex/sessions/2026`.
 - Target workspaces (treated as one combined Metta workspace):
@@ -22,6 +24,8 @@ Higgins) actually use Codex in day-to-day work.
 - Character set: non-ASCII characters were stripped to keep this file ASCII-only.
 
 ## Executive summary
+![exec summary](richard_exec_summary.png)
+
 
 - Total prompts: 5975 across 870 sessions (2025: 5429, 2026: 546).
 - Questions vs. imperatives: 3375 questions (56.5%) vs 2600 imperatives (43.5%).
@@ -32,6 +36,8 @@ Higgins) actually use Codex in day-to-day work.
 - Assistant responses analyzed: 5593 (median 103 words; p90 245).
 
 ## Dataset overview
+![dataset overview](richard_dataset_overview.png)
+
 
 - Total user prompts (after filtering): 5975
 - Prompt length: median 22 words (p25 12, p75 44, p90 109)
@@ -41,6 +47,8 @@ Higgins) actually use Codex in day-to-day work.
 - Long prompts (> 200 words): 268 (4.5%)
 
 ## Session structure
+![session structure](richard_session_structure.png)
+
 
 Distribution of prompts per session:
 
@@ -61,6 +69,8 @@ Distribution of prompts per session:
 - Review mode used in 114 sessions; context compaction in 35 sessions; aborted turns in 191 sessions.
 
 ## Intent taxonomy (fine-grained)
+![intent taxonomy](richard_intent_taxonomy.png)
+
 
 The categories below are assigned by keyword heuristics. A prompt is assigned to the first matching category in this
 order:
@@ -80,6 +90,8 @@ order:
 - Other
 
 ## Category distribution (combined)
+![category distribution](richard_category_distribution.png)
+
 
 | Category                | Count | Share |
 | ----------------------- | ----: | ----: |
@@ -98,6 +110,8 @@ order:
 | Other                   |   836 | 14.0% |
 
 ## Semantic groupings
+![semantic groupings](richard_semantic_groupings.png)
+
 
 These groupings roll up the fine-grained categories into broader intent clusters:
 
@@ -111,6 +125,8 @@ These groupings roll up the fine-grained categories into broader intent clusters
 | Other/uncategorized          | Other                                                          |   836 | 14.0% |
 
 ## Dominant session archetypes
+![dominant archetypes](richard_dominant_archetypes.png)
+
 
 Dominant category per session (based on most frequent prompt category within the session):
 
@@ -129,6 +145,8 @@ Dominant category per session (based on most frequent prompt category within the
 | Tests/CI                |        1 |  0.1% |
 
 ## Workflow flows (category sequences)
+![workflow flows](richard_workflow_flows.png)
+
 
 Common category sequences within multi-prompt sessions (consecutive duplicates collapsed).
 These labels refer to the intent categories above: `impl_change` (implementation/refactor), `howto_question`
@@ -163,6 +181,8 @@ Group-level flows (intent clusters):
   code review -> Other/uncategorized -> Coordination and code review (43)
 
 ## Codebase focus (paths referenced in prompts)
+![codebase focus](richard_codebase_focus.png)
+
 
 This is a proxy for where editing attention concentrates. It is based on file-path mentions inside prompts (repeats
 counted), not on actual diffs.
@@ -215,6 +235,8 @@ Within `packages/` (package names, counts >= 2):
 | gitta          |        2 |  0.2% |
 
 ## Flow diagrams (ASCII)
+![flow diagrams](richard_flow_diagrams.png)
+
 
 Text-only views of the most common flow patterns:
 
@@ -273,6 +295,8 @@ Coordination and code review -> Other/uncategorized -> Coordination and code rev
 ```
 
 ## Prompt composition and specificity
+![prompt composition](richard_prompt_composition.png)
+
 
 Heuristic indicators of prompt structure and specificity:
 
@@ -294,6 +318,8 @@ Heuristic indicators of prompt structure and specificity:
 - Contains error/trace indicators: 385 (6.4%)
 
 ## Assistant response analysis
+![response analysis](richard_response_analysis.png)
+
 
 - Total assistant responses: 5593
 - Response length: median 103 words (p25 61, p75 161, p90 245)
@@ -336,6 +362,8 @@ Large change responses by dominant session category (top categories):
 | PR management/metadata  |              77 |           3.4% |
 
 ## Assistant failure modes and oversight signals
+![failure modes](richard_failure_modes.png)
+
 
 These counts capture explicit signals in assistant responses (self-reported uncertainty, inability, or incomplete
 execution).
@@ -352,6 +380,8 @@ Interpretation: these are lower-bound indicators of oversight or friction becaus
 in text. Actual misses are likely higher than these counts suggest.
 
 ## Category transitions within sessions
+![category transitions](richard_category_transitions.png)
+
 
 Most common transitions between prompt categories in multi-prompt sessions:
 
@@ -361,6 +391,8 @@ Most common transitions between prompt categories in multi-prompt sessions:
   howto_question (90), git_branch -> build_run (88)
 
 ## Temporal trends
+![temporal trends](richard_temporal_trends.png)
+
 
 Prompt and session volume by month:
 
@@ -373,6 +405,8 @@ Prompt and session volume by month:
 - Note: 2026 data currently covers January only, so year-over-year comparisons are not like-for-like.
 
 ## Lexical themes (filtered prompts only)
+![lexical themes](richard_lexical_themes.png)
+
 
 Lexical analysis was run on prompts <= 200 words (5707 prompts) to reduce skew from log dumps and large pasted outputs.
 
@@ -389,12 +423,16 @@ Top bigrams:
   (143), current branch (122), then run (122), cogames play (119), more concise (114)
 
 ## Tool and command mentions
+![tool mentions](richard_tool_mentions.png)
+
 
 Commands/tools referenced in prompts (keyword match):
 
 - git: 439, python: 363, uv: 344, gh: 65, wandb: 61, gt: 61, docker: 27, bazel: 12, tmux: 7, pip: 4, npm: 1
 
 ## Common prompt openers
+![prompt openers](richard_prompt_openers.png)
+
 
 Top first words across prompts (alphabetic only):
 
@@ -402,6 +440,8 @@ Top first words across prompts (alphabetic only):
   (80), lets (80)
 
 ## Observed prompt archetypes
+![archetypes](richard_archetypes.png)
+
 
 These describe common prompt shapes and the workflow intent behind them:
 
@@ -424,6 +464,8 @@ These describe common prompt shapes and the workflow intent behind them:
 - Tooling configuration prompts: set up linters, formatters, or CLI flags to keep workflows consistent and repeatable.
 
 ## Investigation patterns (more in-depth)
+![investigation patterns](richard_investigation_patterns.png)
+
 
 Common investigation flows that show up across sessions:
 
@@ -435,6 +477,8 @@ Common investigation flows that show up across sessions:
 - Summarize impact: provide a short explanation of the root cause, fix, and any follow-up work.
 
 ## Prompt templates that match my usage
+![prompt templates](richard_prompt_templates.png)
+
 
 - "Can you [task] in [file/path], then [run command], and summarize changes?"
 - "Please update [file] to [behavior], keep it concise, and run [lint/test]."
@@ -450,6 +494,8 @@ Common investigation flows that show up across sessions:
 - "Summarize what this block does and why it matters."
 
 ## Claude Code usage (Metta workspaces)
+![claude usage](richard_claude_usage.png)
+
 
 A small set of Claude Code sessions is present locally. This likely reflects partial retention or a reset/migration at
 some point; older sessions may not be available on disk.
@@ -486,6 +532,8 @@ as a partial slice rather than a full history. If older sessions existed, they a
 `~/.claude/projects` directories.
 
 ## Limitations
+![limitations](richard_limitations.png)
+
 
 - All categorizations are heuristic (keyword-based), so categories are directional rather than exact.
 - Some prompts include large log dumps or CI output, which can skew lexical counts even after filtering.
