@@ -110,6 +110,11 @@ class AOEConfig(HandlerConfig):
         description="If False, the AOE source is excluded from its own effect. "
         "If True, the AOE can affect the source object itself.",
     )
+    presence_deltas: dict[str, int] = Field(
+        default_factory=dict,
+        description="Resource deltas applied on enter (+) and exit (-). "
+        "Example: {'max_cargo': 2} adds 2 on enter, subtracts 2 on exit.",
+    )
 
 
 # Backwards compatibility alias

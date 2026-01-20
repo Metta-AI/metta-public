@@ -277,6 +277,14 @@ def _convert_aoes_to_aoe_configs(
         cpp_aoe.mobile = aoe.mobile
         cpp_aoe.effect_self = aoe.effect_self
 
+        # Convert presence_deltas: resource_name -> resource_id
+        if aoe.presence_deltas:
+            cpp_aoe.presence_deltas = {
+                resource_name_to_id[name]: delta
+                for name, delta in aoe.presence_deltas.items()
+                if name in resource_name_to_id
+            }
+
         # Convert filters
         for filter_config in aoe.filters:
             filter_type = getattr(filter_config, "filter_type", None)
