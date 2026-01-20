@@ -2931,7 +2931,7 @@ class PhaseExecutor:
 
         Strategy:
         1. Navigate to selected charger (chosen in phase_manager)
-        2. Use NOOP when adjacent to recharge
+        2. Move INTO charger to trigger +50 energy gain via onUse()
         3. Avoid chargers occupied by teammates
 
         Args:
@@ -2989,14 +2989,35 @@ class PhaseExecutor:
                                 break
 
             if charger_at_or_near_agent_in_obs:
-                # Charger visible at/near agent in observation - STAY PUT to recharge!
-                self._logger.debug("  🔋 RECHARGE: Charger visible in observation, using NOOP to recharge")
+                # Charger visible at/near agent in observation - MOVE INTO it to trigger onUse() for +50 energy!
+                obs_center = 5
+                for tok in obs.tokens:
+                    if tok.feature.name == "tag":
+                        tag_name = self.tag_names.get(tok.value, "").lower()
+                        if "charger" in tag_name:
+                            obs_row, obs_col = tok.location
+                            distance = abs(obs_row - obs_center) + abs(obs_col - obs_center)
+                            if distance <= 1:
+                                # Calculate direction to charger in observation
+                                if obs_row < obs_center:
+                                    direction = "north"
+                                elif obs_row > obs_center:
+                                    direction = "south"
+                                elif obs_col < obs_center:
+                                    direction = "west"
+                                else:
+                                    direction = "east"
+                                self._logger.info(f"  🔋 RECHARGE: Moving {direction} INTO charger to trigger +50 energy!")
+                                return self._make_move(state, obs, direction, "moving_into_charger_to_recharge")
+                # Fallback if charger parsing fails
+                self._logger.debug("  🔋 RECHARGE: Charger visible in observation but couldn't parse direction")
                 return "noop", "recharging_at_charger_obs"
             # Check if we're adjacent to charger (using potentially incorrect position estimate)
             elif self.station_finder.is_adjacent_to_station(current_pos, charger_pos):
-                # Use NOOP when adjacent to recharge
-                # The charger interaction happens automatically when adjacent
-                return "noop", "recharging_at_charger"
+                # Move INTO charger to trigger onUse() which gives +50 energy
+                self._logger.info(f"  🔋 RECHARGE: Adjacent to charger at {charger_pos}, moving INTO it to trigger +50 energy!")
+                action = move_into_cell(state, charger_pos)
+                return action.name, f"moving_into_charger_at_{charger_pos}"
             else:
                 # Navigate to charger
                 action_obj = self.pathfinding_manager.navigate_to_position(
