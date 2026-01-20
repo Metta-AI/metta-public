@@ -92,6 +92,10 @@ public:
   // Apply all mobile AOE effects (checks all mobile sources against all agents)
   void apply_mobile(const std::vector<Agent*>& agents);
 
+  // Process exits for fixed AOEs (call after all apply_fixed calls)
+  // Checks if any tracked agents have moved out of range
+  void process_fixed_exits();
+
   // Get number of fixed effect sources at a location (for testing/debugging)
   size_t fixed_effect_count_at(const GridLocation& loc) const;
 
@@ -137,6 +141,9 @@ private:
 
   // Track which targets are currently "inside" each AOE (in range AND passing filters)
   std::unordered_map<AOESource*, std::unordered_set<GridObject*>> _inside;
+
+  // Reverse lookup: which fixed AOEs is each target inside (for efficient exit detection)
+  std::unordered_map<GridObject*, std::unordered_set<AOESource*>> _target_fixed_inside;
 };
 
 }  // namespace mettagrid

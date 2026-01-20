@@ -116,11 +116,10 @@ def _convert_handlers(
                 tag_name = f"{filter_config.name}:{filter_config.value}"
                 cpp_filter = CppTagFilterConfig()
                 cpp_filter.entity = convert_entity_ref(filter_config.target)
-                # Look up proper tag ID, fall back to hash if not found
-                if tag_name in tag_name_to_id:
-                    cpp_filter.tag_id = tag_name_to_id[tag_name]
-                else:
-                    cpp_filter.tag_id = hash(tag_name) % (2**31)
+                # Look up proper tag ID
+                if tag_name not in tag_name_to_id:
+                    raise ValueError(f"Unknown tag '{tag_name}' in handler. Available: {sorted(tag_name_to_id.keys())}")
+                cpp_filter.tag_id = tag_name_to_id[tag_name]
                 cpp_handler.add_tag_filter(cpp_filter)
 
             elif filter_type == "near":
@@ -128,10 +127,15 @@ def _convert_handlers(
                 cpp_filter = CppNearFilterConfig()
                 cpp_filter.entity = convert_entity_ref(filter_config.target)
                 # Convert target_tag to tag ID
-                if filter_config.target_tag and filter_config.target_tag in tag_name_to_id:
+                if filter_config.target_tag:
+                    if filter_config.target_tag not in tag_name_to_id:
+                        raise ValueError(
+                            f"Unknown target_tag '{filter_config.target_tag}' in near filter. "
+                            f"Available: {sorted(tag_name_to_id.keys())}"
+                        )
                     cpp_filter.target_tag = tag_name_to_id[filter_config.target_tag]
                 else:
-                    cpp_filter.target_tag = hash(filter_config.target_tag) % (2**31) if filter_config.target_tag else 0
+                    cpp_filter.target_tag = 0
                 cpp_filter.range = filter_config.range
                 # Add inner filters
                 for inner_filter in filter_config.inner_filters:
@@ -159,11 +163,12 @@ def _convert_handlers(
                         tag_name = f"{inner_filter.name}:{inner_filter.value}"
                         inner_cpp = CppTagFilterConfig()
                         inner_cpp.entity = convert_entity_ref(inner_filter.target)
-                        # Look up proper tag ID, fall back to hash if not found
-                        if tag_name in tag_name_to_id:
-                            inner_cpp.tag_id = tag_name_to_id[tag_name]
-                        else:
-                            inner_cpp.tag_id = hash(tag_name) % (2**31)
+                        # Look up proper tag ID
+                        if tag_name not in tag_name_to_id:
+                            raise ValueError(
+                                f"Unknown tag '{tag_name}' in inner filter. Available: {sorted(tag_name_to_id.keys())}"
+                            )
+                        inner_cpp.tag_id = tag_name_to_id[tag_name]
                         cpp_filter.add_tag_filter(inner_cpp)
                     elif inner_type == "collective":
                         collective_name = inner_filter.collective
@@ -269,10 +274,14 @@ def _convert_aoes_to_aoe_configs(
     for aoe in aoes:
         cpp_aoe = CppAOEConfig()
         # Convert target_tag to tag ID
-        if aoe.target_tag and aoe.target_tag in tag_name_to_id:
+        if aoe.target_tag:
+            if aoe.target_tag not in tag_name_to_id:
+                raise ValueError(
+                    f"Unknown target_tag '{aoe.target_tag}' in AOE config. Available: {sorted(tag_name_to_id.keys())}"
+                )
             cpp_aoe.target_tag = tag_name_to_id[aoe.target_tag]
         else:
-            cpp_aoe.target_tag = hash(aoe.target_tag) % (2**31) if aoe.target_tag else 0
+            cpp_aoe.target_tag = 0
         cpp_aoe.range = aoe.range
         cpp_aoe.mobile = aoe.mobile
         cpp_aoe.effect_self = aoe.effect_self
@@ -317,20 +326,26 @@ def _convert_aoes_to_aoe_configs(
                 tag_name = f"{filter_config.name}:{filter_config.value}"
                 cpp_filter = CppTagFilterConfig()
                 cpp_filter.entity = convert_entity_ref(filter_config.target)
-                if tag_name in tag_name_to_id:
-                    cpp_filter.tag_id = tag_name_to_id[tag_name]
-                else:
-                    cpp_filter.tag_id = hash(tag_name) % (2**31)
+                if tag_name not in tag_name_to_id:
+                    raise ValueError(
+                        f"Unknown tag '{tag_name}' in AOE filter. Available: {sorted(tag_name_to_id.keys())}"
+                    )
+                cpp_filter.tag_id = tag_name_to_id[tag_name]
                 cpp_aoe.add_tag_filter(cpp_filter)
 
             elif filter_type == "near":
                 cpp_filter = CppNearFilterConfig()
                 cpp_filter.entity = convert_entity_ref(filter_config.target)
                 # Convert target_tag to tag ID
-                if filter_config.target_tag and filter_config.target_tag in tag_name_to_id:
+                if filter_config.target_tag:
+                    if filter_config.target_tag not in tag_name_to_id:
+                        raise ValueError(
+                            f"Unknown target_tag '{filter_config.target_tag}' in AOE near filter. "
+                            f"Available: {sorted(tag_name_to_id.keys())}"
+                        )
                     cpp_filter.target_tag = tag_name_to_id[filter_config.target_tag]
                 else:
-                    cpp_filter.target_tag = hash(filter_config.target_tag) % (2**31) if filter_config.target_tag else 0
+                    cpp_filter.target_tag = 0
                 cpp_filter.range = filter_config.range
                 for inner_filter in filter_config.inner_filters:
                     inner_type = getattr(inner_filter, "filter_type", None)
@@ -357,10 +372,12 @@ def _convert_aoes_to_aoe_configs(
                         tag_name = f"{inner_filter.name}:{inner_filter.value}"
                         inner_cpp = CppTagFilterConfig()
                         inner_cpp.entity = convert_entity_ref(inner_filter.target)
-                        if tag_name in tag_name_to_id:
-                            inner_cpp.tag_id = tag_name_to_id[tag_name]
-                        else:
-                            inner_cpp.tag_id = hash(tag_name) % (2**31)
+                        if tag_name not in tag_name_to_id:
+                            raise ValueError(
+                                f"Unknown tag '{tag_name}' in AOE inner filter. "
+                                f"Available: {sorted(tag_name_to_id.keys())}"
+                            )
+                        inner_cpp.tag_id = tag_name_to_id[tag_name]
                         cpp_filter.add_tag_filter(inner_cpp)
                     elif inner_type == "collective":
                         collective_name = inner_filter.collective
@@ -444,10 +461,11 @@ def _convert_events(
                 tag_name = f"{filter_config.name}:{filter_config.value}"
                 cpp_filter = CppTagFilterConfig()
                 cpp_filter.entity = convert_entity_ref(filter_config.target)
-                if tag_name in tag_name_to_id:
-                    cpp_filter.tag_id = tag_name_to_id[tag_name]
-                else:
-                    cpp_filter.tag_id = hash(tag_name) & 0x7FFFFFFF
+                if tag_name not in tag_name_to_id:
+                    raise ValueError(
+                        f"Unknown tag '{tag_name}' in event filter. Available: {sorted(tag_name_to_id.keys())}"
+                    )
+                cpp_filter.tag_id = tag_name_to_id[tag_name]
                 cpp_event.add_tag_filter(cpp_filter)
 
             elif filter_type == "resource":
@@ -486,10 +504,15 @@ def _convert_events(
                 cpp_filter = CppNearFilterConfig()
                 cpp_filter.entity = convert_entity_ref(filter_config.target)
                 # Convert target_tag to tag ID
-                if filter_config.target_tag and filter_config.target_tag in tag_name_to_id:
+                if filter_config.target_tag:
+                    if filter_config.target_tag not in tag_name_to_id:
+                        raise ValueError(
+                            f"Unknown target_tag '{filter_config.target_tag}' in event near filter. "
+                            f"Available: {sorted(tag_name_to_id.keys())}"
+                        )
                     cpp_filter.target_tag = tag_name_to_id[filter_config.target_tag]
                 else:
-                    cpp_filter.target_tag = hash(filter_config.target_tag) % (2**31) if filter_config.target_tag else 0
+                    cpp_filter.target_tag = 0
                 cpp_filter.range = filter_config.range
                 # Add inner filters
                 for inner_filter in filter_config.inner_filters:
@@ -517,10 +540,12 @@ def _convert_events(
                         tag_name = f"{inner_filter.name}:{inner_filter.value}"
                         inner_cpp = CppTagFilterConfig()
                         inner_cpp.entity = convert_entity_ref(inner_filter.target)
-                        if tag_name in tag_name_to_id:
-                            inner_cpp.tag_id = tag_name_to_id[tag_name]
-                        else:
-                            inner_cpp.tag_id = hash(tag_name) % (2**31)
+                        if tag_name not in tag_name_to_id:
+                            raise ValueError(
+                                f"Unknown tag '{tag_name}' in event inner filter. "
+                                f"Available: {sorted(tag_name_to_id.keys())}"
+                            )
+                        inner_cpp.tag_id = tag_name_to_id[tag_name]
                         cpp_filter.add_tag_filter(inner_cpp)
                     elif inner_type == "collective":
                         collective_name = inner_filter.collective

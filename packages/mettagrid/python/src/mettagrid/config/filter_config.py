@@ -208,7 +208,7 @@ def actorHas(resources: dict[str, int]) -> ResourceFilter:
     return ResourceFilter(target=HandlerTarget.ACTOR, resources=resources)
 
 
-def TargetHas(resources: dict[str, int]) -> ResourceFilter:
+def targetHas(resources: dict[str, int]) -> ResourceFilter:
     """Filter: target has at least the specified resources."""
     return ResourceFilter(target=HandlerTarget.TARGET, resources=resources)
 
@@ -305,7 +305,7 @@ __all__ = [
     "isAlignedToActor",
     "isNotAlignedToActor",
     "actorHas",
-    "TargetHas",
+    "targetHas",
     "ActorCollectiveHas",
     "TargetCollectiveHas",
     "hasTag",

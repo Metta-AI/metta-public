@@ -527,8 +527,11 @@ proc getAoeRange(typeName: string): int =
   return maxRange
 
 proc shouldShowAOEForObject(obj: Entity): bool =
-  ## Check if AOE should be shown for this object based on enabled collectives.
+  ## Check if AOE should be shown for this object based on enabled collectives and agent setting.
   if settings.aoeEnabledCollectives.len == 0:
+    return false
+  # Check if agent AOEs are disabled.
+  if obj.isAgent and not settings.showAgentAOE:
     return false
   # Check if this object's collective is in the enabled set.
   if obj.collectiveId < 0:

@@ -254,6 +254,11 @@ void AOETracker::unregister_fixed(GridObject& source) {
     if (inside_it != _inside.end()) {
       for (auto* target : inside_it->second) {
         aoe_source->apply_presence_deltas(target, -1);
+        // Also clean up the reverse lookup
+        auto target_it = _target_fixed_inside.find(target);
+        if (target_it != _target_fixed_inside.end()) {
+          target_it->second.erase(aoe_source.get());
+        }
       }
       _inside.erase(inside_it);
     }
@@ -282,34 +287,59 @@ void AOETracker::unregister_mobile(GridObject& source) {
 }
 
 void AOETracker::apply_fixed(GridObject& target) {
+  // Get the set of fixed AOEs the target was previously inside
+  auto& prev_inside = _target_fixed_inside[&target];
+
+  // Build set of AOEs at current cell for O(1) lookup
+  std::unordered_set<AOESource*> current_cell_set;
   auto cell_it = _cell_effects.find(target.location);
-  if (cell_it == _cell_effects.end()) {
-    return;
+  if (cell_it != _cell_effects.end()) {
+    for (const auto& aoe : cell_it->second) {
+      current_cell_set.insert(aoe.get());
+    }
   }
 
-  for (const auto& aoe_source : cell_it->second) {
-    // Skip if target is the source and effect_self is false
-    if (!aoe_source->config.effect_self && aoe_source->source == &target) {
-      continue;
-    }
-
-    bool now_inside = aoe_source->passes_filters(&target);
-    auto& inside_set = _inside[aoe_source.get()];
-    bool was_inside = inside_set.contains(&target);
-
-    if (now_inside && !was_inside) {
-      // Enter event
-      inside_set.insert(&target);
-      aoe_source->apply_presence_deltas(&target, +1);
-    } else if (!now_inside && was_inside) {
-      // Exit event
-      inside_set.erase(&target);
+  // Process exits for AOEs that were inside but are not at current cell
+  // (target moved out of range)
+  for (auto it = prev_inside.begin(); it != prev_inside.end();) {
+    AOESource* aoe_source = *it;
+    if (current_cell_set.find(aoe_source) == current_cell_set.end()) {
+      // AOE was inside but is not at current cell - target moved out of range
+      _inside[aoe_source].erase(&target);
       aoe_source->apply_presence_deltas(&target, -1);
+      it = prev_inside.erase(it);
+    } else {
+      ++it;
     }
+  }
 
-    // Apply tick mutations if inside and has mutations
-    if (now_inside && aoe_source->has_mutations()) {
-      aoe_source->try_apply(&target);
+  // Process AOEs at current cell
+  if (cell_it != _cell_effects.end()) {
+    for (const auto& aoe_source : cell_it->second) {
+      // Skip if target is the source and effect_self is false
+      if (!aoe_source->config.effect_self && aoe_source->source == &target) {
+        continue;
+      }
+
+      bool now_passes = aoe_source->passes_filters(&target);
+      bool was_in = prev_inside.contains(aoe_source.get());
+
+      if (now_passes && !was_in) {
+        // Enter event
+        _inside[aoe_source.get()].insert(&target);
+        aoe_source->apply_presence_deltas(&target, +1);
+        prev_inside.insert(aoe_source.get());
+      } else if (!now_passes && was_in) {
+        // Exit event (filter no longer passes)
+        _inside[aoe_source.get()].erase(&target);
+        aoe_source->apply_presence_deltas(&target, -1);
+        prev_inside.erase(aoe_source.get());
+      }
+
+      // Apply tick mutations if inside and has mutations
+      if (now_passes && aoe_source->has_mutations()) {
+        aoe_source->try_apply(&target);
+      }
     }
   }
 }
@@ -318,6 +348,11 @@ bool AOETracker::in_range(const GridLocation& source_loc, const GridLocation& ta
   int dr = std::abs(static_cast<int>(source_loc.r) - static_cast<int>(target_loc.r));
   int dc = std::abs(static_cast<int>(source_loc.c) - static_cast<int>(target_loc.c));
   return std::max(dr, dc) <= range;
+}
+
+void AOETracker::process_fixed_exits() {
+  // No-op: exits are now handled efficiently in apply_fixed() using the
+  // _target_fixed_inside reverse lookup to detect when targets move out of range
 }
 
 void AOETracker::apply_mobile(const std::vector<Agent*>& agents) {

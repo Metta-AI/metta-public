@@ -551,6 +551,9 @@ void MettaGrid::_step() {
     _aoe_tracker->apply_fixed(*agent);
   }
 
+  // Process exits for fixed AOEs (agents that moved out of range)
+  _aoe_tracker->process_fixed_exits();
+
   // Apply mobile AOE effects (sources checked against all agents)
   _aoe_tracker->apply_mobile(_agents);
 

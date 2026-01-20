@@ -8,8 +8,6 @@ These tests verify that:
 5. Mobile AOEs on agents work correctly
 """
 
-import pytest
-
 from mettagrid.config.handler_config import (
     AlignmentCondition,
     AlignmentFilter,
@@ -633,7 +631,6 @@ class TestAOEPresenceDeltas:
         max_cargo_tick2 = sim.agent(0).inventory.get("max_cargo", 0)
         assert max_cargo_tick2 == 15, f"On subsequent ticks, max_cargo should stay 15, got {max_cargo_tick2}"
 
-    @pytest.mark.xfail(reason="Fixed AOE exit tracking not yet implemented")
     def test_presence_delta_removed_on_exit(self):
         """Test that presence_deltas are reversed when agent exits AOE."""
         cfg = MettaGridConfig.EmptyRoom(num_agents=1, with_walls=True).with_ascii_map(

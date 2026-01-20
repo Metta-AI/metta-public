@@ -329,7 +329,7 @@ class CogsGuardMission(Config):
 
         gear = COGSGUARD_GEAR
         elements = COGSGUARD_ELEMENTS
-        resources_list = ["energy", "heart", "hp", "influence", *elements, *gear]
+        resources_list = ["energy", "heart", "hp", "influence", "cargo_support", *elements, *gear]
         vibe_names = [vibe.name for vibe in COGSGUARD_VIBES]
 
         extractor_objects = {

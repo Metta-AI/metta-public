@@ -25,6 +25,7 @@ type
     showObservations* = -1
     lockFocus* = false
     aoeEnabledCollectives*: HashSet[int]  ## Set of collective IDs to show AOE for. -1 = unaligned.
+    showAgentAOE* = true  ## Whether to show AOE overlays for agents.
 
   PlayMode* = enum
     Historical

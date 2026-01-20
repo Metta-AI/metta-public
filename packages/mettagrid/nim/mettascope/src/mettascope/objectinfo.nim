@@ -46,11 +46,15 @@ proc parseInventoryLimits(mgConfig: JsonNode): seq[ResourceLimitGroup] =
   let limits = invConfig["limits"]
   for groupName, groupConfig in limits.pairs:
     var group = ResourceLimitGroup(name: groupName, maxLimit: 65535)
-    if "min_limit" in groupConfig:
+    if "min" in groupConfig:
+      group.minLimit = groupConfig["min"].getInt
+    elif "min_limit" in groupConfig:
       group.minLimit = groupConfig["min_limit"].getInt
     elif "limit" in groupConfig:
       group.minLimit = groupConfig["limit"].getInt
-    if "max_limit" in groupConfig:
+    if "max" in groupConfig:
+      group.maxLimit = groupConfig["max"].getInt
+    elif "max_limit" in groupConfig:
       group.maxLimit = groupConfig["max_limit"].getInt
     if "resources" in groupConfig:
       for r in groupConfig["resources"]:

@@ -3,6 +3,12 @@ from __future__ import annotations
 from pydantic import Field
 
 from mettagrid.base_config import Config
+from mettagrid.config.handler_config import (
+    AOEConfig,
+    actorHas,
+    targetHas,
+    typeTag,
+)
 from mettagrid.config.mettagrid_config import (
     AgentConfig,
     InventoryConfig,
@@ -24,7 +30,7 @@ class CogConfig(Config):
     # Inventory modifiers by gear type
     hp_modifiers: dict[str, int] = Field(default_factory=lambda: {"scout": 400, "scrambler": 200})
     energy_modifiers: dict[str, int] = Field(default_factory=lambda: {"scout": 100})
-    cargo_modifiers: dict[str, int] = Field(default_factory=lambda: {"miner": 40})
+    cargo_modifiers: dict[str, int] = Field(default_factory=lambda: {"miner": 40, "cargo_support": 40})
     influence_modifiers: dict[str, int] = Field(default_factory=lambda: {"aligner": 20})
 
     # Initial inventory
@@ -41,8 +47,22 @@ class CogConfig(Config):
 
     def agent_config(self, gear: list[str], elements: list[str]) -> AgentConfig:
         """Create an AgentConfig for this cog configuration."""
+        # Miner AOE: nearby miners get +1 cargo_support (used as cargo modifier)
+        miner_aoe = AOEConfig(
+            target_tag=typeTag("agent"),  # Select agents from TagIndex
+            range=2,
+            mobile=True,
+            effect_self=False,  # Don't boost self
+            filters=[
+                actorHas({"miner": 1}),
+                targetHas({"miner": 1}),
+            ],
+            presence_deltas={"cargo_support": 1},  # +1 on enter, -1 on exit
+        )
+
         return AgentConfig(
             collective="cogs",
+            aoes=[miner_aoe],
             inventory=InventoryConfig(
                 limits={
                     "hp": ResourceLimitsConfig(min=self.hp_limit, resources=["hp"], modifiers=self.hp_modifiers),

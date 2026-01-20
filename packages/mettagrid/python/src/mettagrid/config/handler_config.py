@@ -26,12 +26,12 @@ from mettagrid.config.filter_config import (
     HandlerTarget,
     ResourceFilter,
     TargetCollectiveHas,
-    TargetHas,
     VibeFilter,
     actorHas,
     isAlignedTo,
     isAlignedToActor,
     isNotAlignedToActor,
+    targetHas,
     typeTag,
 )
 
@@ -180,7 +180,7 @@ __all__ = [
     "isAlignedTo",
     "isNotAlignedToActor",
     "actorHas",
-    "TargetHas",
+    "targetHas",
     "ActorCollectiveHas",
     "TargetCollectiveHas",
     "typeTag",

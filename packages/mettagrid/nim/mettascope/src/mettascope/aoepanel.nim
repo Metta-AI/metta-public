@@ -133,4 +133,10 @@ proc drawAoePanel*(panel: Panel, frameId: string, contentPos: Vec2, contentSize:
       button("None"):
         settings.aoeEnabledCollectives.clear()
         viewStateChanged = true
+    # Add toggle for agent AOEs.
+    sk.advance(vec2(0, 12))
+    let agentColor = color(0.5, 0.5, 1.0, 0.4)  # Blue for agents.
+    if drawAoeToggle("Agents", settings.showAgentAOE, agentColor):
+      settings.showAgentAOE = not settings.showAgentAOE
+      viewStateChanged = true
 

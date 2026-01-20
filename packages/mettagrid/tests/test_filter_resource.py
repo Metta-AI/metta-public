@@ -3,7 +3,7 @@
 
 Tests ResourceFilter variants:
 - actorHas: actor has required resources
-- TargetHas: target has required resources
+- targetHas: target has required resources
 - ActorCollectiveHas: actor's collective has resources
 - TargetCollectiveHas: target's collective has resources
 """
@@ -14,9 +14,9 @@ from mettagrid.config.event_config import EventConfig
 from mettagrid.config.filter_config import (
     ActorCollectiveHas,
     TargetCollectiveHas,
-    TargetHas,
     actorHas,
     isA,
+    targetHas,
     typeTag,
 )
 from mettagrid.config.handler_config import AOEConfig
@@ -140,17 +140,17 @@ class TestactorHasFilter:
         assert sim.agent(1).inventory.get("energy", 0) == 10, "With power, AOE should activate"
 
 
-class TestTargetHasFilter:
-    """Test TargetHas filter - checks if target has required resources."""
+class TesttargetHasFilter:
+    """Test targetHas filter - checks if target has required resources."""
 
     def test_target_has_filter_configuration(self):
-        """Test TargetHas filter can be configured correctly."""
-        f = TargetHas({"gold": 50})
+        """Test targetHas filter can be configured correctly."""
+        f = targetHas({"gold": 50})
         assert f.filter_type == "resource"
         assert f.resources == {"gold": 50}
 
     def test_event_with_target_has_filter_on_agents(self):
-        """Event with TargetHas filter works on agents with resources."""
+        """Event with targetHas filter works on agents with resources."""
         cfg = make_config(
             [
                 ["#", "#", "#", "#", "#"],
@@ -197,7 +197,7 @@ class TestTargetHasFilter:
                 name="boost_rich_agents",
                 target_tag=typeTag("agent"),
                 timesteps=[3],
-                filters=[isA("agent"), TargetHas({"gold": 50})],
+                filters=[isA("agent"), targetHas({"gold": 50})],
                 mutations=[updateTarget(deltas={"energy": 100})],
                 max_targets=0,
             ),
