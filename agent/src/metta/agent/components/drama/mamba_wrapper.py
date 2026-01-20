@@ -4,25 +4,26 @@ import copy
 import math
 from dataclasses import dataclass, field
 from functools import partial
+from typing import Optional, cast
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from einops import repeat
-from mamba_ssm.modules.block import Block
-from mamba_ssm.modules.mamba2 import Mamba2
-from mamba_ssm.modules.mha import MHA
+from mamba_ssm.modules.block import Block  # pyright: ignore[reportMissingImports]
+from mamba_ssm.modules.mamba2 import Mamba2  # pyright: ignore[reportMissingImports]
+from mamba_ssm.modules.mha import MHA  # pyright: ignore[reportMissingImports]
 
 try:
     from mamba_ssm.modules.mlp import MLP  # type: ignore[attr-defined]
 except ImportError:  # pragma: no cover - compatibility with newer mamba-ssm releases
     from mamba_ssm.modules.mlp import GatedMLP as MLP  # type: ignore[attr-defined]
-from mamba_ssm.ops.triton.layer_norm import (
+from mamba_ssm.ops.triton.layer_norm import (  # pyright: ignore[reportMissingImports]
     RMSNorm,
     layer_norm_fn,
     rms_norm_fn,
 )
-from mamba_ssm.utils.generation import GenerationMixin
+from mamba_ssm.utils.generation import GenerationMixin  # pyright: ignore[reportMissingImports]
 
 
 @dataclass
@@ -32,10 +33,10 @@ class MambaConfig:
     d_intermediate: int
     stoch_dim: int
     action_dim: int
-    ssm_cfg: dict = field(default_factory=dict)
-    attn_layer_idx: list[int] = field(default_factory=list)
-    attn_cfg: dict = field(default_factory=dict)
-    pff_cfg: dict = field(default_factory=dict)
+    ssm_cfg: Optional[dict] = field(default_factory=dict)
+    attn_layer_idx: Optional[list[int]] = field(default_factory=list)
+    attn_cfg: Optional[dict] = field(default_factory=dict)
+    pff_cfg: Optional[dict] = field(default_factory=dict)
     dropout_p: float = 0.0
     rms_norm: bool = True
     residual_in_fp32: bool = True
@@ -127,7 +128,7 @@ def _init_weights(
 
 class PositionalEncoding1D(nn.Module):
     def __init__(self, max_length: int, embed_dim: int, device=None, dtype=None):
-        factory_kwargs = {"device": device, "dtype": dtype}
+        factory_kwargs = {"device": device, "dtype": dtype, "norm_type": None}
         super().__init__()
         self.max_length = max_length
         self.embed_dim = embed_dim
@@ -171,7 +172,7 @@ class MixerModel(nn.Module):
         device=None,
         dtype=None,
     ) -> None:
-        factory_kwargs = {"device": device, "dtype": dtype}
+        factory_kwargs = {"device": device, "dtype": dtype, "elementwise_affine": None}
         super().__init__()
         self.residual_in_fp32 = residual_in_fp32
 
@@ -235,7 +236,7 @@ class MixerModel(nn.Module):
 
     def allocate_inference_cache(self, batch_size, max_seqlen, dtype=None, **kwargs):
         return {
-            i: layer.allocate_inference_cache(batch_size, max_seqlen, dtype=dtype, **kwargs)
+            i: cast(nn.Module, layer.allocate_inference_cache)(batch_size, max_seqlen, dtype=dtype, **kwargs)
             for i, layer in enumerate(self.layers)
         }
 
@@ -293,7 +294,7 @@ class MambaWrapperModel(nn.Module, GenerationMixin):
         rms_norm = config.rms_norm
         residual_in_fp32 = config.residual_in_fp32
         fused_add_norm = config.fused_add_norm
-        factory_kwargs = {"device": device, "dtype": dtype}
+        factory_kwargs = {"device": device, "dtype": dtype, "norm_epsilon": None}
 
         super().__init__()
         self.backbone = MixerModel(

@@ -194,6 +194,8 @@ _CHECK_PYRIGHT_PACKAGES = [
     "app_backend",
     "packages/mettagrid/python/src",  # mettagrid/tests is not type-safe yet
     "common",
+    "metta/gridworks",
+    "agent",
 ]
 
 

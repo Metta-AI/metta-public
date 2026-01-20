@@ -54,7 +54,7 @@ def make_configs_router() -> APIRouter:
 
     def config_to_map_builder_by_name(cfg: Config | list[Config] | dict[str, Config], name: str) -> MapBuilderConfig:
         if isinstance(cfg, EvaluateTool):
-            return config_to_map_builder_by_name(list(cfg.simulations), name)
+            return config_to_map_builder_by_name(list(*cfg.simulations), name)
 
         if isinstance(cfg, (ReplayTool, PlayTool)):
             return config_to_map_builder_by_name(cfg.sim, name)

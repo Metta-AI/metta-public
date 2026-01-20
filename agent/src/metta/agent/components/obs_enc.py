@@ -126,7 +126,7 @@ class ObsLatentAttn(nn.Module):
         self.k_proj = nn.Linear(self._feat_dim, self._qk_dim, bias=False)
         self.v_proj = nn.Linear(self._feat_dim, self._v_dim, bias=False)
 
-        self.layers = nn.ModuleList([])
+        self.layers = list[nn.ModuleDict]([])
         for _ in range(self._num_layers):
             self.layers.append(
                 nn.ModuleDict(
@@ -250,7 +250,7 @@ class ObsPerceiverLatent(nn.Module):
         self.k_proj = nn.Linear(self._feat_dim, self._latent_dim, bias=False)
         self.v_proj = nn.Linear(self._feat_dim, self._latent_dim, bias=False)
 
-        self.layers = nn.ModuleList([])
+        self.layers = list[nn.ModuleDict]([])
         for _ in range(self._num_layers):
             self.layers.append(
                 nn.ModuleDict(
@@ -383,6 +383,8 @@ class ObsSelfAttn(nn.Module):
             if self._use_cls_token:
                 cls_pad = torch.zeros(key_mask.shape[0], 1, device=key_mask.device, dtype=torch.bool)
                 key_mask = torch.cat([cls_pad, key_mask], dim=1)
+
+            assert x_features.dtype is not None
             mask_value = -torch.finfo(x_features.dtype).max
             attn_bias = einops.rearrange(key_mask, "b m -> b 1 1 m").to(x_features.dtype) * mask_value
 

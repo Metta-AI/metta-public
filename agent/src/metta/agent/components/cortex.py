@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Collection, Dict, Hashable, Iterable, List, Optional, Tuple
 
 import optree
 import torch
@@ -10,6 +10,7 @@ from cortex.config import CortexStackConfig
 from cortex.factory import build_cortex
 from cortex.stacks import CortexStack
 from einops import rearrange
+from optree import PyTree, PyTreeSpec
 from pydantic import ConfigDict, model_validator
 from tensordict import TensorDict, TensorDictBase
 from torchrl.data import Composite, UnboundedDiscrete
@@ -22,7 +23,8 @@ logger = logging.getLogger(__name__)
 FlatKey = str
 
 
-def _td_flatten(td: TensorDictBase) -> Tuple[Iterable[Any], tuple]:
+def _td_flatten(col: Collection[Any]) -> Tuple[Iterable[Any], tuple]:
+    td = TensorDict.from_list(col)
     keys = tuple(td.keys())
     children = [td.get(k) for k in keys]
     meta = (
@@ -34,7 +36,10 @@ def _td_flatten(td: TensorDictBase) -> Tuple[Iterable[Any], tuple]:
     return children, meta
 
 
-def _td_unflatten(meta: tuple, children: Iterable[Any]) -> TensorDict:
+def _td_unflatten(meta: Hashable, children: Iterable[Any]) -> TensorDict:
+    if not isinstance(meta, tuple) or len(meta) != 4:
+        raise ValueError("Expected 4-tuple metadata for TensorDict pytree node")
+
     keys, _meta_batch_size, _meta_device, td_type = meta
     children_list = list(children)
     data = {k: c for k, c in zip(keys, children_list, strict=False)}
@@ -149,7 +154,7 @@ class CortexTD(nn.Module):
         self.out_features: Optional[int] = config.out_features
         self.key_prefix: str = config.key_prefix
 
-        self._state_treedef: Optional[Any] = None
+        self._state_treedef: Optional[PyTreeSpec] = None
         self._leaf_shapes: List[Tuple[int, ...]] = []
 
         layers: List[nn.Module] = []
@@ -169,7 +174,7 @@ class CortexTD(nn.Module):
         self._rollout_current_state: Optional[TensorDict] = None
         self._rollout_current_env_ids: Optional[torch.Tensor] = None
 
-    def initialize_to_environment(self, _policy_env_info: Any, device: torch.device) -> Optional[str]:
+    def initialize_to_environment(self, _policy_env_info: Any, _device: torch.device) -> Optional[str]:
         return None
 
     def _init_template_if_needed(self, *, B: int, device: torch.device, dtype: torch.dtype) -> None:
@@ -206,7 +211,7 @@ class CortexTD(nn.Module):
             return self._compute_dtype
         return self._storage_dtype if hasattr(self, "_storage_dtype") else caller_dtype
 
-    def _cast_state_dtype(self, state: TensorDictBase, dtype: torch.dtype) -> TensorDict:
+    def _cast_state_dtype(self, state: TensorDictBase, dtype: torch.dtype) -> PyTree[torch.Tensor]:
         leaves, treedef = optree.tree_flatten(state, namespace="torch")
         casted: List[Any] = []
         for leaf in leaves:
@@ -216,6 +221,9 @@ class CortexTD(nn.Module):
     @torch._dynamo.disable
     def forward(self, td: TensorDict) -> TensorDict:  # type: ignore[override]
         x = td[self.in_key]
+
+        assert x.device is not None
+        assert x.dtype is not None
 
         device = x.device
         storage_dtype = self._storage_dtype
@@ -266,7 +274,7 @@ class CortexTD(nn.Module):
 
             x_step = x.view(B, -1) if x.dtype is compute_dtype else x.view(B, -1).to(compute_dtype)
             y, state_next = self.stack.step(x_step, state_prev, resets=resets)
-            self._rollout_current_state = (
+            self._rollout_current_state = TensorDict.from_pytree(
                 self._cast_state_dtype(state_next, storage_dtype) if isinstance(state_next, TensorDict) else state_next
             )
             y = self._out(y)
@@ -373,7 +381,7 @@ class CortexTD(nn.Module):
         B: int,
         device: torch.device,
         dtype: torch.dtype,
-    ) -> TensorDict:
+    ) -> PyTree[torch.Tensor]:
         if self._state_treedef is None:
             return TensorDict({}, batch_size=[B], device=device)
 
@@ -419,12 +427,13 @@ class CortexTD(nn.Module):
         for leaf, dest in zip(leaves, store, strict=False):
             dest.index_copy_(0, slot_ids, leaf.to(dtype=dest.dtype).detach())
 
-    def _select_state_rows(self, state: TensorDictBase, idx: torch.Tensor) -> TensorDict:
+    def _select_state_rows(self, state: TensorDictBase, idx: torch.Tensor) -> PyTree[torch.Tensor]:
         """Return state with each tensor leaf indexed by given rows."""
         if idx.dim() != 1:
             idx = idx.reshape(-1)
         leaves, _ = optree.tree_flatten(state, namespace="torch")
         sel_leaves: List[torch.Tensor] = [leaf.index_select(0, idx) for leaf in leaves]
+        assert self._state_treedef is not None
         return optree.tree_unflatten(self._state_treedef, sel_leaves)
 
     def _flush_rollout_current_to_store(self) -> None:
@@ -450,8 +459,8 @@ class CortexTD(nn.Module):
 
         self._flush_rollout_current_to_store()
         slots = self._map_ids_to_slots(env_ids_long, self._rollout_id2slot, create_missing=False)
-        state_prev = self._gather_state_by_slots_list(
-            slots, store=self._rollout_store_leaves, B=B, device=device, dtype=dtype
+        state_prev = TensorDict.from_pytree(
+            self._gather_state_by_slots_list(slots, store=self._rollout_store_leaves, B=B, device=device, dtype=dtype)
         )
         self._rollout_current_state = state_prev
         self._rollout_current_env_ids = env_ids_long.detach().clone()

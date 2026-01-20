@@ -50,6 +50,8 @@ class PolicyArchitecture(Config):
     # a separate component that optionally accepts actions and process logits into log probs, entropy, etc.
     action_probs_config: ComponentConfig
 
+    critic_quantiles: Optional[int] = None
+
     def make_policy(self, policy_env_info: PolicyEnvInterface) -> "Policy":
         """Create an agent instance from configuration."""
         AgentClass = load_symbol(self.class_path)

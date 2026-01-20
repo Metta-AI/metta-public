@@ -10,14 +10,14 @@ from tensordict.nn import TensorDictSequential
 from torch.nn.parameter import UninitializedParameter
 from torchrl.data import Composite, UnboundedDiscrete
 
-from metta.agent.policy import Policy
+from metta.agent.policy import Policy, PolicyArchitecture
 from mettagrid.base_config import Config
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
 
 logger = logging.getLogger("metta_agent")
 
 
-def log_on_master_with_level(log_level: str | int, *args, **argv) -> None:
+def log_on_master_with_level(log_level: int, *args, **argv) -> None:
     if not torch.distributed.is_initialized() or torch.distributed.get_rank() == 0:
         logger.log(log_level, *args, **argv)
 
@@ -28,16 +28,17 @@ log_on_master = partial(log_on_master_with_level, logging.INFO)
 class PolicyAutoBuilder(Policy):
     """Generic policy builder for use with configs."""
 
-    def __init__(self, policy_env_info: PolicyEnvInterface, config: Config | None = None):
+    def __init__(self, policy_env_info: PolicyEnvInterface, config: PolicyArchitecture[Config] | None = None):
         super().__init__(policy_env_info)
         self.config = config
 
         self.components = OrderedDict()
-        for component_config in self.config.components:
-            name = component_config.name
-            self.components[name] = component_config.make_component(policy_env_info)
+        if self.config is not None:
+            for component_config in self.config.components:
+                name = component_config.name
+                self.components[name] = component_config.make_component(policy_env_info)
+            self.action_probs = self.config.action_probs_config.make_component()
 
-        self.action_probs = self.config.action_probs_config.make_component()
         self._sequential_network = TensorDictSequential(self.components, inplace=True)
         self._sdpa_context = ExitStack()
 
@@ -70,7 +71,9 @@ class PolicyAutoBuilder(Policy):
             if hasattr(value, "initialize_to_environment"):
                 logs.append(value.initialize_to_environment(policy_env_info, device))
         if hasattr(self, "action_probs"):
-            if hasattr(self.action_probs, "initialize_to_environment"):
+            if hasattr(self.action_probs, "initialize_to_environment") and isinstance(
+                self.action_probs.initialize_to_environment, torch.nn.Module
+            ):
                 self.action_probs.initialize_to_environment(policy_env_info, device)
 
         for log in logs:
@@ -85,7 +88,8 @@ class PolicyAutoBuilder(Policy):
 
         nn_attention = getattr(torch.nn, "attention", None)
         sdpa_kernel = getattr(nn_attention, "sdpa_kernel", None)
-        if callable(sdpa_kernel):
+
+        if sdpa_kernel is not None and nn_attention is not None:
             configured = self._enter_sdp_context(
                 sdpa_kernel,
                 backends=[
