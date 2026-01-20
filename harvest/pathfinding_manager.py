@@ -161,20 +161,11 @@ class PathfindingManager:
 
         current_pos = (state.row, state.col)
 
-        # Path is valid if:
-        # 1. We're on the path, OR
-        # 2. We're adjacent to any position on the path (allows for minor deviations), OR
-        # 3. We're within 1 step of the path start (tightened from 2 for better accuracy)
-        # Reduced tolerance from 2 to 1 to prevent using stale paths
-        # when position drifts due to dead reckoning errors
+        # Path is valid if we're on the path
+        # Don't try to reuse cached paths when position drifts - force fresh pathfinding
+        # This ensures pathfinding uses current map state with recently discovered obstacles
         if current_pos in state.nav.cached_path:
             return True
-
-        # Check if immediately adjacent to path start
-        for path_pos in state.nav.cached_path[:2]:  # Check first 2 steps of path only
-            manhattan = abs(path_pos[0] - current_pos[0]) + abs(path_pos[1] - current_pos[1])
-            if manhattan <= 1:  # Immediately adjacent only (tightened from 2)
-                return True
 
         return False
 

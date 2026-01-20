@@ -2186,8 +2186,22 @@ class PhaseExecutor:
                 # Manhattan distance underestimates actual path length by ~30-50%
                 estimated_steps = int(distance * 1.5) + 5  # 1.5x distance + 5 step buffer
 
+                # CHECK ENERGY: Don't claim if we won't have enough energy to reach it
+                # We need: current_energy - estimated_steps >= recharge_threshold + 5 (safety margin)
+                current_energy = state.energy
+                recharge_threshold = state.mission_profile.recharge_low if state.mission_profile else 30
+                energy_needed = estimated_steps + 5  # +5 safety margin
+                energy_available = current_energy - recharge_threshold
+
+                if energy_available < energy_needed:
+                    # Not enough energy to reach this extractor - skip it and explore/recharge
+                    self._logger.warning(
+                        f"  ⚡ INSUFFICIENT ENERGY: Need {energy_needed} but only have {energy_available} available "
+                        f"(current={current_energy}, threshold={recharge_threshold}). Skipping {closest.resource_type} at {closest.position}"
+                    )
+                    pass  # Fall through to exploration logic
                 # Claim the extractor
-                if self.team_coordinator.claim_extractor(
+                elif self.team_coordinator.claim_extractor(
                     state, closest.position, closest.resource_type, estimated_steps
                 ):
                     # New claim - reset navigation failure counter
