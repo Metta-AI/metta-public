@@ -1,7 +1,7 @@
 # Richard Higgins - Workspace-agnostic slash commands
 
-This file consolidates common slash-command patterns observed across multiple Metta workspaces into a single, reusable
-set of workspace-agnostic commands.
+This file consolidates common slash-command patterns observed across multiple workspaces (including Metta and
+tribal-village) into a single, reusable set of workspace-agnostic commands.
 
 ## Commands
 
@@ -31,6 +31,16 @@ Steps:
 - inspect conflict markers
 - keep upstream structure while preserving branch intent
 Output: resolved files + short rationale.
+
+### /sync-main
+Purpose: commit local changes, sync with main, resolve conflicts, and push the branch.
+Inputs: commit_message (optional), base_branch=main (default).
+Steps:
+- git status and summarize changes
+- git add/commit (if requested)
+- git fetch origin and merge/rebase from origin/main
+- resolve conflicts and push branch
+Output: summary of sync steps + any conflicts resolved.
 
 ### /lint-fix
 Purpose: run lint autofix and address remaining issues.
