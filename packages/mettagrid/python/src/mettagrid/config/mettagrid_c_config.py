@@ -279,11 +279,13 @@ def _convert_aoes_to_aoe_configs(
 
         # Convert presence_deltas: resource_name -> resource_id
         if aoe.presence_deltas:
-            cpp_aoe.presence_deltas = {
-                resource_name_to_id[name]: delta
-                for name, delta in aoe.presence_deltas.items()
-                if name in resource_name_to_id
-            }
+            for name in aoe.presence_deltas:
+                if name not in resource_name_to_id:
+                    raise ValueError(
+                        f"Unknown resource '{name}' in AOE presence_deltas. "
+                        f"Add it to resource_names in GameConfig. Known resources: {list(resource_name_to_id.keys())}"
+                    )
+            cpp_aoe.presence_deltas = {resource_name_to_id[name]: delta for name, delta in aoe.presence_deltas.items()}
 
         # Convert filters
         for filter_config in aoe.filters:
