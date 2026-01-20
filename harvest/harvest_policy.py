@@ -163,7 +163,9 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Console handler (always add for consistent format)
         ch = logging.StreamHandler(sys.stderr)
         ch.setLevel(logging.DEBUG)
-        console_formatter = NanosecondFormatter("%(asctime)s [Seed %(seed)s] [Step %(step)s] [%(levelname)s] %(message)s")
+        console_formatter = NanosecondFormatter(
+            "%(asctime)s [Seed %(seed)s] [Step %(step)s] [%(levelname)s] %(message)s"
+        )
         ch.setFormatter(console_formatter)
         ch.addFilter(add_step_and_seed)
         self._logger.addHandler(ch)

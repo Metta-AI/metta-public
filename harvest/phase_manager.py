@@ -224,22 +224,21 @@ class PhaseManager:
         # This prevents death spiral where agent can't reach charger
         if state.energy <= 2 and state.phase == HarvestPhase.RECHARGE:
             # Track when we entered low-energy recharge
-            if not hasattr(state, '_low_energy_recharge_start_step'):
-                state._low_energy_recharge_start_step = state.step_count
+            if state.low_energy_recharge_start_step is None:
+                state.low_energy_recharge_start_step = state.step_count
 
-            steps_stuck = state.step_count - state._low_energy_recharge_start_step
+            steps_stuck = state.step_count - state.low_energy_recharge_start_step
             if steps_stuck >= 100:
                 self._logger.warning(
                     f"  PHASE: EMERGENCY EXIT from RECHARGE after {steps_stuck} steps at energy={state.energy}"
                 )
                 # Blacklist recharge for 50 steps to force gathering
                 state.recharge_blocked_until_step = state.step_count + 50
-                delattr(state, '_low_energy_recharge_start_step')
+                state.low_energy_recharge_start_step = None
                 return True
         else:
             # Clear tracking if energy is good
-            if hasattr(state, '_low_energy_recharge_start_step'):
-                delattr(state, '_low_energy_recharge_start_step')
+            state.low_energy_recharge_start_step = None
 
         # AGGRESSIVE EXIT: If agent needs resources, exit recharge earlier to gather
         # BUT only if agent is actually AT a charger and getting energy

@@ -1141,25 +1141,31 @@ class PhaseExecutor:
         return True
 
     def _immediate_observation_move(
-        self, state: HarvestState, obs: "AgentObservation", reason: str = "pathfinding_failed"
+        self,
+        state: HarvestState,
+        obs: "AgentObservation",
+        reason: str = "pathfinding_failed",
+        target_pos: Optional[tuple[int, int]] = None,
     ) -> tuple[str, str]:
         """IMMEDIATELY move using observation to pick a safe direction.
 
         NEW ARCHITECTURE: Use observation to guarantee safe movement.
         Never attempt moves into walls - we can see them!
 
+        When target_pos is provided, biases movement toward the target using
+        Manhattan distance to make progress instead of random movement.
+
         Args:
             state: Current state
             obs: Current observation (ground truth)
             reason: Why we're using this (for logging)
+            target_pos: Optional target position to move toward
 
         Returns:
             Tuple of (action_name, reason)
         """
         # Get safe directions from observation (ground truth)
         safe_directions = self.get_safe_directions(obs, state)
-
-        # Pick a random safe direction
         safe_dir_list = [d for d, safe in safe_directions.items() if safe]
 
         if not safe_dir_list:
@@ -1167,13 +1173,48 @@ class PhaseExecutor:
             self._logger.error(f"  🚨 IMPOSSIBLE: Agent surrounded by walls ({reason})")
             return "noop", f"surrounded_{reason}"
 
-        # Shuffle for randomness, then pick first
-        self._rng.shuffle(safe_dir_list)
-        chosen_direction = safe_dir_list[0]
+        # If we have a target, bias movement toward it
+        if target_pos is not None:
+            current_pos = (state.row, state.col)
+            current_dist = abs(target_pos[0] - current_pos[0]) + abs(target_pos[1] - current_pos[1])
 
-        self._logger.info(
-            f"  🎯 OBSERVATION MOVE: Picked {chosen_direction} from {len(safe_dir_list)} safe options ({reason})"
-        )
+            # Score each safe direction by how much closer it gets us to target
+            direction_scores = []
+            for direction in safe_dir_list:
+                dr, dc = self.move_deltas[direction]
+                new_pos = (current_pos[0] + dr, current_pos[1] + dc)
+                new_dist = abs(target_pos[0] - new_pos[0]) + abs(target_pos[1] - new_pos[1])
+                improvement = current_dist - new_dist  # Positive = getting closer
+                direction_scores.append((direction, improvement))
+
+            # Sort by improvement (best first)
+            direction_scores.sort(key=lambda x: -x[1])
+
+            # Pick best direction with some randomness to avoid deterministic oscillation
+            # 80% chance: pick from top 50% of directions
+            # 20% chance: pick from any direction (exploration)
+            if self._rng.random() < 0.8 and len(direction_scores) > 1:
+                # Pick from better half of directions
+                num_best = max(1, len(direction_scores) // 2)
+                best_dirs = [d for d, _ in direction_scores[:num_best]]
+                chosen_direction = self._rng.choice(best_dirs)
+            else:
+                # Exploration - pick any safe direction
+                chosen_direction = self._rng.choice(safe_dir_list)
+
+            improvement = next((imp for d, imp in direction_scores if d == chosen_direction), 0)
+            self._logger.info(
+                f"  🎯 BIASED MOVE: {chosen_direction} toward {target_pos} "
+                f"(dist={current_dist}, improvement={improvement:+d}, {reason})"
+            )
+        else:
+            # No target - random movement
+            self._rng.shuffle(safe_dir_list)
+            chosen_direction = safe_dir_list[0]
+            self._logger.info(
+                f"  🎯 OBSERVATION MOVE: Picked {chosen_direction} from {len(safe_dir_list)} safe options ({reason})"
+            )
+
         return self._make_move(state, obs, chosen_direction, f"obs_safe_{reason}")
 
     def execute_phase(self, state: HarvestState, obs: "AgentObservation") -> tuple[str, str]:
@@ -1792,7 +1833,7 @@ class PhaseExecutor:
 
                 # Try to find this type of extractor in the current observation
                 obs_action, obs_reason = self._immediate_observation_move(
-                    state, obs, f"obs_search_for_{my_claim.resource_type}_extractor"
+                    state, obs, f"obs_search_for_{my_claim.resource_type}_extractor", target_pos=extractor_pos
                 )
                 if obs_action and obs_action != "noop":
                     # Found a valid move using observation - use it instead of giving up
@@ -1844,13 +1885,16 @@ class PhaseExecutor:
                     state.nav.last_claim_position = None
                     # Don't sit still - move using observation
                     action_name, reason = self._immediate_observation_move(
-                        state, obs, f"released_claim_after_{failure_count}_failures"
+                        state, obs, f"released_claim_after_{failure_count}_failures", target_pos=extractor_pos
                     )
                     return action_name, reason
                 else:
                     # Pathfinding failed - don't sit still, move using observation
                     action_name, reason = self._immediate_observation_move(
-                        state, obs, f"claimed_extractor_path_blocked_{state.nav.current_claim_nav_failures}"
+                        state,
+                        obs,
+                        f"claimed_extractor_path_blocked_{state.nav.current_claim_nav_failures}",
+                        target_pos=extractor_pos,
                     )
                     return action_name, reason
 
@@ -2027,7 +2071,8 @@ class PhaseExecutor:
             state.last_assembler_seen_step > 0  # We've seen assembler at least once
             and steps_since_assembler > 150  # Haven't seen it in a while (reduced from 250)
             and (
-                (have_all_extractors_discovered and gathering_progress > 0.05)  # Exploration done AND started extracting
+                # Exploration done AND started extracting
+                (have_all_extractors_discovered and gathering_progress > 0.05)
                 or resources_complete >= 2  # Have 2+ resource types complete
                 or gathering_progress > 0.4  # Have 40%+ of resources
             )
@@ -2195,7 +2240,9 @@ class PhaseExecutor:
                         )
                     else:
                         # Pathfinding failed - don't sit still, move using observation
-                        action_name, reason = self._immediate_observation_move(state, obs, "claimed_but_path_blocked")
+                        action_name, reason = self._immediate_observation_move(
+                            state, obs, "claimed_but_path_blocked", target_pos=closest.position
+                        )
                         return action_name, reason
                 else:
                     # Claim failed (someone else claimed it)
@@ -2289,7 +2336,7 @@ class PhaseExecutor:
                     else:
                         # Charger navigation failed - don't sit still
                         action_name, reason = self._immediate_observation_move(
-                            state, obs, "charger_blocked_while_waiting"
+                            state, obs, "charger_blocked_while_waiting", target_pos=charger_pos
                         )
                         return action_name, reason
 
@@ -2799,7 +2846,9 @@ class PhaseExecutor:
                     return action_obj.name, "exploring_for_assembler"
                 else:
                     # Exploration pathfinding failed - use immediate observation move
-                    action_name, reason = self._immediate_observation_move(state, obs, "assembler_exploration_blocked")
+                    action_name, reason = self._immediate_observation_move(
+                        state, obs, "assembler_exploration_blocked", target_pos=target
+                    )
                     return action_name, reason
             # No exploration target - move anyway to find assembler
             action_name, reason = self._immediate_observation_move(state, obs, "assembler_not_found")
@@ -2900,7 +2949,9 @@ class PhaseExecutor:
                 else:
                     self._logger.warning(f"  🚨 DELIVERY PATH BLOCKED: Chest at {chest_pos} unreachable")
 
-                    action_name, reason = self._immediate_observation_move(state, obs, "chest_path_blocked")
+                    action_name, reason = self._immediate_observation_move(
+                        state, obs, "chest_path_blocked", target_pos=chest_pos
+                    )
                     return action_name, reason
         else:
             # Can't find chest - explore
@@ -2911,7 +2962,9 @@ class PhaseExecutor:
                     return action_obj.name, "exploring_for_chest"
                 else:
                     # Exploration pathfinding failed - use immediate observation move
-                    action_name, reason = self._immediate_observation_move(state, obs, "chest_exploration_blocked")
+                    action_name, reason = self._immediate_observation_move(
+                        state, obs, "chest_exploration_blocked", target_pos=target
+                    )
                     return action_name, reason
             # No exploration target - move anyway to find chest
             action_name, reason = self._immediate_observation_move(state, obs, "chest_not_found")
@@ -3006,7 +3059,9 @@ class PhaseExecutor:
                     # Path blocked - try different charger next time and move now
                     state.current_recharge_target = None
                     # Don't sit still - move using observation
-                    action_name, reason = self._immediate_observation_move(state, obs, "charger_path_blocked")
+                    action_name, reason = self._immediate_observation_move(
+                        state, obs, "charger_path_blocked", target_pos=charger_pos
+                    )
                     return action_name, reason
         else:
             # Can't find charger - explore
@@ -3017,7 +3072,9 @@ class PhaseExecutor:
                     return action_obj.name, "exploring_for_charger"
                 else:
                     # Exploration pathfinding failed - use immediate observation move
-                    action_name, reason = self._immediate_observation_move(state, obs, "charger_exploration_blocked")
+                    action_name, reason = self._immediate_observation_move(
+                        state, obs, "charger_exploration_blocked", target_pos=target
+                    )
                     return action_name, reason
             # No exploration target - move anyway to find charger
             action_name, reason = self._immediate_observation_move(state, obs, "charger_not_found")

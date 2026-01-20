@@ -528,6 +528,7 @@ class HarvestState:
     # RECHARGE PHASE TIMEOUT TRACKING
     recharge_phase_start_step: int = 0
     recharge_failed_attempts: int = 0
+    low_energy_recharge_start_step: Optional[int] = None  # Track when stuck in low-energy recharge
 
     # ASSEMBLE/GATHER PHASE TIMEOUT TRACKING
     assemble_phase_start_step: int = 0
