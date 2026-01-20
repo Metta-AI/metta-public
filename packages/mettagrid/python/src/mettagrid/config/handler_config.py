@@ -32,6 +32,7 @@ from mettagrid.config.filter_config import (
     isAlignedTo,
     isAlignedToActor,
     isNotAlignedToActor,
+    typeTag,
 )
 
 # Import mutations from mutation_config
@@ -63,14 +64,19 @@ from mettagrid.config.mutation_config import (
 class AOEConfig(Config):
     """Configuration for Area of Effect (AOE) handlers.
 
-    AOE handlers apply mutations to targets within radius each tick.
+    AOE handlers apply mutations to targets within range each tick.
     - Fixed AOE (mobile=False): Pre-computed cell registration for static sources.
     - Mobile AOE (mobile=True): Re-evaluated each tick for moving sources.
 
     In AOE context, "actor" refers to the AOE source object and "target" refers to the affected object.
+
+    target_tag is required and determines which objects can be affected. Use typeTag() helper.
     """
 
-    radius: int = Field(default=1, ge=0, description="Radius of effect (L-infinity/Chebyshev distance)")
+    target_tag: str = Field(
+        description="Tag to select targets from TagIndex (use typeTag() helper). Required.",
+    )
+    range: int = Field(default=1, ge=0, description="Range of effect (L-infinity/Chebyshev distance)")
     mobile: bool = Field(
         default=False,
         description="If True, re-evaluate position each tick (for moving sources). "
@@ -83,7 +89,7 @@ class AOEConfig(Config):
     )
     mutations: list[AnyMutation] = Field(
         default_factory=list,
-        description="Mutations applied to targets within radius when filters pass.",
+        description="Mutations applied to targets within range when filters pass.",
     )
 
 
@@ -152,6 +158,7 @@ __all__ = [
     "TargetHas",
     "ActorCollectiveHas",
     "TargetCollectiveHas",
+    "typeTag",
     # Mutation helpers
     "Align",
     "alignTo",

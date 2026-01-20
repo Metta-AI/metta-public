@@ -168,14 +168,14 @@ InnerFilter = Annotated[
 
 
 class NearFilter(Filter):
-    """Filter that checks if target is within radius of an object matching inner filters.
+    """Filter that checks if target is within range of an object matching target_tag and inner filters.
 
     This is useful for proximity-based mechanics. The filter passes if:
-    - Target is within the specified radius of an object that passes ALL inner filters
+    - Target is within the specified range of an object that has target_tag AND passes ALL inner filters
 
     Examples:
-        isNear(isAlignedTo("clips"), radius=2)  # Near objects aligned to clips
-        isNear(isA("junction"), radius=3)  # Near junctions
+        isNear(typeTag("beacon"), range=2)  # Near any beacon
+        isNear(typeTag("beacon"), range=2, filters=[isAlignedTo("clips")])  # Near clips-aligned beacons
     """
 
     filter_type: Literal["near"] = "near"
@@ -183,11 +183,14 @@ class NearFilter(Filter):
         default=HandlerTarget.TARGET,
         description="Entity to check the filter against",
     )
+    target_tag: str = Field(
+        description="Tag to select nearby candidates from TagIndex (use typeTag() helper)",
+    )
     inner_filters: list[InnerFilter] = Field(
         default_factory=list,
-        description="Filters that nearby objects must pass (all must match)",
+        description="Additional filters that nearby objects must pass (all must match)",
     )
-    radius: int = Field(default=1, description="Chebyshev distance (square radius) to check")
+    range: int = Field(default=1, description="Chebyshev distance (square range) to check")
 
 
 AnyFilter = Annotated[
@@ -278,21 +281,40 @@ def isAlignedTo(collective: Optional[str]) -> CollectiveFilter | AlignmentFilter
 
 
 # Helper for NearFilter
-def isNear(inner_filter: InnerFilter, radius: int = 1) -> NearFilter:
-    """Filter: target is within radius of an object matching the inner filter.
+def isNear(target_tag: str, range: int = 1, filters: list[InnerFilter] | None = None) -> NearFilter:
+    """Filter: target is within range of an object matching target_tag and filters.
 
     This is useful for proximity-based mechanics. The filter passes if:
-    - Target is within radius tiles of an object that passes the inner filter
+    - Target is within range tiles of an object that has target_tag AND passes all filters
 
     Examples:
-        isNear(isAlignedTo("clips"), radius=2)  # Near clips-aligned objects
-        isNear(isA("junction"), radius=3)  # Near junctions
+        isNear(typeTag("beacon"), range=2)  # Near beacons
+        isNear(typeTag("junction"), range=3, filters=[isAlignedTo("clips")])  # Near clips junctions
 
     Args:
-        inner_filter: Filter that nearby objects must pass
-        radius: Chebyshev distance (square radius) to check
+        target_tag: Tag to select nearby candidates (use typeTag() helper)
+        range: Chebyshev distance (square range) to check
+        filters: Additional filters that nearby objects must pass
     """
-    return NearFilter(inner_filters=[inner_filter], radius=radius)
+    return NearFilter(target_tag=target_tag, inner_filters=filters or [], range=range)
+
+
+def typeTag(type_name: str) -> str:
+    """Return tag string for type-based target selection.
+
+    Used with target_tag field in EventConfig, AOEConfig, and NearFilterConfig
+    to select targets from TagIndex.
+
+    Args:
+        type_name: Object type name (e.g., "agent", "wall", "assembler")
+
+    Returns:
+        Tag string in "type:{type_name}" format
+
+    Example:
+        EventConfig(target_tag=typeTag("agent"), ...)  # Selects all agents
+    """
+    return f"type:{type_name}"
 
 
 # Re-export all filter-related types
@@ -325,4 +347,5 @@ __all__ = [
     "isA",
     "isAlignedTo",
     "isNear",
+    "typeTag",
 ]
