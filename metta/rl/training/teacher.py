@@ -4,8 +4,7 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
-from metta.rl.loss.losses import LossesConfig
-from metta.rl.policy_assets import PolicyAssetConfig
+from metta.rl.trainer_config import TrainerConfig
 from metta.rl.training.scheduler import LossRunGate, ScheduleRule
 from metta.rl.training.training_environment import TrainingEnvironmentConfig
 from mettagrid.base_config import Config
@@ -34,6 +33,10 @@ class TeacherConfig(Config):
     # Match mainline BC defaults: start at 20% teacher-led, anneal to 0.
     teacher_led_proportion: float = Field(default=0.2, ge=0.0, le=1.0)
     student_led_proportion: float = Field(default=0.0, ge=0.0, le=1.0)
+    # Optional step to begin annealing proportions; defaults to 0 when unset.
+    anneal_start_step: int | None = Field(default=None, ge=0)
+    # Optional step to enable PPO training; rollout gating still avoids double-store with teacher phases.
+    ppo_begin_step: int | None = Field(default=None, ge=0)
     # Optional per-mode overrides applied to the selected teacher loss config.
     #
     # Example CLI usage:
@@ -60,12 +63,11 @@ class TeacherConfig(Config):
 
 def apply_teacher_phase(
     *,
-    losses: LossesConfig,
+    trainer_cfg: TrainerConfig,
     training_env_cfg: TrainingEnvironmentConfig,
     scheduler_rules: list[ScheduleRule],
     scheduler_run_gates: list[LossRunGate],
     teacher_cfg: TeacherConfig,
-    policy_assets: dict[str, PolicyAssetConfig] | None = None,
     default_steps: int = DEFAULT_TEACHER_STEPS,
 ) -> None:
     """Enable and schedule the requested teacher loss."""
@@ -74,6 +76,8 @@ def apply_teacher_phase(
         return
 
     total_steps = teacher_cfg.steps or default_steps
+    anneal_start_step = 0 if teacher_cfg.anneal_start_step is None else int(teacher_cfg.anneal_start_step)
+    losses = trainer_cfg.losses
     loss_cfg = _select_teacher_loss_cfg(losses=losses, mode=teacher_cfg.mode)
     if loss_cfg is not None:
         _apply_teacher_kwargs(loss_cfg=loss_cfg, teacher_cfg=teacher_cfg)
@@ -92,14 +96,28 @@ def apply_teacher_phase(
             scheduler_run_gates.append(
                 LossRunGate(loss_instance_name="ppo_critic", phase="rollout", begin_at_step=total_steps)
             )
-            # av fix this
-            # if losses.quantile_ppo_critic.enabled:
-            #     scheduler_run_gates.append(
-            #         LossRunGate(loss_instance_name="quantile_ppo_critic", phase="rollout", begin_at_step=total_steps)
-            #     )
+            if trainer_cfg.losses.quantile_ppo_critic.enabled:
+                scheduler_run_gates.append(
+                    LossRunGate(loss_instance_name="quantile_ppo_critic", phase="rollout", begin_at_step=total_steps)
+                )
+
+    def _gate_ppo_train_from_step(begin_at_step: int) -> None:
+        for loss_name in ("ppo_actor", "ppo_critic"):
+            scheduler_run_gates.append(
+                LossRunGate(loss_instance_name=loss_name, phase="train", begin_at_step=begin_at_step)
+            )
+        if trainer_cfg.losses.quantile_ppo_critic.enabled:
+            scheduler_run_gates.append(
+                LossRunGate(loss_instance_name="quantile_ppo_critic", phase="train", begin_at_step=begin_at_step)
+            )
+
+    def _gate_ppo_after_teacher() -> None:
+        if teacher_cfg.ppo_begin_step is not None:
+            _gate_ppo_train_from_step(int(teacher_cfg.ppo_begin_step))
+        _gate_critic_after_teacher()
 
     def _anneal(loss_name: str, attr_path: str, start_value: float) -> None:
-        if total_steps and start_value > 0.0:
+        if total_steps and start_value > 0.0 and anneal_start_step < total_steps:
             scheduler_rules.append(
                 ScheduleRule(
                     target_path=f"losses.{loss_name}.{attr_path}",
@@ -107,7 +125,7 @@ def apply_teacher_phase(
                     style="linear",
                     start_value=start_value,
                     end_value=0.0,
-                    start_agent_step=0,
+                    start_agent_step=anneal_start_step,
                     end_agent_step=total_steps,
                 )
             )
@@ -115,18 +133,6 @@ def apply_teacher_phase(
     if teacher_cfg.mode in {"sliced_cloner", "sliced_cloner_no_ppo", "supervisor", "eer_cloner"}:
         _require_policy_uri(teacher_cfg)
         training_env_cfg.supervisor_policy_uri = teacher_cfg.policy_uri
-    else:
-        # Policy-registry updates (teacher policy) for kickstarter-like phases.
-        if teacher_cfg.mode in {"sliced_kickstarter", "kickstarter", "logit_kickstarter", "eer_kickstarter"}:
-            _require_policy_uri(teacher_cfg)
-            if policy_assets is None:
-                raise ValueError(f"apply_teacher_phase(mode={teacher_cfg.mode}) requires policy_assets to be provided")
-            policy_assets["teacher"] = PolicyAssetConfig(
-                uri=teacher_cfg.policy_uri,
-                architecture=None,
-                checkpoint=False,
-                trainable=False,
-            )
 
     if teacher_cfg.mode == "sliced_cloner":
         slicer = losses.sliced_scripted_cloner
@@ -135,7 +141,7 @@ def apply_teacher_phase(
         slicer.student_led_proportion = teacher_cfg.student_led_proportion
 
         _gate_loss("sliced_scripted_cloner")
-        _gate_critic_after_teacher()
+        _gate_ppo_after_teacher()
         _anneal(
             "sliced_scripted_cloner", attr_path="teacher_led_proportion", start_value=teacher_cfg.teacher_led_proportion
         )
@@ -154,7 +160,7 @@ def apply_teacher_phase(
         slicer.student_led_proportion = teacher_cfg.student_led_proportion
 
         _gate_loss("sliced_scripted_cloner")
-        _gate_critic_after_teacher()
+        _gate_ppo_after_teacher()
         losses.ppo_critic.vf_coef = 0.0
         losses.ppo_actor.enabled = False
         _anneal(
@@ -171,22 +177,27 @@ def apply_teacher_phase(
         supervisor.enabled = True
         supervisor.teacher_led_proportion = teacher_cfg.teacher_led_proportion
 
-        # Legacy BC behavior: stay in pure-supervisor mode for the whole run.
-        # Do not gate off the supervisor or re-enable PPO later.
-        losses.ppo_actor.enabled = False
-        losses.ppo_critic.enabled = False
-        losses.quantile_ppo_critic.enabled = False
-        scheduler_run_gates.clear()
-        scheduler_rules.clear()
+        _gate_loss("supervisor")
+        _gate_ppo_after_teacher()
+        _anneal("supervisor", attr_path="action_loss_coef", start_value=supervisor.action_loss_coef)
+        _anneal(
+            "supervisor",
+            attr_path="teacher_led_proportion",
+            start_value=supervisor.teacher_led_proportion,
+        )
+        if supervisor.add_action_loss_to_rewards:
+            _anneal("supervisor", attr_path="action_reward_coef", start_value=supervisor.action_reward_coef)
 
     elif teacher_cfg.mode == "sliced_kickstarter":
+        _require_policy_uri(teacher_cfg)
         sliced_kick = losses.sliced_kickstarter
         sliced_kick.enabled = True
+        sliced_kick.teacher_uri = teacher_cfg.policy_uri
         sliced_kick.teacher_led_proportion = teacher_cfg.teacher_led_proportion
         sliced_kick.student_led_proportion = teacher_cfg.student_led_proportion
 
         _gate_loss("sliced_kickstarter")
-        _gate_critic_after_teacher()
+        _gate_ppo_after_teacher()
         _anneal(
             "sliced_kickstarter", attr_path="teacher_led_proportion", start_value=teacher_cfg.teacher_led_proportion
         )
@@ -197,11 +208,13 @@ def apply_teacher_phase(
         )
 
     elif teacher_cfg.mode == "eer_kickstarter":
+        _require_policy_uri(teacher_cfg)
         eer_kick = losses.eer_kickstarter
         eer_kick.enabled = True
+        eer_kick.teacher_uri = teacher_cfg.policy_uri
 
         _gate_loss("eer_kickstarter")
-        _gate_critic_after_teacher()
+        _gate_ppo_after_teacher()
         if total_steps:
             scheduler_rules.append(
                 ScheduleRule(
@@ -237,12 +250,14 @@ def apply_teacher_phase(
                 )
             )
     elif teacher_cfg.mode == "kickstarter":
+        _require_policy_uri(teacher_cfg)
         ks = losses.kickstarter
         ks.enabled = True
+        ks.teacher_uri = teacher_cfg.policy_uri
         ks.teacher_led_proportion = teacher_cfg.teacher_led_proportion
 
         _gate_loss("kickstarter")
-        _gate_critic_after_teacher()
+        _gate_ppo_after_teacher()
         _anneal("kickstarter", attr_path="teacher_led_proportion", start_value=teacher_cfg.teacher_led_proportion)
         if total_steps:
             scheduler_rules.append(
@@ -269,12 +284,14 @@ def apply_teacher_phase(
             )
 
     elif teacher_cfg.mode == "logit_kickstarter":
+        _require_policy_uri(teacher_cfg)
         logit = losses.logit_kickstarter
         logit.enabled = True
+        logit.teacher_uri = teacher_cfg.policy_uri
         logit.teacher_led_proportion = teacher_cfg.teacher_led_proportion
 
         _gate_loss("logit_kickstarter")
-        _gate_critic_after_teacher()
+        _gate_ppo_after_teacher()
         _anneal("logit_kickstarter", attr_path="teacher_led_proportion", start_value=teacher_cfg.teacher_led_proportion)
         if total_steps:
             scheduler_rules.append(
@@ -306,7 +323,7 @@ def apply_teacher_phase(
         eer_cl.enabled = True
 
         _gate_loss("eer_cloner")
-        _gate_critic_after_teacher()
+        _gate_ppo_after_teacher()
         if total_steps:
             scheduler_rules.append(
                 ScheduleRule(

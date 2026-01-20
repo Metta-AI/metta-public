@@ -49,6 +49,7 @@ build-coverage/
 # Node.js / Frontend
 node_modules/
 .next/
+next-env.d.ts
 .pnpm/
 .vite/
 dist/
@@ -139,3 +140,6 @@ terraform.tfstate
 tools/dev/python_imports/*.json
 tools/dev/python_imports/*.txt
 .import_linter_cache/
+
+# In-repo worktrees
+.worktrees/

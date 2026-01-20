@@ -11,6 +11,7 @@ dependencies = [
   "altair>=5.5.0",
   "anywidget>=0.9.18",
   "asana>=5.2.2",
+  "alo",
   "bidict>=0.23.1",
   "boto3>=1.38.32",
   "codebot",
@@ -84,6 +85,9 @@ description = "Metta AI framework"
 readme = "README.md"
 license = { text = "MIT" }
 
+[project.optional-dependencies]
+tribal-village = ["tribal-village"]
+
 [dependency-groups]
 testing = [
   "gcovr>=8.3",
@@ -144,6 +148,7 @@ members = [
   "agent",
   "app_backend",
   "common",
+  "packages/alo",
   "packages/codebot",
   "packages/cogames",
   "packages/cortex",
@@ -155,6 +160,7 @@ members = [
 ]
 
 [tool.uv.sources]
+alo = { workspace = true }
 codebot = { workspace = true }
 cogames = { workspace = true }
 cortexcore = { workspace = true }
@@ -165,3 +171,4 @@ metta-common = { workspace = true }
 pufferlib-core = { workspace = true }
 softmax = { workspace = true }
 metta-pr-similarity-mcp = { workspace = true }
+tribal-village = { git = "https://github.com/Metta-AI/tribal-village.git" }

@@ -3,13 +3,8 @@ from typing import Iterable, Sequence, override
 from cogames.cogs_vs_clips.evals.difficulty_variants import DIFFICULTY_VARIANTS
 from cogames.cogs_vs_clips.mission import MissionVariant
 from cogames.cogs_vs_clips.procedural import BaseHubVariant, MachinaArenaVariant
-from mettagrid.config.mettagrid_config import (
-    AssemblerConfig,
-    ChestConfig,
-    ProtocolConfig,
-    ResourceLimitsConfig,
-    VibeTransfer,
-)
+from mettagrid.config.action_config import VibeTransfer
+from mettagrid.config.mettagrid_config import AssemblerConfig, ChestConfig, ProtocolConfig, ResourceLimitsConfig
 from mettagrid.map_builder.map_builder import MapBuilderConfig
 from mettagrid.mapgen.mapgen import MapGen
 from mettagrid.mapgen.scenes.base_hub import DEFAULT_EXTRACTORS as HUB_EXTRACTORS
@@ -357,8 +352,8 @@ class InventoryHeartTuneVariant(MissionVariant):
             agent_cfg = env.game.agent
             hearts_limit = agent_cfg.inventory.limits.get("heart")
             if hearts_limit is None:
-                hearts_limit = ResourceLimitsConfig(limit=self.heart_capacity, resources=["heart"])
-            hearts_limit.limit = max(int(hearts_limit.limit), int(self.heart_capacity))
+                hearts_limit = ResourceLimitsConfig(min=self.heart_capacity, resources=["heart"])
+            hearts_limit.min = max(int(hearts_limit.min), int(self.heart_capacity))
             agent_cfg.inventory.limits["heart"] = hearts_limit
 
 

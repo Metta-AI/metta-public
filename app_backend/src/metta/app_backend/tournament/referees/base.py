@@ -4,6 +4,8 @@ from uuid import UUID
 from pydantic import BaseModel
 from sqlmodel import select
 
+from alo.scoring import Scorer, WeightedScorer
+
 # pyright: reportArgumentType=false
 from metta.app_backend.models.tournament import Match, MatchPlayer, MatchStatus, PoolPlayer
 from mettagrid.config.mettagrid_config import MettaGridConfig
@@ -33,19 +35,9 @@ class ScoredMatchData(BaseModel):
     episode_tags: dict[str, str] = {}
 
 
-class ScorerInterface(ABC):
-    @abstractmethod
-    def compute_scores(
-        self,
-        policy_version_ids: list[UUID],
-        matches: list[ScoredMatchData],
-    ) -> dict[UUID, float]:
-        pass
-
-
 class RefereeBase(ABC):
-    scorer: ScorerInterface
     description: str = ""
+    scorer: Scorer = WeightedScorer()
 
     @abstractmethod
     def get_matches_to_schedule(

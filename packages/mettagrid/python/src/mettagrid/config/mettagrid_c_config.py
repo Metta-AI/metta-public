@@ -1,3 +1,5 @@
+from typing import Any
+
 from mettagrid.config.handler_config import AlignmentCondition
 from mettagrid.config.mettagrid_c_mutations import convert_entity_ref, convert_mutations
 from mettagrid.config.mettagrid_config import (
@@ -319,8 +321,9 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
                 for name, bonus in modifiers_dict.items()
                 if name in resource_name_to_id
             }
-            base_limit = resource_limit["limit"]
-            limit_defs.append(CppLimitDef(resource_ids, base_limit, modifier_ids))
+            min_val = resource_limit.get("min", resource_limit.get("limit", 0))
+            max_val = resource_limit.get("max", 65535)
+            limit_defs.append(CppLimitDef(resource_ids, min_val, max_val, modifier_ids))
             configured_resources.update(resource_limit["resources"])
 
         # Add default limits for unconfigured resources
@@ -444,7 +447,7 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
                         for name, bonus in resource_limit.modifiers.items()
                         if name in resource_name_to_id
                     }
-                    limit_defs.append(CppLimitDef(resource_ids, resource_limit.limit, modifier_ids))
+                    limit_defs.append(CppLimitDef(resource_ids, resource_limit.min, resource_limit.max, modifier_ids))
 
             inventory_config = CppInventoryConfig()
             inventory_config.limit_defs = limit_defs
@@ -528,7 +531,7 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
     actions_cpp_params = {}
 
     # Helper function to process common action config fields
-    def process_action_config(action_name: str, action_config):
+    def process_action_config(action_name: str, action_config) -> dict[str, Any]:
         # If disabled, return empty config (C++ code checks enabled status)
         if not action_config.enabled:
             return {
@@ -686,7 +689,7 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
                     for name, bonus in resource_limit.modifiers.items()
                     if name in resource_name_to_id
                 }
-                limit_defs.append(CppLimitDef(resource_ids, resource_limit.limit, modifier_ids))
+                limit_defs.append(CppLimitDef(resource_ids, resource_limit.min, resource_limit.max, modifier_ids))
 
         inventory_config = CppInventoryConfig()
         inventory_config.limit_defs = limit_defs
