@@ -13,90 +13,9 @@ The Harvest Policy is a sophisticated scripted agent that autonomously performs 
 4. Deposit hearts in the chest
 5. Manage energy by recharging at chargers
 
-## Agent Capabilities: The 11×11 Observation Window
-
-**CRITICAL UNDERSTANDING**: The agent has **perfect local vision** through an 11×11 observation window centered on its current position.
-
-### What The Agent Can See
-
-```
-Observation Grid (11×11):
-- Agent is always at center: (obs_row=5, obs_col=5)
-- Vision extends 5 cells in each direction (N/S/E/W)
-- Total observable area: 121 cells
-- Updates EVERY SINGLE STEP with ground truth
-```
-
-**Observable entities:**
-- Walls (impassable terrain)
-- Other agents (collision risk)
-- Extractors (carbon, oxygen, germanium, silicon)
-- Stations (assembler, chest, charger)
-- Empty cells (safe to traverse)
-
-**Code reference** (`harvest_policy.py:96-98`):
-```python
-self._obs_hr = policy_env_info.obs_height // 2  # = 5
-self._obs_wr = policy_env_info.obs_width // 2   # = 5
-# Agent sees from (row-5, col-5) to (row+5, col+5)
-```
-
-### Critical Implications for Policy Design
-
-**1. Wall Collisions Should Be IMPOSSIBLE**
-- Agent can see walls up to 5 cells away
-- Moving into an adjacent wall means we ignored the observation
-- **Expected wall collision rate: 0%** (we have perfect adjacent vision)
-
-**2. The Observation Window is Ground Truth**
-- World coordinates can drift (triangulation errors, particle filter uncertainty)
-- The 11×11 window is ALWAYS accurate (it's what's actually around the agent)
-- **Observation should be PRIMARY, world coordinates SECONDARY**
-
-**3. Observation-First Movement Architecture**
-The correct architecture is:
-```
-EVERY STEP:
-1. Check observation for adjacent cells (4 directions)
-2. Build safe_directions = {north: bool, south: bool, east: bool, west: bool}
-3. Filter movement options by safe_directions FIRST
-4. THEN decide which safe direction best achieves our goal
-5. NEVER attempt moves that aren't in safe_directions
-```
-
 **4. Noop Should Be Rare**
 The agent should noop ONLY when:
 - Intentionally waiting at extractor (on cooldown)
-- Intentionally using a station (assembler/chest/charger)
-- **NOT because "all directions blocked"** - that indicates a bug
-
-### Historical Architecture Problem (Now Fixed)
-
-**Old (Broken) Architecture:**
-```
-1. Complex pathfinding using world coordinates
-2. Blind navigation toward believed positions
-3. Generate move action
-4. THEN validate against observation (reactive)
-5. If blocked, return noop or try alternate
-→ Result: Thousands of noops, 40%+ move failures
-```
-
-**Why it failed:**
-- World coordinates can be wrong (position drift)
-- Pathfinding uses stale map data
-- Validation is reactive, not proactive
-- Agent walks into visible walls because validation is too late
-
-**New (Fixed) Architecture:**
-```
-1. Check observation for adjacent safety FIRST
-2. Get safe_directions from ground truth
-3. Filter ALL navigation options by safe_directions
-4. Pick best safe direction for current goal
-5. Move (guaranteed to succeed if observation correct)
-→ Result: 0% wall collisions, always making progress
-```
 
 ## Architecture
 
@@ -155,11 +74,6 @@ The system uses a **modular manager architecture** where specialized managers ha
 - Unified recovery system for stuck states
 - Evidence-based state machine (NOMINAL → CONCERN → ALERT → CRITICAL)
 - Escalating recovery strategies
-
-**DeadEndEscapeManager**
-- Detects dead-end corridors and trapped states
-- Backtracking and alternative route finding
-- Map healing to fix false wall traps
 
 **ExplorationManager**
 - Frontier-based exploration for unknown areas
@@ -333,10 +247,11 @@ When modifying the harvest policy:
 ## How I might write a new policy
 
 1. Every step, get all the game data the agent. Walls, extractors, assembler, chest, agents. Positions, resources, vibes.
-2. Frontier exploration. This is good.
+2. Frontier exploration. This is good. Find extractors and chargers and wall locations.
 3. Build a map in memory for the agent from observation as you explore.
 4. Pathfinding. Djikstra's using the in-memory map you're building from observation. Navigation to extractors and back to the assembler when you're ready and around walls.
 4. Logic to use extractors. Finding them, keeping track of them, using them, their cooldowns, avoiding ones on cooldown and navigating away, avoiding conflict with others.
 5. Recharge strategy. This is good. Exploring and getting resources and managing charge is crucial.
 6. Vibe strategy. This is needed for multiplayer coordination and crucial to craft hearts.
 7. Logic to use the assembler. Navigation back to the assembler who's location we remember and the usage of.
+8. Do it again but better now because I'll have a route.

@@ -3,6 +3,7 @@
 
 import multiprocessing as mp
 import os
+import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Literal, Optional
@@ -42,6 +43,7 @@ class EvalResult:
     success: bool
     summary: Optional[MultiEpisodeRolloutSummary] = None
     error: Optional[str] = None
+    duration_seconds: float = 0.0
 
     @property
     def avg_reward(self) -> float:
@@ -71,6 +73,7 @@ def _run_single_eval(task: EvalTask) -> EvalResult:
 
     This runs in a separate process, so we create a quiet console here.
     """
+    start_time = time.time()
     try:
         name, config, _ = get_mission(task.mission_name)
 
@@ -97,13 +100,15 @@ def _run_single_eval(task: EvalTask) -> EvalResult:
             output_format=None,
         )
 
+        duration = time.time() - start_time
         if results and len(results) > 0:
-            return EvalResult(task=task, success=True, summary=results[0])
+            return EvalResult(task=task, success=True, summary=results[0], duration_seconds=duration)
         else:
-            return EvalResult(task=task, success=False, error="No results returned")
+            return EvalResult(task=task, success=False, error="No results returned", duration_seconds=duration)
 
     except Exception as e:
-        return EvalResult(task=task, success=False, error=str(e))
+        duration = time.time() - start_time
+        return EvalResult(task=task, success=False, error=str(e), duration_seconds=duration)
 
 
 def parallel_evaluate(
@@ -138,6 +143,9 @@ def parallel_evaluate(
     # Map to preserve order
     results: dict[int, EvalResult] = {}
 
+    # Track wall clock time
+    wall_start_time = time.time()
+
     # Use spawn context for clean process isolation
     ctx = mp.get_context("spawn")
 
@@ -160,7 +168,7 @@ def parallel_evaluate(
                     status = "[green]✓[/green]" if result.success else "[red]✗[/red]"
                     hearts = f"{result.hearts_gained:.0f}" if result.success else "err"
                     console.print(
-                        f"  {status} [{completed}/{len(tasks)}] {task.display_name} (seed={task.seed}): {hearts} hearts"
+                        f"  {status} [{completed}/{len(tasks)}] {task.display_name} (seed={task.seed}): {hearts} hearts [{result.duration_seconds:.1f}s]"
                     )
 
             except Exception as e:
@@ -171,8 +179,28 @@ def parallel_evaluate(
                         f"  [red]✗[/red] [{completed}/{len(tasks)}] {task.display_name} (seed={task.seed}): {e}"
                     )
 
+    wall_time = time.time() - wall_start_time
+
+    # Compute timing statistics
+    ordered_results = [results[i] for i in range(len(tasks))]
+    durations = [r.duration_seconds for r in ordered_results]
+
+    if durations and show_progress:
+        total_thread_time = sum(durations)
+        avg_thread_time = total_thread_time / len(durations)
+        min_thread_time = min(durations)
+        max_thread_time = max(durations)
+
+        console.print("\n[bold cyan]Timing Statistics:[/bold cyan]")
+        console.print(f"  Wall clock time: {wall_time:.1f}s")
+        console.print(f"  Total thread time: {total_thread_time:.1f}s")
+        console.print(f"  Average thread time: {avg_thread_time:.1f}s")
+        console.print(f"  Min thread time: {min_thread_time:.1f}s")
+        console.print(f"  Max thread time: {max_thread_time:.1f}s")
+        console.print(f"  Parallelization efficiency: {(total_thread_time / wall_time / max_workers * 100):.1f}%")
+
     # Return in original order
-    return [results[i] for i in range(len(tasks))]
+    return ordered_results
 
 
 def create_mission_tasks(
