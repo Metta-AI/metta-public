@@ -1,17 +1,126 @@
 # CoGames: A Game Environment for the Alignment League Benchmark
 
+<p align="center">
+  <a href="https://pypi.org/project/cogames/">
+    <img src="https://img.shields.io/pypi/v/cogames" alt="PyPi version">
+  </a>
+  <a href="https://pypi.org/project/cogames/">
+    <img src="https://img.shields.io/pypi/pyversions/cogames" alt="Python version">
+  </a>
+  <a href="https://discord.gg/secret-hologenesis">
+    <img src="https://img.shields.io/discord/1309708848730345493?logo=discord&logoColor=white&label=Discord" alt="Discord">
+  </a>
+  <a href="https://deepwiki.com/Metta-AI/cogames">
+    <img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki">
+  </a>
   <a href="https://colab.research.google.com/github/Metta-AI/metta/blob/main/packages/cogames/README.ipynb">
     <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab">
   </a>
 
-CoGames is the game environment for Softmax's
-[Alignment League Benchmark (ALB)](https://www.softmax.com/alignmentleague) — a suite of multi-agent games designed to
-measure how well AI agents align, coordinate, and collaborate with others (both AIs and humans).
+  <a href="https://softmax.com/">
+    <img src="https://img.shields.io/badge/Softmax-Website-849EBE?logo=data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyBpZD0iTGF5ZXJfMSIgZGF0YS1uYW1lPSJMYXllciAxIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSIwIDAgNTI5LjIyIDUzNy40NyI+CiAgPGRlZnM+CiAgICA8c3R5bGU+CiAgICAgIC5jbHMtMSB7CiAgICAgICAgY2xpcC1wYXRoOiB1cmwoI2NsaXBwYXRoKTsKICAgICAgfQoKICAgICAgLmNscy0yIHsKICAgICAgICBmaWxsOiBub25lOwogICAgICB9CgogICAgICAuY2xzLTIsIC5jbHMtMywgLmNscy00LCAuY2xzLTUgewogICAgICAgIHN0cm9rZS13aWR0aDogMHB4OwogICAgICB9CgogICAgICAuY2xzLTMgewogICAgICAgIGZpbGw6ICMwZTI3NTg7CiAgICAgIH0KCiAgICAgIC5jbHMtNCB7CiAgICAgICAgZmlsbDogI2JiY2NmMzsKICAgICAgfQoKICAgICAgLmNscy01IHsKICAgICAgICBmaWxsOiAjODU5ZWJlOwogICAgICB9CiAgICA8L3N0eWxlPgogICAgPGNsaXBQYXRoIGlkPSJjbGlwcGF0aCI+CiAgICAgIDxyZWN0IGNsYXNzPSJjbHMtMiIgd2lkdGg9IjUyOS4yMSIgaGVpZ2h0PSI1MzcuNDciLz4KICAgIDwvY2xpcFBhdGg+CiAgPC9kZWZzPgogIDxnIGNsYXNzPSJjbHMtMSI+CiAgICA8cGF0aCBjbGFzcz0iY2xzLTMiIGQ9Ik00MzUuNzksMTY3LjA5YzEuMzksMTQuNzIsMi4yOCwzNS4xNS4wNyw1OS4xOC0yLjc2LDMwLTguNDEsOTEuNDItNTMuMDYsMTQ0Ljg1LTEyLjcxLDE1LjIxLTMxLjUsMzcuMTctNjQuMjcsNTAuNzUtMjAuMSw4LjMzLTM5LjcyLDExLjE0LTU3LjA4LDExLjE0LTI3LjIxLDAtNDguODctNi44OS01OC4xNC0xMC4xOC0yNC4yOC04LjcxLTQ2LjI2LTEzLjg4LTY0LjgyLTE3LjAzLTkuODEtMS42Ny0xNy4yLTIuODktMjcuNTEtMy4zNy01LjMtLjI0LTExLjItLjU4LTE3LjUyLS41OC0xNC45NywwLTMyLjMxLDEuOTEtNDkuNjYsMTEuNTUtNy4yLDQtMjIuMzYsMTEuODItMzMuMjgsMjguNC0yLjMxLDMuNS01LjczLDcuMjYtNy4xLDEzLjE3LS43NywzLjMzLS44Myw2LjQ1LS41NSw5LjE3LDEwLjE4LDE2LjUsMzEuOSwyNS4xLDcwLjMxLDM5Ljc5LDQwLjU4LDE1LjUyLDc2LjQ2LDIzLjA4LDEwMy4zNiwyNy4yLDM5LjYyLDYuMDcsNzAuMjEsNi4yOSw4OC44NSw2LjM1LjY5LDAsMS4zOSwwLDIuMDgsMCw1MS4zMSwwLDg4Ljg1LTUuOTYsOTYuNzQtNy4yNiwyMS4xNS0zLjQ2LDUwLjY1LTguNDUsODYuOC0yMi4zOSwzOS41Mi0xNS4yNCw2Ni42MS0yNS42OCw3Ni4yNS01MC42OSwxLjUtMy44OCw0LjYzLTEzLjQzLTIuODYtNTUuMDctNy41Ny00Mi4xNS0xOC4xMi03My4xOS0xOS42Ny03Ny42OC0yMC45MS02MC43My0zMS4zNy05MS4wOS00Ny4xNS0xMjAuNTktNy4xNi0xMy4zOC0xNC4zNy0yNS40My0yMS44Mi0zNi43MiIvPgogICAgPHBhdGggY2xhc3M9ImNscy01IiBkPSJNNDA1LjgsMTI2LjM4Yy0yLjcsMTQuMTMtNy40MywzMy40Ny0xNi4xOSw1NS4zOS05LjMzLDIzLjMzLTE3LjQzLDQzLjU5LTM2LjExLDYzLjctOS43MywxMC40Ny0zNC4xMSwzNi43LTcwLjQ5LDQwLjg5LTMuMjguMzgtNi40Ny41NS05LjYuNTUtMTUuMjQsMC0yOS4xMy00LjE2LTQ2LjQ4LTkuMzYtMjIuNjQtNi43OC0zMy45OC0xNC4zNy02MS42My0xOS4xOC0xMC4xNy0xLjc3LTE2LjI2LTIuODMtMjQuNTMtMi44M2gtLjM0cy02Mi4zLjIzLTEwOC45MSw2NS4xMmMtLjI4LjM5LS41NS43Ny0uNTUuNzctNy4zMiwxMC44Ny0xMS45MSwyMC44OC0xNC44NiwyOC43OC0yLjU1LDYuNzktMy45NywxMi4yNi01LjU0LDE4LjI3LTEuNiw2LjE1LTIuNzksMTEuNjItNi4zMSwzMS4xNy0xLjE0LDYuMzYtMi42MSwxNC41OS00LjI3LDI0LjI1LDYuNC0xMC45MSwxNy4xMi0yNS45LDM0LjItMzkuMywxNC41OS0xMS40NSwyNy45OC0xNy4xMywzMy4wNi0xOS4xNiwyLjg1LTEuMTMsMTMuNzUtNS4zNSwyOC45NS03LjgsMy45My0uNjMsMTIuMTgtMS44LDIzLjItMS44LDguMTMsMCwxNy43Ny42MywyOC4zLDIuNTgsNi42NywxLjIzLDE2LjYxLDMuMTMsMjguNDEsOC4xNSw0LjAxLDEuNywxMS4yMSw1LjAzLDE4Ljg1LDksNC45MiwyLjU2LDguMzcsNC41MywxNC4xOCw3LjE0LDQuOSwyLjIxLDkuMDMsMy43NiwxMS43OCw0Ljc0LDAsMCwxOS4yMyw2LjM2LDQwLjI0LDYuOTguOTkuMDMsMS45Ni4wNCwyLjkxLjA0LDUuMzQsMCw5LjY4LS4zOSw5LjY4LS4zOSw2LjYtLjI2LDE1LjktMS4xOCwyNi41NS00LjIsMzkuMjUtMTEuMTQsNjEuNDQtNDEuMDMsNzQuMDctNTguMDIsNDkuOTUtNjcuMTksNDcuOTMtMTY3Ljg1LDQ3LjQxLTE4NC43Ny01LjE3LTcuMDItMTAuNDktMTMuODYtMTYuMDItMjAuNyIvPgogICAgPHBhdGggY2xhc3M9ImNscy00IiBkPSJNMjYzLjg1LDBjLS4xNywwLS4zMywwLS40OSwwLTkuNTYuMTMtMTguOTcsMy45OC01MS40NSwzMy4zNC0zNC4xLDMwLjgzLTQ4Ljk2LDQ4LjA2LTQ4Ljk2LDQ4LjA2LTQ1Ljg0LDUzLjEzLTY4Ljc3LDc5LjY5LTkyLjQ4LDEyMS40OS0zMC4zLDUzLjQxLTQ0LjkxLDEwMC4wOS01MS4yMywxMjMuMDItLjU4LDIuMS0xLjE1LDQuMzItMS43Myw2LjcxLDIuMzItNS40OSw0Ljk0LTExLjE5LDcuOS0xNy4wNCwxMy4zOS0yNi40MiwzNi42MS03Mi4yMSw4My45My04OC44NiwxMy41NC00Ljc2LDI1Ljk2LTYuMDYsMzMuNzktNi4zNywxLjQ3LS4wNiwyLjkxLS4wOCw0LjMtLjA4LDI3LjM5LDAsMzguNzMsMTAuODIsNzIsMTguODMsMTUuMjcsMy42NywzMS43OCw3Ljg4LDQ5LjUsNy44OCw5LjM2LDAsMTkuMDYtMS4xNywyOS4xLTQuMjIsMzYuNDktMTEuMDYsNTYuNDQtNDEuMzMsNjMuMjUtNTEuNTMsMTUuMzYtMjMuMDIsMTkuOTUtNDUuMjMsMjEuOS01NS4xNCwyLjQ3LTEyLjU3LDMuMTQtMjMuODUsMy4wNC0zMy4xNC02LjMyLTcuMzUtMTIuOTItMTQuOTEtMTkuODctMjIuODYsMCwwLTE3LjM5LTE5Ljg5LTUxLjk4LTQ5LjQ4QzI4Mi41MSwzLjM5LDI3Mi41LDAsMjYzLjg1LDAiLz4KICA8L2c+Cjwvc3ZnPg==" alt="Softmax website">
+  </a>
+</p>
 
-The first ALB game, Cogs vs Clips, is implemented entirely within the CoGames environment. You can create your own
-policy and submit it to our benchmark/pool.
+The [Alignment League Benchmark (ALB)](https://www.softmax.com/alignmentleague) is a suite of multi-agent games, designed to measure how well AI agents align, coordinate, and collaborate with others (both AIs and humans).
 
-## The game: Cogs vs Clips
+CoGames is the games environment for ALB. You can use it to:
+
+* create new games
+* train agents to play existing ALB games
+* submit those agents to the ALB leaderboard
+
+There's one ALB game right now: Cogs vs. Clips.
+
+# Quick Start
+
+## Step 1: Install CoGames
+
+Install [cogames](https://pypi.org/project/cogames/) as a Python package.
+```bash
+pip install cogames
+```
+
+<details><summary>Using uv</summary>
+
+```bash
+# Install uv
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Create a virtual environment
+uv venv .venv
+source .venv/bin/activate
+
+# Install cogames
+uv pip install cogames
+```
+
+</details>
+<details><summary>Using Docker</summary>
+
+```dockerfile
+# Ensure Python 3.12 is available
+FROM python:3.12-slim
+
+# Ensure C/C++ compiler is available
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends build-essential && \
+  rm -rf /var/lib/apt/lists/*
+
+# Install cogames
+RUN pip install --no-cache-dir cogames
+```
+
+</details>
+<details><summary>Using Colab</summary>
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Metta-AI/metta/blob/main/packages/cogames/README.ipynb)
+
+</details>
+
+## Step 2: Play Cogs vs. Clips
+
+Play an easy mission in Cogs vs. Clips using:
+```bash
+cogames tutorial play
+```
+The game will open in a new window, and the terminal will give you instructions to complete training mission.
+
+## Step 3: Submit a policy to the leaderboard
+
+1. Log into the ALB leaderboard with your GitHub account.
+
+    ```bash
+    cogames login
+    ```
+
+2. Upload one of our starter policies under your name.
+
+    ```bash
+    cogames upload --policy "class=cogames.policy.scripted_agent.starter_agent.StarterPolicy" --name "$USER.README-quickstart-starter-policy"
+    ```
+
+3. List the seasons currently running.
+
+    ```bash
+    cogames seasons
+    ```
+    ```
+                                                    Tournament Seasons
+
+    Season   Description                                                                      Pools
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    beta     Policies start in qualifying; promoted to competition if score meets threshold   qualifying, competition
+
+    ```
+
+4. Submit the policy to one of the seasons.
+
+    ```bash
+    cogames submit "$USER.README-quickstart-starter-policy:v1" --season beta
+    ```
+
+# About the game: Cogs vs Clips
 
 Cogs vs Clips is a cooperative production-and-survival game where teams of AI agents ("Cogs") work together on the
 asteroid Machina VII. Their mission: Produce and protect **HEARTs** (Holon Enabled Agent Replication Templates) by
@@ -34,9 +143,12 @@ Clips aims to present rich environments with:
 - **Required multi-agent cooperation**: Agents must coordinate to efficiently use shared resources and stations, while
   only communicating through movement and emotes (❤️, 🔄, 💯, etc.)
 
+# About the tournament
+
 Once your policy is successfully assembling hearts, submit it to our Alignment League Benchmark. ALB evaluates how your
 policy plays with other policies in the pool through running multi-policy, multi-agent games. Our focal metric is VORP
 (Value Over Replacement Policy), an estimate of how much your agent improves team performance in scoring hearts.
+
 
 # Get Started
 
@@ -392,6 +504,7 @@ cogames leaderboard --season alb-season-1
 
 When a policy is submitted to a season, it is queued for matches against other policies in that season's pools.
 
+
 # Command Reference
 
 ## Tutorial Commands
@@ -404,33 +517,33 @@ Interactive tutorial - learn to play Cogs vs Clips
 
 Create a new policy from a template
 
-| Option              | Description                                | Default        |
-| ------------------- | ------------------------------------------ | -------------- |
-| `--output`, `-o`    | Output file path                           | `my_policy.py` |
-| `--trainable`, `-t` | Create a trainable (neural network) policy | -              |
-| `--scripted`, `-s`  | Create a scripted (rule-based) policy      | -              |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--output`, `-o` | Output file path | `my_policy.py` |
+| `--trainable`, `-t` | Create a trainable (neural network) policy | - |
+| `--scripted`, `-s` | Create a scripted (rule-based) policy | - |
 
 ### `cogames tutorial train`
 
 Train a policy on a mission
 
-| Option                | Description                                                                      | Default       |
-| --------------------- | -------------------------------------------------------------------------------- | ------------- |
-| `--mission`, `-m`     | Missions to train on                                                             | -             |
-| `--cogs`, `-c`        | Number of cogs (agents)                                                          | -             |
-| `--variant`, `-v`     | Mission variant (can be used multiple times, e.g., --variant solar_flare --varia | -             |
-| `--policy`, `-p`      | Policy (URI (bundle dir or .zip) or class=NAME[,data=FILE][,kw.x=val])           | `class=lstm`  |
-| `--checkpoints`       | Path to save training data                                                       | `./train_dir` |
-| `--steps`, `-s`       | Number of training steps                                                         | `10000000000` |
-| `--device`            | Device to train on (e.g. 'auto', 'cpu', 'cuda')                                  | `auto`        |
-| `--seed`              | Seed for training RNG                                                            | `42`          |
-| `--map-seed`          | MapGen seed base for procedural map layout                                       | -             |
-| `--batch-size`        | Batch size for training                                                          | `4096`        |
-| `--minibatch-size`    | Minibatch size for training                                                      | `4096`        |
-| `--num-workers`       | Number of worker processes (defaults to number of CPU cores)                     | -             |
-| `--parallel-envs`     | Number of parallel environments                                                  | -             |
-| `--vector-batch-size` | Override vectorized environment batch size                                       | -             |
-| `--log-outputs`       | Log training outputs                                                             | -             |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--mission`, `-m` | Missions to train on | - |
+| `--cogs`, `-c` | Number of cogs (agents) | - |
+| `--variant`, `-v` | Mission variant (can be used multiple times, e.g., --variant solar_flare --varia | - |
+| `--policy`, `-p` | Policy (URI (bundle dir or .zip) or class=NAME[,data=FILE][,kw.x=val]) | `class=lstm` |
+| `--checkpoints` | Path to save training data | `./train_dir` |
+| `--steps`, `-s` | Number of training steps | `10000000000` |
+| `--device` | Device to train on (e.g. 'auto', 'cpu', 'cuda') | `auto` |
+| `--seed` | Seed for training RNG | `42` |
+| `--map-seed` | MapGen seed base for procedural map layout | - |
+| `--batch-size` | Batch size for training | `4096` |
+| `--minibatch-size` | Minibatch size for training | `4096` |
+| `--num-workers` | Number of worker processes (defaults to number of CPU cores) | - |
+| `--parallel-envs` | Number of parallel environments | - |
+| `--vector-batch-size` | Override vectorized environment batch size | - |
+| `--log-outputs` | Log training outputs | - |
 
 ## Gameplay Commands
 
@@ -438,83 +551,83 @@ Train a policy on a mission
 
 Play a game
 
-| Option               | Description                                                                      | Default      |
-| -------------------- | -------------------------------------------------------------------------------- | ------------ |
-| `--mission`, `-m`    | Name of the mission                                                              | -            |
-| `--cogs`, `-c`       | Number of cogs (agents)                                                          | -            |
-| `--variant`, `-v`    | Mission variant (can be used multiple times, e.g., --variant solar_flare --varia | -            |
-| `--policy`, `-p`     | Policy (URI (bundle dir or .zip) or class=NAME[,data=FILE][,kw.x=val])           | `class=noop` |
-| `--steps`, `-s`      | Number of steps to run                                                           | `1000`       |
-| `--render`, `-r`     | Render mode                                                                      | `gui`        |
-| `--seed`             | Seed for simulator/policy RNG                                                    | `42`         |
-| `--map-seed`         | MapGen seed base for procedural map layout                                       | -            |
-| `--print-cvc-config` | Print Mission config (CVC config) and exit                                       | -            |
-| `--print-mg-config`  | Print MettaGridConfig and exit                                                   | -            |
-| `--save-replay-dir`  | Directory to save replay. Directory will be created if it doesn't exist. Replay  | -            |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--mission`, `-m` | Name of the mission | - |
+| `--cogs`, `-c` | Number of cogs (agents) | - |
+| `--variant`, `-v` | Mission variant (can be used multiple times, e.g., --variant solar_flare --varia | - |
+| `--policy`, `-p` | Policy (URI (bundle dir or .zip) or class=NAME[,data=FILE][,kw.x=val]) | `class=noop` |
+| `--steps`, `-s` | Number of steps to run | `1000` |
+| `--render`, `-r` | Render mode | `gui` |
+| `--seed` | Seed for simulator/policy RNG | `42` |
+| `--map-seed` | MapGen seed base for procedural map layout | - |
+| `--print-cvc-config` | Print Mission config (CVC config) and exit | - |
+| `--print-mg-config` | Print MettaGridConfig and exit | - |
+| `--save-replay-dir` | Directory to save replay. Directory will be created if it doesn't exist. Replay  | - |
 
 ### `cogames train`
 
 No description.
 
-| Option                | Description                                                                      | Default       |
-| --------------------- | -------------------------------------------------------------------------------- | ------------- |
-| `--mission`, `-m`     | Missions to train on                                                             | -             |
-| `--cogs`, `-c`        | Number of cogs (agents)                                                          | -             |
-| `--variant`, `-v`     | Mission variant (can be used multiple times, e.g., --variant solar_flare --varia | -             |
-| `--policy`, `-p`      | Policy (URI (bundle dir or .zip) or class=NAME[,data=FILE][,kw.x=val])           | `class=lstm`  |
-| `--checkpoints`       | Path to save training data                                                       | `./train_dir` |
-| `--steps`, `-s`       | Number of training steps                                                         | `10000000000` |
-| `--device`            | Device to train on (e.g. 'auto', 'cpu', 'cuda')                                  | `auto`        |
-| `--seed`              | Seed for training RNG                                                            | `42`          |
-| `--map-seed`          | MapGen seed base for procedural map layout                                       | -             |
-| `--batch-size`        | Batch size for training                                                          | `4096`        |
-| `--minibatch-size`    | Minibatch size for training                                                      | `4096`        |
-| `--num-workers`       | Number of worker processes (defaults to number of CPU cores)                     | -             |
-| `--parallel-envs`     | Number of parallel environments                                                  | -             |
-| `--vector-batch-size` | Override vectorized environment batch size                                       | -             |
-| `--log-outputs`       | Log training outputs                                                             | -             |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--mission`, `-m` | Missions to train on | - |
+| `--cogs`, `-c` | Number of cogs (agents) | - |
+| `--variant`, `-v` | Mission variant (can be used multiple times, e.g., --variant solar_flare --varia | - |
+| `--policy`, `-p` | Policy (URI (bundle dir or .zip) or class=NAME[,data=FILE][,kw.x=val]) | `class=lstm` |
+| `--checkpoints` | Path to save training data | `./train_dir` |
+| `--steps`, `-s` | Number of training steps | `10000000000` |
+| `--device` | Device to train on (e.g. 'auto', 'cpu', 'cuda') | `auto` |
+| `--seed` | Seed for training RNG | `42` |
+| `--map-seed` | MapGen seed base for procedural map layout | - |
+| `--batch-size` | Batch size for training | `4096` |
+| `--minibatch-size` | Minibatch size for training | `4096` |
+| `--num-workers` | Number of worker processes (defaults to number of CPU cores) | - |
+| `--parallel-envs` | Number of parallel environments | - |
+| `--vector-batch-size` | Override vectorized environment batch size | - |
+| `--log-outputs` | Log training outputs | - |
 
 ### `cogames run`
 
 Evaluate one or more policies on one or more missions
 
-| Option                | Description                                                                      | Default |
-| --------------------- | -------------------------------------------------------------------------------- | ------- |
-| `--mission`, `-m`     | Missions to evaluate (supports wildcards, e.g., --mission training_facility.\*)  | -       |
-| `--mission-set`, `-S` | Predefined mission set: eval_missions, integrated_evals, spanning_evals, diagnos | -       |
-| `--cogs`, `-c`        | Number of cogs (agents)                                                          | -       |
-| `--variant`, `-v`     | Mission variant (can be used multiple times, e.g., --variant solar_flare --varia | -       |
-| `--policy`, `-p`      | Policies to evaluate: (URI[,proportion=N] or class=NAME[,data=FILE],proportion=  | -       |
-| `--episodes`, `-e`    | Number of evaluation episodes                                                    | `10`    |
-| `--action-timeout-ms` | Max milliseconds afforded to generate each action before noop is used by default | `250`   |
-| `--steps`, `-s`       | Max steps per episode                                                            | `1000`  |
-| `--seed`              | Seed for evaluation RNG                                                          | `42`    |
-| `--map-seed`          | MapGen seed base for procedural map layout                                       | -       |
-| `--format`            | Output results in YAML or JSON format                                            | -       |
-| `--save-replay-dir`   | Directory to save replays. Directory will be created if it doesn't exist. Each r | -       |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--mission`, `-m` | Missions to evaluate (supports wildcards, e.g., --mission training_facility.*) | - |
+| `--mission-set`, `-S` | Predefined mission set: eval_missions, integrated_evals, spanning_evals, diagnos | - |
+| `--cogs`, `-c` | Number of cogs (agents) | - |
+| `--variant`, `-v` | Mission variant (can be used multiple times, e.g., --variant solar_flare --varia | - |
+| `--policy`, `-p` | Policies to evaluate: (URI[,proportion=N] or class=NAME[,data=FILE][,proportion= | - |
+| `--episodes`, `-e` | Number of evaluation episodes | `10` |
+| `--action-timeout-ms` | Max milliseconds afforded to generate each action before noop is used by default | `250` |
+| `--steps`, `-s` | Max steps per episode | `1000` |
+| `--seed` | Seed for evaluation RNG | `42` |
+| `--map-seed` | MapGen seed base for procedural map layout | - |
+| `--format` | Output results in YAML or JSON format | - |
+| `--save-replay-dir` | Directory to save replays. Directory will be created if it doesn't exist. Each r | - |
 
 ### `cogames replay`
 
 Replay a saved game using MettaScope
 
-| Option        | Description             | Default |
-| ------------- | ----------------------- | ------- |
-| `replay_path` | Path to the replay file | -       |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `replay_path` | Path to the replay file | - |
 
 ### `cogames missions`
 
 List all available missions, or describe a specific mission
 
-| Option               | Description                                                                      | Default |
-| -------------------- | -------------------------------------------------------------------------------- | ------- |
-| `--mission`, `-m`    | Name of the mission                                                              | -       |
-| `--cogs`, `-c`       | Number of cogs (agents)                                                          | -       |
-| `--variant`, `-v`    | Mission variant (can be used multiple times, e.g., --variant solar_flare --varia | -       |
-| `--format`           | Output mission configuration in YAML or JSON.                                    | -       |
-| `--save`, `-s`       | Save mission configuration to file (YAML or JSON)                                | -       |
-| `--print-cvc-config` | Print Mission config (CVC config)                                                | -       |
-| `--print-mg-config`  | Print MettaGridConfig                                                            | -       |
-| `site`               | Site to list missions for (e.g., training_facility)                              | -       |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--mission`, `-m` | Name of the mission | - |
+| `--cogs`, `-c` | Number of cogs (agents) | - |
+| `--variant`, `-v` | Mission variant (can be used multiple times, e.g., --variant solar_flare --varia | - |
+| `--format` | Output mission configuration in YAML or JSON. | - |
+| `--save`, `-s` | Save mission configuration to file (YAML or JSON) | - |
+| `--print-cvc-config` | Print Mission config (CVC config) | - |
+| `--print-mg-config` | Print MettaGridConfig | - |
+| `site` | Site to list missions for (e.g., training_facility) | - |
 
 ### `cogames variants`
 
@@ -528,33 +641,33 @@ List all eval missions
 
 Describe a mission and its configuration
 
-| Option            | Description                                                                      | Default |
-| ----------------- | -------------------------------------------------------------------------------- | ------- |
-| `mission`         | Mission name (e.g., hello_world.open_world)                                      | -       |
-| `--cogs`, `-c`    | Number of cogs (agents)                                                          | -       |
-| `--variant`, `-v` | Mission variant (can be used multiple times, e.g., --variant solar_flare --varia | -       |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `mission` | Mission name (e.g., hello_world.open_world) | - |
+| `--cogs`, `-c` | Number of cogs (agents) | - |
+| `--variant`, `-v` | Mission variant (can be used multiple times, e.g., --variant solar_flare --varia | - |
 
 ### `cogames make-mission`
 
 Create a new mission configuration
 
-| Option            | Description                            | Default |
-| ----------------- | -------------------------------------- | ------- |
-| `--mission`, `-m` | Base mission to start configuring from | -       |
-| `--cogs`, `-c`    | Number of cogs (agents)                | -       |
-| `--width`, `-w`   | Map width                              | -       |
-| `--height`, `-h`  | Map height                             | -       |
-| `--output`, `-o`  | Output file path (yml or json)         | -       |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--mission`, `-m` | Base mission to start configuring from | - |
+| `--cogs`, `-c` | Number of cogs (agents) | - |
+| `--width`, `-w` | Map width | - |
+| `--height`, `-h` | Map height | - |
+| `--output`, `-o` | Output file path (yml or json) | - |
 
 ### `cogames make-policy`
 
 Create a new policy from a template. Requires either --trainable or --scripted.
 
-| Option              | Description                                | Default        |
-| ------------------- | ------------------------------------------ | -------------- |
-| `--output`, `-o`    | Output file path                           | `my_policy.py` |
-| `--trainable`, `-t` | Create a trainable (neural network) policy | -              |
-| `--scripted`, `-s`  | Create a scripted (rule-based) policy      | -              |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--output`, `-o` | Output file path | `my_policy.py` |
+| `--trainable`, `-t` | Create a trainable (neural network) policy | - |
+| `--scripted`, `-s` | Create a scripted (rule-based) policy | - |
 
 ### `cogames policies`
 
@@ -564,10 +677,10 @@ Show default policies and their shorthand names
 
 Validate the policy loads and runs a single step
 
-| Option           | Description                                                                     | Default |
-| ---------------- | ------------------------------------------------------------------------------- | ------- |
-| `policy`         | Policy specification: URI (bundle dir or .zip) or class=NAME[,data=FILE],kw.x=v | -       |
-| `--setup-script` | Path to a Python setup script to run before loading the policy                  | -       |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `policy` | Policy specification: URI (bundle dir or .zip) or class=NAME[,data=FILE][,kw.x=v | - |
+| `--setup-script` | Path to a Python setup script to run before loading the policy | - |
 
 ## Tournament Commands
 
@@ -575,84 +688,84 @@ Validate the policy loads and runs a single step
 
 Authenticate with CoGames server
 
-| Option            | Description                                | Default                   |
-| ----------------- | ------------------------------------------ | ------------------------- |
-| `--server`, `-s`  | CoGames server URL                         | `https://softmax.com/api` |
-| `--force`, `-f`   | Get a new token even if one already exists | -                         |
-| `--timeout`, `-t` | Authentication timeout in seconds          | `300`                     |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--server`, `-s` | CoGames server URL | `https://softmax.com/api` |
+| `--force`, `-f` | Get a new token even if one already exists | - |
+| `--timeout`, `-t` | Authentication timeout in seconds | `300` |
 
 ### `cogames upload`
 
 Upload a policy to CoGames
 
-| Option                  | Description                                                                     | Default                                        |
-| ----------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `--policy`, `-p`        | Policy specification: URI (bundle dir or .zip) or class=NAME[,data=FILE],kw.x=v | -                                              |
-| `--name`, `-n`          | Policy name for the upload                                                      | -                                              |
-| `--init-kwarg`, `-k`    | Policy init kwargs as key=value (can be repeated)                               | -                                              |
-| `--include-files`, `-f` | Files or directories to include (can be specified multiple times)               | -                                              |
-| `--login-server`        | Login/authentication server URL                                                 | `https://softmax.com/api`                      |
-| `--server`, `-s`        | Server URL                                                                      | `https://api.observatory.softmax-research.net` |
-| `--dry-run`             | Run validation only without uploading                                           | -                                              |
-| `--skip-validation`     | Skip policy validation in isolated environment                                  | -                                              |
-| `--setup-script`        | Path to a Python setup script to run before loading the policy                  | -                                              |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--policy`, `-p` | Policy specification: URI (bundle dir or .zip) or class=NAME[,data=FILE][,kw.x=v | - |
+| `--name`, `-n` | Policy name for the upload | - |
+| `--init-kwarg`, `-k` | Policy init kwargs as key=value (can be repeated) | - |
+| `--include-files`, `-f` | Files or directories to include (can be specified multiple times) | - |
+| `--login-server` | Login/authentication server URL | `https://softmax.com/api` |
+| `--server`, `-s` | Server URL | `https://api.observatory.softmax-research.net` |
+| `--dry-run` | Run validation only without uploading | - |
+| `--skip-validation` | Skip policy validation in isolated environment | - |
+| `--setup-script` | Path to a Python setup script to run before loading the policy | - |
 
 ### `cogames submit`
 
 Submit an uploaded policy to a tournament season
 
-| Option           | Description                                                            | Default                                        |
-| ---------------- | ---------------------------------------------------------------------- | ---------------------------------------------- |
-| `policy_name`    | Policy name (e.g., 'my-policy' or 'my-policy:v3' for specific version) | -                                              |
-| `--season`       | Tournament season name (required)                                      | -                                              |
-| `--login-server` | Login/authentication server URL                                        | `https://softmax.com/api`                      |
-| `--server`, `-s` | Server URL                                                             | `https://api.observatory.softmax-research.net` |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `policy_name` | Policy name (e.g., 'my-policy' or 'my-policy:v3' for specific version) | - |
+| `--season` | Tournament season name (required) | - |
+| `--login-server` | Login/authentication server URL | `https://softmax.com/api` |
+| `--server`, `-s` | Server URL | `https://api.observatory.softmax-research.net` |
 
 ### `cogames submissions`
 
 Show your uploaded policies and tournament submissions
 
-| Option           | Description                                                 | Default                                        |
-| ---------------- | ----------------------------------------------------------- | ---------------------------------------------- |
-| `policy_name`    | Policy name to filter (e.g., 'my-policy' or 'my-policy:v3') | -                                              |
-| `--season`       | Filter by tournament season                                 | -                                              |
-| `--login-server` | Login/authentication server URL                             | `https://softmax.com/api`                      |
-| `--server`, `-s` | Observatory API base URL                                    | `https://api.observatory.softmax-research.net` |
-| `--json`         | Print the raw JSON response instead of a table              | -                                              |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `policy_name` | Policy name to filter (e.g., 'my-policy' or 'my-policy:v3') | - |
+| `--season` | Filter by tournament season | - |
+| `--login-server` | Login/authentication server URL | `https://softmax.com/api` |
+| `--server`, `-s` | Observatory API base URL | `https://api.observatory.softmax-research.net` |
+| `--json` | Print the raw JSON response instead of a table | - |
 
 ### `cogames seasons`
 
 List available tournament seasons
 
-| Option           | Description                                    | Default                                        |
-| ---------------- | ---------------------------------------------- | ---------------------------------------------- |
-| `--login-server` | Login/authentication server URL                | `https://softmax.com/api`                      |
-| `--server`, `-s` | Observatory API base URL                       | `https://api.observatory.softmax-research.net` |
-| `--json`         | Print the raw JSON response instead of a table | -                                              |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--login-server` | Login/authentication server URL | `https://softmax.com/api` |
+| `--server`, `-s` | Observatory API base URL | `https://api.observatory.softmax-research.net` |
+| `--json` | Print the raw JSON response instead of a table | - |
 
 ### `cogames leaderboard`
 
 Show tournament leaderboard for a season
 
-| Option           | Description                                    | Default                                        |
-| ---------------- | ---------------------------------------------- | ---------------------------------------------- |
-| `--season`       | Tournament season name (required)              | -                                              |
-| `--login-server` | Login/authentication server URL                | `https://softmax.com/api`                      |
-| `--server`, `-s` | Observatory API base URL                       | `https://api.observatory.softmax-research.net` |
-| `--json`         | Print the raw JSON response instead of a table | -                                              |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--season` | Tournament season name (required) | - |
+| `--login-server` | Login/authentication server URL | `https://softmax.com/api` |
+| `--server`, `-s` | Observatory API base URL | `https://api.observatory.softmax-research.net` |
+| `--json` | Print the raw JSON response instead of a table | - |
 
 ### `cogames diagnose`
 
 Run diagnostic evals for a policy checkpoint
 
-| Option                | Description                                                                     | Default            |
-| --------------------- | ------------------------------------------------------------------------------- | ------------------ |
-| `policy`              | Policy specification: URI (bundle dir or .zip) or class=NAME[,data=FILE],kw.x=v | -                  |
-| `--mission-set`, `-S` | Eval suite to run for diagnostics                                               | `diagnostic_evals` |
-| `--experiments`, `-m` | Specific experiments to run (subset of the mission set)                         | -                  |
-| `--cogs`, `-c`        | Agent counts to test (default depends on eval suite)                            | -                  |
-| `--steps`             | Max steps per episode                                                           | `1000`             |
-| `--repeats`           | Runs per case                                                                   | `3`                |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `policy` | Policy specification: URI (bundle dir or .zip) or class=NAME[,data=FILE][,kw.x=v | - |
+| `--mission-set`, `-S` | Eval suite to run for diagnostics | `diagnostic_evals` |
+| `--experiments`, `-m` | Specific experiments to run (subset of the mission set) | - |
+| `--cogs`, `-c` | Agent counts to test (default depends on eval suite) | - |
+| `--steps` | Max steps per episode | `1000` |
+| `--repeats` | Runs per case | `3` |
 
 ## Utility Commands
 
@@ -664,11 +777,13 @@ Show version information
 
 Print documentation
 
-| Option     | Description            | Default |
-| ---------- | ---------------------- | ------- |
-| `doc_name` | Document name to print | -       |
+| Option | Description | Default |
+|--------|-------------|---------|
+| `doc_name` | Document name to print | - |
 
-## Citation
+
+
+# Citation
 
 If you use CoGames in your research, please cite:
 
@@ -680,3 +795,4 @@ If you use CoGames in your research, please cite:
   url={https://github.com/metta-ai/metta}
 }
 ```
+
