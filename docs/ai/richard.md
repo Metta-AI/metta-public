@@ -131,6 +131,10 @@ Dominant category per session (based on most frequent prompt category within the
 ## Workflow flows (category sequences)
 
 Common category sequences within multi-prompt sessions (consecutive duplicates collapsed).
+These labels refer to the intent categories above: `impl_change` (implementation/refactor), `howto_question`
+(how-to/questions), `build_run` (build/run/install), `git_branch` (git/branch operations), and `other`
+(uncategorized). A 2-step flow means two successive intent categories in a session; a 3-step flow means three in
+order. The group-level flows are the same sequences but using the broader intent clusters.
 
 Top 2-step flows:
 
