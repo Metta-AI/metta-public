@@ -70,17 +70,28 @@ class AOEConfig(Config):
 
     In AOE context, "actor" refers to the AOE source object and "target" refers to the affected object.
 
-    target_tag is required and determines which objects can be affected. Use typeTag() helper.
+    Example:
+        AOEConfig(
+            target_tag=typeTag("agent"),  # Select all agents from TagIndex
+            range=3,
+            filters=[isNotAlignedToActor()],
+            mutations=[ResourceDeltaMutation(target=EntityTarget.TARGET, deltas={"hp": -10})]
+        )
     """
 
     target_tag: str = Field(
-        description="Tag to select targets from TagIndex (use typeTag() helper). Required.",
+        description="Tag to select targets from TagIndex (use typeTag() helper)",
     )
     range: int = Field(default=1, ge=0, description="Range of effect (L-infinity/Chebyshev distance)")
     mobile: bool = Field(
         default=False,
         description="If True, re-evaluate position each tick (for moving sources). "
         "If False, pre-compute affected cells at registration (for static sources).",
+    )
+    effect_self: bool = Field(
+        default=False,
+        description="If False, the AOE source is excluded from its own effect. "
+        "If True, the AOE can affect the source object itself.",
     )
     filters: list[AnyFilter] = Field(
         default_factory=list,

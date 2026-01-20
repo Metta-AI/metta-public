@@ -213,7 +213,8 @@ def _convert_handlers_to_aoe_configs(
     aoe_configs = []
     for handler in aoe_handlers.values():
         aoe_config = AOEConfig(
-            radius=handler.radius,
+            target_tag="type:agent",  # Legacy handlers implicitly targeted agents
+            range=handler.radius,  # Legacy uses 'radius', new uses 'range'
             mobile=False,  # Legacy handlers are always fixed AOE
             filters=handler.filters,
             mutations=handler.mutations,
@@ -262,8 +263,14 @@ def _convert_aoes_to_aoe_configs(
 
     for aoe in aoes:
         cpp_aoe = CppAOEConfig()
-        cpp_aoe.radius = aoe.radius
+        # Convert target_tag to tag ID
+        if aoe.target_tag and aoe.target_tag in tag_name_to_id:
+            cpp_aoe.target_tag = tag_name_to_id[aoe.target_tag]
+        else:
+            cpp_aoe.target_tag = hash(aoe.target_tag) % (2**31) if aoe.target_tag else 0
+        cpp_aoe.range = aoe.range
         cpp_aoe.mobile = aoe.mobile
+        cpp_aoe.effect_self = aoe.effect_self
 
         # Convert filters
         for filter_config in aoe.filters:
@@ -304,7 +311,12 @@ def _convert_aoes_to_aoe_configs(
             elif filter_type == "near":
                 cpp_filter = CppNearFilterConfig()
                 cpp_filter.entity = convert_entity_ref(filter_config.target)
-                cpp_filter.radius = filter_config.radius
+                # Convert target_tag to tag ID
+                if filter_config.target_tag and filter_config.target_tag in tag_name_to_id:
+                    cpp_filter.target_tag = tag_name_to_id[filter_config.target_tag]
+                else:
+                    cpp_filter.target_tag = hash(filter_config.target_tag) % (2**31) if filter_config.target_tag else 0
+                cpp_filter.range = filter_config.range
                 for inner_filter in filter_config.inner_filters:
                     inner_type = getattr(inner_filter, "filter_type", None)
                     if inner_type == "alignment":
@@ -389,6 +401,11 @@ def _convert_events(
 
     for event_name, event in events_dict.items():
         cpp_event = CppEventConfig(event_name)
+        # Convert target_tag to tag ID
+        if event.target_tag and event.target_tag in tag_name_to_id:
+            cpp_event.target_tag = tag_name_to_id[event.target_tag]
+        else:
+            cpp_event.target_tag = hash(event.target_tag) % (2**31) if event.target_tag else 0
         cpp_event.timesteps = list(event.timesteps)
         # Set max_targets (0 = unlimited if None)
         cpp_event.max_targets = event.max_targets if event.max_targets is not None else 0
@@ -665,7 +682,7 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
             group_id=team_id,
             group_name=group_name,
             freeze_duration=agent_props["freeze_duration"],
-            initial_vibe=agent_props["initial_vibe"],
+            initial_vibe=agent_props["vibe"],
             inventory_config=inventory_config,
             stat_rewards=stat_rewards,
             stat_reward_max=stat_reward_max,
@@ -674,6 +691,17 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
             diversity_tracked_resources=diversity_tracked_resources,
         )
         cpp_agent_config.tag_ids = tag_ids
+
+        # Convert agent AOEs (mobile AOEs for agents)
+        if first_agent.aoes:
+            cpp_agent_config.aoe_configs = _convert_aoes_to_aoe_configs(
+                first_agent.aoes,
+                resource_name_to_id,
+                limit_name_to_resource_ids,
+                vibe_name_to_id,
+                tag_name_to_id,
+                collective_name_to_id,
+            )
 
         objects_cpp_params["agent." + group_name] = cpp_agent_config
 

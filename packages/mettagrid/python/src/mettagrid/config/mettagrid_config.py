@@ -106,39 +106,6 @@ class InventoryConfig(Config):
         return self.default_limit
 
 
-# TODO: this should probably subclass GridObjectConfig
-class AgentConfig(Config):
-    """Python agent configuration."""
-
-    inventory: InventoryConfig = Field(default_factory=InventoryConfig, description="Inventory configuration")
-    rewards: AgentRewards = Field(default_factory=AgentRewards)
-    freeze_duration: int = Field(default=10, ge=-1, description="Duration agent remains frozen after certain actions")
-    team_id: int = Field(default=0, ge=0, description="Team identifier for grouping agents")
-    tags: list[str] = Field(default_factory=lambda: ["agent"], description="Tags for this agent instance")
-    collective: Optional[str] = Field(
-        default=None,
-        description="Name of collective this agent belongs to. Adds 'collective:{name}' tag automatically.",
-    )
-    diversity_tracked_resources: list[str] = Field(
-        default_factory=list,
-        description="Resource names that contribute to inventory diversity metrics",
-    )
-    initial_vibe: int = Field(default=0, ge=0, description="Initial vibe value for this agent instance")
-    handlers: list[Handler] = Field(
-        default_factory=list,
-        description="Handlers triggered when another agent moves onto this agent",
-    )
-
-    @model_validator(mode="after")
-    def add_collective_tag(self) -> "AgentConfig":
-        """Add collective tag if collective is set."""
-        if self.collective:
-            collective_tag = f"collective:{self.collective}"
-            if collective_tag not in self.tags:
-                self.tags = self.tags + [collective_tag]
-        return self
-
-
 class GlobalObsConfig(Config):
     """Global observation configuration."""
 
@@ -220,6 +187,34 @@ class GridObjectConfig(Config):
             if collective_tag not in self.tags:
                 self.tags = self.tags + [collective_tag]
         return self
+
+
+class AgentConfig(GridObjectConfig):
+    """Python agent configuration.
+
+    Inherits from GridObjectConfig to share common fields like tags, collective, and aoes.
+    """
+
+    # Override name with agent-specific default
+    name: str = Field(default="agent", description="Agent type name")
+    # Override tags with agent-specific default
+    tags: list[str] = Field(default_factory=lambda: ["agent"], description="Tags for this agent instance")
+
+    # Agent-specific fields
+    inventory: InventoryConfig = Field(default_factory=InventoryConfig, description="Inventory configuration")
+    rewards: AgentRewards = Field(default_factory=AgentRewards)
+    freeze_duration: int = Field(default=10, ge=-1, description="Duration agent remains frozen after certain actions")
+    team_id: int = Field(default=0, ge=0, description="Team identifier for grouping agents")
+    diversity_tracked_resources: list[str] = Field(
+        default_factory=list,
+        description="Resource names that contribute to inventory diversity metrics",
+    )
+
+    # Alias initial_vibe to vibe from parent for backwards compatibility
+    @property
+    def initial_vibe(self) -> int:
+        """Alias for vibe field (backwards compatibility)."""
+        return self.vibe
 
 
 class WallConfig(GridObjectConfig):
