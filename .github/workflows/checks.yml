@@ -316,6 +316,17 @@ jobs:
         id: mettagrid-nim-tests
         run: uv run python .github/scripts/run_ci_stage.py nim-tests
 
+      - name: Clean up spurious JUnit XML from bazel externals
+        if: always()
+        run: |
+          # Protobuf is a transitive dependency of rules_cc and rules_python, so bazel
+          # fetches protobuf's source into .bazel_output even though we don't use it.
+          # Protobuf's repo contains committed JUnit XML golden files (compare_cpp_codegen_*.xml)
+          # used as test fixtures for their codegen diff tests. Blacksmith scans the workspace
+          # for JUnit XML and reports these fixture files (which contain <failure> elements) as
+          # actual test failures. We delete them to prevent this false positive.
+          rm -f packages/mettagrid/.bazel_output/*/external/protobuf+/editions/golden/*.xml 2>/dev/null || true
+
   tests-summary:
     name: "Tests"
     needs: [python-tests, cpp-tests, recipe-tests]
