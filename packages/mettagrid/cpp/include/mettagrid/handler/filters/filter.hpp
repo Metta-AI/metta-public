@@ -237,9 +237,9 @@ public:
       return false;
     }
 
-    // Check if target is within radius of an object matching inner filters
+    // Check if target is within range of an object matching inner filters
     if (_is_near) {
-      return _is_near(grid_obj, _inner_filters, _config.radius);
+      return _is_near(grid_obj, _inner_filters, _config.range);
     }
 
     // If no near callback is set, filter fails

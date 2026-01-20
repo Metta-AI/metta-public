@@ -92,7 +92,7 @@ private:
   };
 
   // Check if target is within Chebyshev distance of source
-  static bool in_radius(const GridLocation& source_loc, const GridLocation& target_loc, int radius);
+  static bool in_range(const GridLocation& source_loc, const GridLocation& target_loc, int range);
 
   // Register a fixed AOE (pre-compute affected cells)
   void register_fixed(GridObject& source, const AOEConfig& config);

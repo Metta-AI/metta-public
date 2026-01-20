@@ -76,12 +76,13 @@ inline void bind_handler_config(py::module& m) {
       .def(py::init<>())
       .def_readwrite("entity", &NearCollectiveFilterConfig::entity)
       .def_readwrite("collective", &NearCollectiveFilterConfig::collective)
-      .def_readwrite("radius", &NearCollectiveFilterConfig::radius);
+      .def_readwrite("range", &NearCollectiveFilterConfig::range);
 
   py::class_<NearFilterConfig>(m, "NearFilterConfig")
       .def(py::init<>())
       .def_readwrite("entity", &NearFilterConfig::entity)
-      .def_readwrite("radius", &NearFilterConfig::radius)
+      .def_readwrite("target_tag", &NearFilterConfig::target_tag)
+      .def_readwrite("range", &NearFilterConfig::range)
       // Methods to add inner filters
       .def(
           "add_vibe_filter",
@@ -164,7 +165,7 @@ inline void bind_handler_config(py::module& m) {
       .def(py::init<>())
       .def(py::init<const std::string&>(), py::arg("name"))
       .def_readwrite("name", &HandlerConfig::name)
-      .def_readwrite("radius", &HandlerConfig::radius)
+      .def_readwrite("range", &HandlerConfig::range)
       // Add filter methods - each type wraps into the variant
       .def(
           "add_vibe_filter",
@@ -231,8 +232,10 @@ inline void bind_handler_config(py::module& m) {
   // AOEConfig with methods to add filters and mutations
   py::class_<AOEConfig, std::shared_ptr<AOEConfig>>(m, "AOEConfig")
       .def(py::init<>())
-      .def_readwrite("radius", &AOEConfig::radius)
+      .def_readwrite("target_tag", &AOEConfig::target_tag)
+      .def_readwrite("range", &AOEConfig::range)
       .def_readwrite("mobile", &AOEConfig::mobile)
+      .def_readwrite("effect_self", &AOEConfig::effect_self)
       // Add filter methods - each type wraps into the variant
       .def(
           "add_vibe_filter",
@@ -293,6 +296,7 @@ inline void bind_handler_config(py::module& m) {
       .def(py::init<>())
       .def(py::init<const std::string&>(), py::arg("name"))
       .def_readwrite("name", &EventConfig::name)
+      .def_readwrite("target_tag", &EventConfig::target_tag)
       .def_readwrite("timesteps", &EventConfig::timesteps)
       .def_readwrite("max_targets", &EventConfig::max_targets)
       // Add filter methods - each type wraps into the variant

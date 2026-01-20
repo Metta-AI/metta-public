@@ -38,9 +38,9 @@ public:
     return _name;
   }
 
-  // Get AOE radius (0 for non-AOE handlers)
-  int radius() const {
-    return _radius;
+  // Get AOE range (0 for non-AOE handlers)
+  int range() const {
+    return _range;
   }
 
   // Try to apply this handler with the given context
@@ -65,7 +65,7 @@ private:
   static std::unique_ptr<Mutation> create_mutation(const MutationConfig& config);
 
   std::string _name;
-  int _radius = 0;  // AOE radius (0 for non-AOE handlers)
+  int _range = 0;  // AOE range (0 for non-AOE handlers)
   std::vector<std::unique_ptr<Filter>> _filters;
   std::vector<std::unique_ptr<Mutation>> _mutations;
 };

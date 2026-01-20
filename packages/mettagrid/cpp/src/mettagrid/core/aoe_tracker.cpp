@@ -163,15 +163,15 @@ void AOETracker::register_fixed(GridObject& source, const AOEConfig& config) {
   _fixed_sources[&source].push_back(aoe_source);
 
   const GridLocation& source_loc = source.location;
-  int radius = config.radius;
+  int range = config.range;
 
   // Register at all cells within L-infinity (Chebyshev) distance
-  for (int dr = -radius; dr <= radius; ++dr) {
+  for (int dr = -range; dr <= range; ++dr) {
     int cell_r = static_cast<int>(source_loc.r) + dr;
     if (cell_r < 0 || cell_r >= static_cast<int>(_height)) {
       continue;
     }
-    for (int dc = -radius; dc <= radius; ++dc) {
+    for (int dc = -range; dc <= range; ++dc) {
       int cell_c = static_cast<int>(source_loc.c) + dc;
       if (cell_c < 0 || cell_c >= static_cast<int>(_width)) {
         continue;
@@ -193,21 +193,21 @@ void AOETracker::unregister_fixed(GridObject& source) {
     return;
   }
 
-  // Get the maximum radius from all configs for this source
-  int max_radius = 0;
+  // Get the maximum range from all configs for this source
+  int max_range = 0;
   for (const auto& aoe_source : sources_it->second) {
-    max_radius = std::max(max_radius, aoe_source->config.radius);
+    max_range = std::max(max_range, aoe_source->config.range);
   }
 
   const GridLocation& source_loc = source.location;
 
-  // Remove all AOE sources from this object from all cells within max radius
-  for (int dr = -max_radius; dr <= max_radius; ++dr) {
+  // Remove all AOE sources from this object from all cells within max range
+  for (int dr = -max_range; dr <= max_range; ++dr) {
     int cell_r = static_cast<int>(source_loc.r) + dr;
     if (cell_r < 0 || cell_r >= static_cast<int>(_height)) {
       continue;
     }
-    for (int dc = -max_radius; dc <= max_radius; ++dc) {
+    for (int dc = -max_range; dc <= max_range; ++dc) {
       int cell_c = static_cast<int>(source_loc.c) + dc;
       if (cell_c < 0 || cell_c >= static_cast<int>(_width)) {
         continue;
@@ -245,8 +245,8 @@ void AOETracker::apply_fixed(GridObject& target) {
   }
 
   for (const auto& aoe_source : cell_it->second) {
-    // Skip if target is the source
-    if (aoe_source->source == &target) {
+    // Skip if target is the source and effect_self is false
+    if (!aoe_source->config.effect_self && aoe_source->source == &target) {
       continue;
     }
 
@@ -254,22 +254,22 @@ void AOETracker::apply_fixed(GridObject& target) {
   }
 }
 
-bool AOETracker::in_radius(const GridLocation& source_loc, const GridLocation& target_loc, int radius) {
+bool AOETracker::in_range(const GridLocation& source_loc, const GridLocation& target_loc, int range) {
   int dr = std::abs(static_cast<int>(source_loc.r) - static_cast<int>(target_loc.r));
   int dc = std::abs(static_cast<int>(source_loc.c) - static_cast<int>(target_loc.c));
-  return std::max(dr, dc) <= radius;
+  return std::max(dr, dc) <= range;
 }
 
 void AOETracker::apply_mobile(const std::vector<Agent*>& agents) {
   for (const auto& aoe_source : _mobile_sources) {
     for (Agent* agent : agents) {
-      // Skip if agent is the source
-      if (aoe_source->source == agent) {
+      // Skip if agent is the source and effect_self is false
+      if (!aoe_source->config.effect_self && aoe_source->source == agent) {
         continue;
       }
 
-      // Check if agent is within radius
-      if (!in_radius(aoe_source->source->location, agent->location, aoe_source->config.radius)) {
+      // Check if agent is within range
+      if (!in_range(aoe_source->source->location, agent->location, aoe_source->config.range)) {
         continue;
       }
 

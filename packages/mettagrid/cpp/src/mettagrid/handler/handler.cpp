@@ -4,7 +4,7 @@
 
 namespace mettagrid {
 
-Handler::Handler(const HandlerConfig& config) : _name(config.name), _radius(config.radius) {
+Handler::Handler(const HandlerConfig& config) : _name(config.name), _range(config.range) {
   // Create filters from config
   for (const auto& filter_config : config.filters) {
     auto filter = create_filter(filter_config);

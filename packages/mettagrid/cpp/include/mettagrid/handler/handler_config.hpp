@@ -76,7 +76,7 @@ struct CollectiveFilterConfig {
 struct NearCollectiveFilterConfig {
   EntityRef entity = EntityRef::target;
   std::string collective;  // Collective to check proximity to
-  int radius = 1;          // Radius (chebyshev distance) to check
+  int range = 1;           // Range (chebyshev distance) to check
 };
 
 // Forward declaration for recursive filter config
@@ -88,8 +88,9 @@ using InnerFilterConfig = std::
 
 struct NearFilterConfig {
   EntityRef entity = EntityRef::target;
+  int target_tag = 0;                            // Tag ID to select nearby candidates from TagIndex
   std::vector<InnerFilterConfig> inner_filters;  // Filters that nearby objects must pass
-  int radius = 1;                                // Radius (chebyshev distance) to check
+  int range = 1;                                 // Range (chebyshev distance) to check
 };
 
 // Variant type for all filter configs
@@ -190,7 +191,7 @@ struct HandlerConfig {
   std::vector<MutationConfig> mutations;  // Applied sequentially if filters pass
 
   // AOE-specific fields (only used for aoe handlers)
-  int radius = 0;  // L-infinity (Chebyshev) distance for AOE
+  int range = 0;  // L-infinity (Chebyshev) distance for AOE
 
   HandlerConfig() = default;
   explicit HandlerConfig(const std::string& handler_name) : name(handler_name) {}
@@ -201,10 +202,12 @@ struct HandlerConfig {
 // ============================================================================
 
 struct AOEConfig {
-  int radius = 1;                         // L-infinity (Chebyshev) distance
+  int target_tag = 0;                     // Tag ID to select targets from TagIndex
+  int range = 1;                          // L-infinity (Chebyshev) distance
   bool mobile = false;                    // If true, re-evaluate position each tick
+  bool effect_self = false;               // If false, source is excluded from its own effect
   std::vector<FilterConfig> filters;      // All must pass for AOE to affect target
-  std::vector<MutationConfig> mutations;  // Applied to targets within radius
+  std::vector<MutationConfig> mutations;  // Applied to targets within range
 
   AOEConfig() = default;
 };
@@ -215,6 +218,7 @@ struct AOEConfig {
 
 struct EventConfig {
   std::string name;                       // Unique name for this event
+  int target_tag = 0;                     // Tag ID to select targets from TagIndex
   std::vector<int> timesteps;             // Timesteps when this event fires
   std::vector<FilterConfig> filters;      // All must pass for event to affect object
   std::vector<MutationConfig> mutations;  // Applied to matching objects
