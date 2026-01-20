@@ -5,7 +5,7 @@ from pydantic import ConfigDict, Field, model_validator
 from metta.rl.loss.losses import LossesConfig
 from metta.rl.policy_assets import PolicyAssetConfig
 from metta.rl.training import HeartbeatConfig
-from metta.rl.training.trajectory_isolation import SamplingConfig, TrajectoryIsolationConfig
+from metta.rl.training.trajectory_isolation import TrajectoryIsolationConfig
 from metta.rl.training.update_epochs_tuner import UpdateEpochAutoTunerConfig
 from mettagrid.base_config import Config
 
@@ -58,7 +58,6 @@ class TrainerConfig(Config):
     policy_assets: dict[str, PolicyAssetConfig] = Field(default_factory=lambda: {"learner0": PolicyAssetConfig()})
     losses: LossesConfig = Field(default_factory=LossesConfig)
     trajectory_isolation: TrajectoryIsolationConfig = Field(default_factory=TrajectoryIsolationConfig)
-    sampling: SamplingConfig = Field(default_factory=SamplingConfig)  # av delete
     advantage: AdvantageConfig = Field(default_factory=AdvantageConfig)
 
     require_contiguous_env_ids: bool = False

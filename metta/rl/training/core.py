@@ -246,8 +246,6 @@ class CoreTrainingLoop:
         epochs_trained = 0
 
         for _ in range(update_epochs):
-            # ----- a per slice block .compute_advantages_for_slices() -----
-            # ----- could be faster if we went per adv method + adv config block -----
             if "values" in self.experience.buffer.keys():
                 base_values = self.experience.buffer["values"]
                 if base_values.dim() > 2:
