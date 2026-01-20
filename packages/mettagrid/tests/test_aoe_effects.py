@@ -8,6 +8,8 @@ These tests verify that:
 5. Mobile AOEs on agents work correctly
 """
 
+import pytest
+
 from mettagrid.config.handler_config import (
     AlignmentCondition,
     AlignmentFilter,
@@ -575,3 +577,205 @@ class TestMobileAgentAOE:
 
         hp_1_step2 = sim.agent(1).inventory.get("hp", 0)
         assert hp_1_step2 == 10, f"With scout, AOE should activate. Agent 1 hp={hp_1_step2}"
+
+
+class TestAOEPresenceDeltas:
+    """Test AOE presence delta behavior (enter/exit resource changes)."""
+
+    def test_presence_delta_applied_on_enter(self):
+        """Test that presence_deltas are applied when agent enters AOE range."""
+        cfg = MettaGridConfig.EmptyRoom(num_agents=1, with_walls=True).with_ascii_map(
+            [
+                ["#", "#", "#", "#", "#"],
+                ["#", ".", ".", ".", "#"],
+                ["#", ".", "@", ".", "#"],  # Agent inside AOE
+                ["#", ".", "S", ".", "#"],  # AOE source
+                ["#", "#", "#", "#", "#"],
+            ],
+            char_to_map_name={"#": "wall", "@": "agent.agent", ".": "empty", "S": "aoe_source"},
+        )
+
+        cfg.game.resource_names = ["max_cargo"]
+        cfg.game.agent.inventory.initial = {"max_cargo": 10}
+        cfg.game.agent.inventory.limits = {
+            "max_cargo": ResourceLimitsConfig(min=100, resources=["max_cargo"]),
+        }
+        cfg.game.agent.inventory.regen_amounts = {}
+        cfg.game.inventory_regen_interval = 0
+        cfg.game.actions.noop.enabled = True
+
+        # AOE with presence_deltas only (no tick mutations)
+        cfg.game.objects["aoe_source"] = GridObjectConfig(
+            name="aoe_source",
+            map_name="aoe_source",
+            aoes=[
+                AOEConfig(
+                    target_tag=typeTag("agent"),
+                    range=2,
+                    presence_deltas={"max_cargo": 5},  # +5 on enter
+                ),
+            ],
+        )
+
+        sim = Simulation(cfg)
+
+        # First tick: agent enters AOE, should get presence delta
+        sim.agent(0).set_action(Action(name="noop"))
+        sim.step()
+
+        max_cargo = sim.agent(0).inventory.get("max_cargo", 0)
+        assert max_cargo == 15, f"After entering AOE, max_cargo should be 15, got {max_cargo}"
+
+        # Second tick: agent still inside, should NOT get delta again
+        sim.agent(0).set_action(Action(name="noop"))
+        sim.step()
+
+        max_cargo_tick2 = sim.agent(0).inventory.get("max_cargo", 0)
+        assert max_cargo_tick2 == 15, f"On subsequent ticks, max_cargo should stay 15, got {max_cargo_tick2}"
+
+    @pytest.mark.xfail(reason="Fixed AOE exit tracking not yet implemented")
+    def test_presence_delta_removed_on_exit(self):
+        """Test that presence_deltas are reversed when agent exits AOE."""
+        cfg = MettaGridConfig.EmptyRoom(num_agents=1, with_walls=True).with_ascii_map(
+            [
+                ["#", "#", "#", "#", "#"],
+                ["#", ".", ".", ".", "#"],
+                ["#", ".", "@", ".", "#"],  # Agent starts inside AOE
+                ["#", ".", "S", ".", "#"],  # AOE source (range 1)
+                ["#", "#", "#", "#", "#"],
+            ],
+            char_to_map_name={"#": "wall", "@": "agent.agent", ".": "empty", "S": "aoe_source"},
+        )
+
+        cfg.game.resource_names = ["max_cargo"]
+        cfg.game.agent.inventory.initial = {"max_cargo": 10}
+        cfg.game.agent.inventory.limits = {
+            "max_cargo": ResourceLimitsConfig(min=100, resources=["max_cargo"]),
+        }
+        cfg.game.agent.inventory.regen_amounts = {}
+        cfg.game.inventory_regen_interval = 0
+        cfg.game.actions.noop.enabled = True
+        cfg.game.actions.move.enabled = True
+
+        cfg.game.objects["aoe_source"] = GridObjectConfig(
+            name="aoe_source",
+            map_name="aoe_source",
+            aoes=[
+                AOEConfig(
+                    target_tag=typeTag("agent"),
+                    range=1,  # Small range
+                    presence_deltas={"max_cargo": 5},
+                ),
+            ],
+        )
+
+        sim = Simulation(cfg)
+
+        # Enter AOE
+        sim.agent(0).set_action(Action(name="noop"))
+        sim.step()
+        assert sim.agent(0).inventory.get("max_cargo", 0) == 15
+
+        # Move away from AOE source
+        sim.agent(0).set_action(Action(name="move_north"))
+        sim.step()
+
+        # Agent exited, presence delta should be reversed
+        max_cargo = sim.agent(0).inventory.get("max_cargo", 0)
+        assert max_cargo == 10, f"After exiting AOE, max_cargo should be 10, got {max_cargo}"
+
+    def test_presence_deltas_stack_from_multiple_sources(self):
+        """Test that presence_deltas from multiple AOEs stack."""
+        cfg = MettaGridConfig.EmptyRoom(num_agents=1, with_walls=True).with_ascii_map(
+            [
+                ["#", "#", "#", "#", "#"],
+                ["#", "S", ".", "S", "#"],  # Two AOE sources
+                ["#", ".", "@", ".", "#"],  # Agent in range of both
+                ["#", ".", ".", ".", "#"],
+                ["#", "#", "#", "#", "#"],
+            ],
+            char_to_map_name={"#": "wall", "@": "agent.agent", ".": "empty", "S": "aoe_source"},
+        )
+
+        cfg.game.resource_names = ["max_cargo"]
+        cfg.game.agent.inventory.initial = {"max_cargo": 10}
+        cfg.game.agent.inventory.limits = {
+            "max_cargo": ResourceLimitsConfig(min=100, resources=["max_cargo"]),
+        }
+        cfg.game.agent.inventory.regen_amounts = {}
+        cfg.game.inventory_regen_interval = 0
+        cfg.game.actions.noop.enabled = True
+
+        cfg.game.objects["aoe_source"] = GridObjectConfig(
+            name="aoe_source",
+            map_name="aoe_source",
+            aoes=[
+                AOEConfig(
+                    target_tag=typeTag("agent"),
+                    range=2,
+                    presence_deltas={"max_cargo": 3},
+                ),
+            ],
+        )
+
+        sim = Simulation(cfg)
+
+        # First tick: agent enters both AOEs
+        sim.agent(0).set_action(Action(name="noop"))
+        sim.step()
+
+        # Should get +3 from each source = +6 total
+        max_cargo = sim.agent(0).inventory.get("max_cargo", 0)
+        assert max_cargo == 16, f"In 2 overlapping AOEs, max_cargo should be 16 (10+3+3), got {max_cargo}"
+
+    def test_presence_delta_with_tick_mutations(self):
+        """Test that presence_deltas and tick mutations work together."""
+        cfg = MettaGridConfig.EmptyRoom(num_agents=1, with_walls=True).with_ascii_map(
+            [
+                ["#", "#", "#", "#", "#"],
+                ["#", ".", ".", ".", "#"],
+                ["#", ".", "@", ".", "#"],
+                ["#", ".", "S", ".", "#"],
+                ["#", "#", "#", "#", "#"],
+            ],
+            char_to_map_name={"#": "wall", "@": "agent.agent", ".": "empty", "S": "aoe_source"},
+        )
+
+        cfg.game.resource_names = ["max_cargo", "energy"]
+        cfg.game.agent.inventory.initial = {"max_cargo": 10, "energy": 0}
+        cfg.game.agent.inventory.limits = {
+            "max_cargo": ResourceLimitsConfig(min=100, resources=["max_cargo"]),
+            "energy": ResourceLimitsConfig(min=1000, resources=["energy"]),
+        }
+        cfg.game.agent.inventory.regen_amounts = {}
+        cfg.game.inventory_regen_interval = 0
+        cfg.game.actions.noop.enabled = True
+
+        cfg.game.objects["aoe_source"] = GridObjectConfig(
+            name="aoe_source",
+            map_name="aoe_source",
+            aoes=[
+                AOEConfig(
+                    target_tag=typeTag("agent"),
+                    range=2,
+                    presence_deltas={"max_cargo": 5},  # +5 on enter
+                    mutations=[updateTarget(deltas={"energy": 10})],  # +10 per tick
+                ),
+            ],
+        )
+
+        sim = Simulation(cfg)
+
+        # First tick: enter + tick mutation
+        sim.agent(0).set_action(Action(name="noop"))
+        sim.step()
+
+        assert sim.agent(0).inventory.get("max_cargo", 0) == 15  # Presence: +5
+        assert sim.agent(0).inventory.get("energy", 0) == 10  # Tick: +10
+
+        # Second tick: no enter (already inside), but tick mutation
+        sim.agent(0).set_action(Action(name="noop"))
+        sim.step()
+
+        assert sim.agent(0).inventory.get("max_cargo", 0) == 15  # Presence: unchanged
+        assert sim.agent(0).inventory.get("energy", 0) == 20  # Tick: +10 more
