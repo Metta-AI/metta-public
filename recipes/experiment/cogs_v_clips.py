@@ -18,7 +18,6 @@ from cogames.cogs_vs_clips.missions import get_core_missions
 from cogames.cogs_vs_clips.variants import VARIANTS
 from devops.stable.registry import ci_job, stable_job
 from devops.stable.runner import AcceptanceCriterion
-from metta.agent.policies.vit import ViTDefaultConfig
 from metta.cogworks.curriculum.curriculum import (
     CurriculumAlgorithmConfig,
     CurriculumConfig,
@@ -288,8 +287,8 @@ def make_curriculum(
             if dr_misc:
                 mission_tasks.add_bucket("game.agent.inventory_regen_amounts.energy", [0, 1, 2])
                 mission_tasks.add_bucket("game.actions.move.consumed_resources.energy", [1, 2, 3])
-                mission_tasks.add_bucket("game.agent.resource_limits.cargo.limit", [25, 50, 100])
-                mission_tasks.add_bucket("game.agent.resource_limits.energy.limit", [50, 75, 100])
+                mission_tasks.add_bucket("game.agent.resource_limits.cargo.min", [25, 50, 100])
+                mission_tasks.add_bucket("game.agent.resource_limits.energy.min", [50, 75, 100])
                 mission_tasks.add_bucket("game.clipper.clip_period", [0, 25, 50])
                 mission_tasks.add_bucket("game.inventory_regen_interval", [0, 1, 2])
             all_mission_tasks.append(mission_tasks)
@@ -362,8 +361,7 @@ def train(
         dr_misc=dr_misc,
     )
 
-    losses = LossesConfig()
-    trainer_cfg = TrainerConfig(losses=losses)
+    trainer_cfg = TrainerConfig(losses=LossesConfig())
 
     resolved_eval_variants = _resolve_eval_variants(variants, eval_variants)
     eval_missions: Optional[list[Mission]] = None
@@ -385,36 +383,28 @@ def train(
         epoch_interval=150,
     )
 
-    primary_arch = ViTDefaultConfig()
     tt = TrainTool(
         trainer=trainer_cfg,
         training_env=TrainingEnvironmentConfig(curriculum=curriculum),
         evaluator=evaluator_cfg,
-        policy_architecture=primary_arch,
     )
 
-    # ------------------------------------------------------------------
-    # define losses, giving each a policy asset
-    # ------------------------------------------------------------------
-    tt.losses = losses
+    if maps_cache_size is not None:
+        tt.training_env.maps_cache_size = maps_cache_size
 
     scheduler_run_gates: list[LossRunGate] = []
     scheduler_rules: list[ScheduleRule] = []
 
     if teacher and teacher.enabled:
         apply_teacher_phase(
-            losses=tt.losses,
+            trainer_cfg=tt.trainer,
             training_env_cfg=tt.training_env,
             scheduler_rules=scheduler_rules,
             scheduler_run_gates=scheduler_run_gates,
             teacher_cfg=teacher,
-            policy_assets=tt.policy_assets,
         )
 
     tt.scheduler = SchedulerConfig(run_gates=scheduler_run_gates, rules=scheduler_rules)
-
-    if maps_cache_size is not None:
-        tt.training_env.maps_cache_size = maps_cache_size
 
     return tt
 
@@ -649,35 +639,35 @@ def get_cvc_sweep_search_space() -> dict[str, ParameterSpec]:
     return {
         # Optimizer
         **SP.param(
-            "policy_assets.primary.optimizer.learning_rate",
+            "trainer.optimizer.learning_rate",
             D.LOG_NORMAL,
             min=1e-3,
             max=3e-2,
             search_center=1e-2,
         ),
         **SP.param(
-            "policy_assets.primary.optimizer.eps",
+            "trainer.optimizer.eps",
             D.LOG_NORMAL,
             min=1e-8,
             max=5e-5,
             search_center=1e-6,
         ),
         **SP.param(
-            "policy_assets.primary.optimizer.warmup_steps",
+            "trainer.optimizer.warmup_steps",
             D.INT_UNIFORM,
             min=0,
             max=10_000,
             search_center=2300,
         ),
         **SP.param(
-            "policy_assets.primary.optimizer.weight_decay",
+            "trainer.optimizer.weight_decay",
             D.LOG_NORMAL,
             min=1e-5,
             max=1e-1,
             search_center=1e-2,
         ),
         **SP.param(
-            "policy_assets.primary.optimizer.momentum",
+            "trainer.optimizer.momentum",
             D.UNIFORM,
             min=0.7,
             max=0.99,
