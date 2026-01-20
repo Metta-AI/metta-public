@@ -135,6 +135,7 @@ These labels refer to the intent categories above: `impl_change` (implementation
 (how-to/questions), `build_run` (build/run/install), `git_branch` (git/branch operations), and `other`
 (uncategorized). A 2-step flow means two successive intent categories in a session; a 3-step flow means three in
 order. The group-level flows are the same sequences but using the broader intent clusters.
+For a visual view of these transitions, see `docs/ai/richard_flow_dendrogram.png`.
 
 Top 2-step flows:
 
