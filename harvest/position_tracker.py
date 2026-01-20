@@ -85,8 +85,6 @@ class PositionTracker:
             # Clear navigation state
             state.nav.cached_path = None
             state.nav.cached_path_target = None
-            state.nav.dead_end_positions.clear()
-            state.nav.junction_positions.clear()
             state.nav.failed_move_attempts.clear()
             state.nav.temporarily_blocked_cells.clear()
 
@@ -159,8 +157,6 @@ class PositionTracker:
             # Clear navigation state that might be corrupted
             state.nav.cached_path = None
             state.nav.cached_path_target = None
-            state.nav.dead_end_positions.clear()
-            state.nav.junction_positions.clear()
             state.nav.failed_move_attempts.clear()
             state.nav.temporarily_blocked_cells.clear()
 

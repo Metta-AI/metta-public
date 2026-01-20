@@ -579,75 +579,17 @@ class PathfindingManager:
         """
         return abs(pos1[0] - pos2[0]) + abs(pos1[1] - pos2[1])
 
-    def choose_exploration_direction(self, state: HarvestState, map_manager, deadend_manager=None) -> Optional[str]:
-        """Choose a direction for exploration with comprehensive dead-end escape.
+    def choose_exploration_direction(self, state: HarvestState, map_manager) -> Optional[str]:
+        """Choose a direction for exploration.
 
         Args:
             state: Agent state
             map_manager: Map manager
-            deadend_manager: Optional dead-end escape manager
 
         Returns:
             Direction to explore, or None
         """
         current_pos = (state.row, state.col)
-
-        # PHASE 1: Update junction map (if manager provided)
-        if deadend_manager:
-            deadend_manager.update_junction_map(state, map_manager)
-
-        # PHASE 2: Check if we need to backtrack to a junction
-        if state.nav.backtrack_target_junction and state.nav.backtrack_path:
-            # Check if we're oscillating (nav failure) - if so, abandon backtracking
-            if len(state.nav.position_history) >= 5:
-                recent_positions = state.nav.position_history[-5:]
-                if len(set(recent_positions)) <= 2:  # Oscillating between 2 or fewer positions
-                    self._logger.warning("  🚫 BACKTRACK: Abandoned due to oscillation, clearing target")
-                    NavigationStateManager.clear_dead_end_state(state.nav)
-                else:
-                    self._logger.debug(
-                        f"  🔙 BACKTRACK MODE: Navigating to junction {state.nav.backtrack_target_junction}"
-                    )
-                    action = (
-                        deadend_manager.execute_backtrack(
-                            state, state.nav.backtrack_target_junction, state.nav.backtrack_path
-                        )
-                        if deadend_manager
-                        else None
-                    )
-                    if action:
-                        return action.name.replace("move_", "")
-            # Arrived at junction or backtrack failed - continue to normal exploration
-
-        # PHASE 3: Check if we're at a junction with untried directions
-        if deadend_manager:
-            exits = deadend_manager._count_exits(current_pos, map_manager)
-            if exits >= 3:
-                untried_dir = deadend_manager.choose_untried_direction_from_junction(state, map_manager)
-                if untried_dir:
-                    return untried_dir
-
-        # PHASE 4: Detect if we're in a dead-end corridor
-        if deadend_manager and deadend_manager.is_in_dead_end_corridor(state, map_manager):
-            self._logger.info(f"  🚨 DEAD-END CORRIDOR: Detected at {current_pos}")
-            NavigationStateManager.enter_dead_end_corridor(state.nav)
-
-            # Find escape route to nearest junction
-            escape_result = deadend_manager.find_escape_route(state, map_manager)
-            if escape_result:
-                junction, path = escape_result
-                NavigationStateManager.set_backtrack_target(state.nav, junction, path if path else None)
-                self._logger.info(f"  🔙 INITIATING BACKTRACK: To junction {junction}")
-
-                # If we have a path, start backtracking
-                if path:
-                    action = deadend_manager.execute_backtrack(state, junction, path)
-                    if action:
-                        return action.name.replace("move_", "")
-                # If no path (junction not in history), return None to trigger normal pathfinding
-                return None
-
-        # PHASE 5: Normal exploration (existing logic)
 
         # Check committed direction first
         if state.committed_exploration_direction is not None:
@@ -772,15 +714,7 @@ class PathfindingManager:
 
         # DEAD END ESCAPE: If still no direction (completely trapped), backtrack
         if not best_direction and len(state.nav.position_history) > 1:
-            self._logger.info(f"  🚪 DEAD END: All directions blocked at {current_pos}, backtracking...")
-
-            # Don't mark positions with extractors/stations as dead-ends
-            if not self._has_important_object(current_pos, map_manager):
-                # Mark current position as dead end
-                map_manager.mark_dead_end(current_pos[0], current_pos[1])
-                state.nav.dead_end_positions.add(current_pos)
-            else:
-                self._logger.info(f"  🎯 DEAD END: NOT marking {current_pos} (has important object)")
+            self._logger.info(f"  🚪 ALL DIRECTIONS BLOCKED: At {current_pos}, backtracking...")
 
             # Find the direction to the most recent position in history
             # that is NOT the current position and IS traversable
@@ -848,21 +782,14 @@ class PathfindingManager:
                 if is_reach:
                     best_direction = direction
                     self._logger.info(f"  🎲 RANDOM MOVE: Going {best_direction} to ({test_r},{test_c})")
-                    # Clear dead-end markers near this position to allow re-exploration
-                    state.nav.dead_end_positions.discard((test_r, test_c))
                     break
 
             if not best_direction:
                 self._logger.error(f"  💀 COMPLETELY TRAPPED: No reachable directions at {current_pos}!")
-                # Additional diagnostic: check if we've been incorrectly marking cells as DEAD_END
-                self._logger.error(f"  Dead-end positions count: {len(state.nav.dead_end_positions)}")
                 self._logger.error(f"  Recent position history: {state.nav.position_history[-10:]}")
 
-                # ESCAPE: When completely trapped, clear dead-end markers and try backtracking
+                # ESCAPE: When completely trapped, try backtracking
                 if len(state.nav.position_history) >= 3:
-                    # Clear dead-end positions - we may have incorrectly marked cells
-                    state.nav.dead_end_positions.clear()
-                    self._logger.warning("  🧹 ESCAPE: Cleared all dead-end markers")
 
                     # Try to backtrack to a previous position
                     for i in range(min(5, len(state.nav.position_history) - 1)):

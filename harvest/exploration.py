@@ -148,50 +148,6 @@ class ExplorationManager:
 
         return passable_count <= 2
 
-    def mark_dead_end(self, state: HarvestState):
-        """Mark current position and recent path as dead-end.
-
-        When stuck, marks the current position AND the last 5 positions
-        in the movement history. This prevents re-entering the same corridor
-        from further back.
-
-        BUG FIX #8: Don't mark positions with 3+ passable neighbors (junctions)
-        to avoid trapping the agent.
-
-        Args:
-            state: Current agent state (will be modified)
-        """
-        current_pos = (state.row, state.col)
-        positions_to_mark = [current_pos]
-
-        # Mark last 5 positions in history as dead-end (the corridor leading here)
-        for pos in state.nav.position_history[-5:]:
-            if pos not in state.nav.dead_end_positions:
-                positions_to_mark.append(pos)
-
-        # Add positions to dead-end set, but skip junctions (3+ clear neighbors)
-        marked_count = 0
-        for pos in positions_to_mark:
-            # Count passable neighbors
-            passable_neighbors = 0
-            for direction in ["north", "south", "east", "west"]:
-                # Temporarily set state position to check from this pos
-                original_row, original_col = state.row, state.col
-                state.row, state.col = pos[0], pos[1]
-
-                if self._is_direction_clear(state, direction):
-                    passable_neighbors += 1
-
-                # Restore original position
-                state.row, state.col = original_row, original_col
-
-            # Only mark as dead-end if it's not a junction (< 3 neighbors)
-            if passable_neighbors < 3:
-                state.nav.dead_end_positions.add(pos)
-                marked_count += 1
-
-        return marked_count
-
     def invalidate_frontier_cache(self):
         """Mark frontier cache as needing rebuild.
 

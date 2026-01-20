@@ -34,7 +34,6 @@ from .adaptation import AdaptiveThresholds, MissionAdapter
 from .constants import (
     DIRECTION_DELTAS,
     ConfigurationDefaults,
-    DeadEndThresholds,
     FeatureNames,
     ParticleFilterParams,
     PhaseTimeouts,
@@ -43,7 +42,6 @@ from .constants import (
     RecoveryThresholds,
 )
 from .coordination import VibeProtocol
-from .deadend_escape import DeadEndEscapeManager
 from .discovery_state_manager import DiscoveryStateManager
 from .energy import EnergyManager
 
@@ -261,9 +259,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # Initialize pathfinding manager with tag_names for obstacle detection
         self.pathfinding_manager = PathfindingManager(self._logger, self._move_deltas, self._tag_names)
 
-        # Initialize comprehensive dead-end escape manager
-        self.deadend_manager = DeadEndEscapeManager(self._logger, self._move_deltas)
-
         # Get heart recipe from mission adapter (Phase 3: extracted at init time)
         heart_recipe = None
         if self.mission_adapter.recipe.requirements:
@@ -342,7 +337,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
             tag_names=self._tag_names,
             map_manager=self.map_manager,
             exploration_manager=self.exploration,
-            deadend_manager=self.deadend_manager,
             move_deltas=self._move_deltas,
             rng=self._rng,
             logger=self._logger,
@@ -706,8 +700,8 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         # This accumulates evidence and maintains recovery state machine
         moved = self.position_tracker.check_if_moved(state)
         obs_hash = hash(tuple(tok.value for tok in obs.tokens[:10])) if obs.tokens else 0
-        in_dead_end = self.deadend_manager.is_in_dead_end_corridor(state, self.map_manager)
-        self.recovery_controller.update(state, state.belief, moved, obs_hash, in_dead_end)
+        # No dead-ends in open world maps
+        self.recovery_controller.update(state, state.belief, moved, obs_hash, in_dead_end=False)
 
         # Detect and handle navigation failures - may return early with desperate recovery action
         desperate_action = self._detect_and_handle_nav_failures(state, current_pos)
@@ -1192,9 +1186,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
                 state.resource_claims.clear()
                 NavigationStateManager.clear_cached_path(state.nav)
 
-                # Clear dead-end markers
-                state.nav.dead_end_positions.clear()
-
                 # Force exploration for next 50 steps
                 state.exploration_forced_until_step = state.step_count + 50
 
@@ -1312,12 +1303,6 @@ class HarvestAgentPolicy(StatefulPolicyImpl[HarvestState]):
         Returns:
             Optional action/state tuple if desperate recovery triggered, else None
         """
-        # Periodically clear dead-end positions (they can become valid when new areas explored)
-        if state.step_count % DeadEndThresholds.CLEAR_INTERVAL == 0 and len(state.nav.dead_end_positions) > 0:
-            cleared_count = len(state.nav.dead_end_positions)
-            state.nav.dead_end_positions.clear()
-            self._logger.info(f"  ♻️  CLEARED {cleared_count} dead-end positions at step {state.step_count}")
-
         # Detect oscillation patterns
         oscillation_detected = self._detect_oscillation(state)
         if oscillation_detected:

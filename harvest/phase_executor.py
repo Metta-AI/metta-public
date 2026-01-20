@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
 from .constants import RecoveryThresholds
-from .deadend_escape import DeadEndEscapeManager
 from .discovery_state_manager import DiscoveryStateManager
 from .pathfinding_manager import PathfindingManager
 from .state import ExtractorRevisit, HarvestPhase, HarvestState
@@ -49,7 +48,6 @@ class PhaseExecutorConfig:
     tag_names: dict[int, str]
     map_manager: "MapManager"
     exploration_manager: "ExplorationManager"
-    deadend_manager: DeadEndEscapeManager
     move_deltas: dict[str, tuple[int, int]]
     rng: random.Random
     logger: Optional[logging.Logger] = None
@@ -81,7 +79,6 @@ class PhaseExecutor:
         self.tag_names = config.tag_names
         self.map_manager = config.map_manager
         self.exploration_manager = config.exploration_manager
-        self.deadend_manager = config.deadend_manager
         self.move_deltas = config.move_deltas
         self._rng = config.rng
         self._logger = config.logger if config.logger is not None else logging.getLogger("PhaseExecutor")
@@ -2080,18 +2077,10 @@ class PhaseExecutor:
             if obs_nav:
                 return obs_nav
 
-            # Last resort: navigate toward assembler_area_position (where we were when we last saw it)
-            if state.assembler_area_position and belief_conf >= 0.10:
-                dr = state.assembler_area_position[0] - state.row
-                dc = state.assembler_area_position[1] - state.col
-                if abs(dr) > 0 or abs(dc) > 0:
-                    if abs(dr) >= abs(dc):
-                        direction = "north" if dr < 0 else "south"
-                    else:
-                        direction = "west" if dc < 0 else "east"
-                    return self._make_move(
-                        state, obs, direction, f"tether_blind_nav_to_assembler_area_conf_{belief_conf:.2f}"
-                    )
+            # DISABLED: Blind navigation causes oscillation loops when hitting walls
+            # Instead, just continue with normal gather logic below
+            # The agent will either find extractors or use exploration
+            pass
 
         # STUCK DETECTION: If agent has 3/4 resources but missing one for extended period, force exploration
         # Don't trigger if agent is actively working on a partial resource (e.g., Si:15/30)
@@ -2412,9 +2401,9 @@ class PhaseExecutor:
             if action:
                 return action.name, "new_frontier_commitment"
 
-        # 4. No frontier - use directional exploration with dead-end escape
+        # 4. No frontier - use directional exploration
         exploration_direction = self.pathfinding_manager.choose_exploration_direction(
-            state, self.map_manager, self.deadend_manager
+            state, self.map_manager
         )
         if exploration_direction:
             return exploration_direction, "new_direction_commitment"
@@ -2910,12 +2899,6 @@ class PhaseExecutor:
                     return action_name, f"navigate_to_chest_{chest_pos}"
                 else:
                     self._logger.warning(f"  🚨 DELIVERY PATH BLOCKED: Chest at {chest_pos} unreachable")
-
-                    # Clear dead-ends in radius around chest to help future pathfinding
-                    for dr in range(-10, 11):
-                        for dc in range(-10, 11):
-                            pos = (chest_pos[0] + dr, chest_pos[1] + dc)
-                            state.nav.dead_end_positions.discard(pos)
 
                     action_name, reason = self._immediate_observation_move(state, obs, "chest_path_blocked")
                     return action_name, reason

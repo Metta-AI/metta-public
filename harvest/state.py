@@ -408,16 +408,6 @@ class NavigationState:
     last_claim_position: Optional[Position] = None
     assembler_path_failures: int = 0
 
-    # Dead-end escape - junction-based backtracking
-    dead_end_positions: set[Position] = field(default_factory=set)
-    junction_positions: dict[Position, int] = field(default_factory=dict)
-    tried_directions_from_junction: dict[Position, set[str]] = field(default_factory=dict)
-
-    # Dead-end escape - backtracking support
-    backtrack_target_junction: Optional[Position] = None
-    backtrack_path: Optional[list[Position]] = None
-    in_dead_end_corridor: bool = False
-
     # Systematic search pattern - expanding square spiral for finding assembler when lost
     # Used when belief_conf is low and we need to methodically search the area
     search_pattern_active: bool = False

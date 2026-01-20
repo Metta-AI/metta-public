@@ -293,27 +293,6 @@ class OscillationDetector:
         """
         NavigationStateManager.reset_recovery_state(state.nav)
 
-    def mark_dead_end(self, state: HarvestState, position: tuple[int, int], map_manager):
-        """Mark a position as a dead end to avoid returning.
-
-        Don't mark positions with extractors or stations as dead-ends,
-        even if navigation is failing there. The agent might need to return later.
-
-        Args:
-            state: Agent state
-            position: Position to mark as dead end
-            map_manager: Map manager to update
-        """
-        if position not in state.nav.dead_end_positions:
-            # Check if position has important objects
-            if self._has_important_object(position, map_manager):
-                self._logger.info(f"  DEAD-END: NOT marking {position} as dead-end (has important object)")
-                return
-
-            state.nav.dead_end_positions.add(position)
-            map_manager.mark_dead_end(position[0], position[1])
-            self._logger.info(f"  DEAD-END: Marked {position} as dead end")
-
     def is_making_progress(
         self, state: HarvestState, steps_threshold: int = NavFailureThresholds.PROGRESS_CHECK_WINDOW
     ) -> bool:

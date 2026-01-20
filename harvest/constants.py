@@ -260,27 +260,6 @@ class ParticleFilterParams:
 
 
 # =============================================================================
-# DEAD END DETECTION
-# =============================================================================
-
-
-class DeadEndThresholds:
-    """Thresholds for dead-end detection and escape."""
-
-    # Minimum passable neighbors to NOT be a dead-end
-    MIN_PASSABLE_NEIGHBORS: Final[int] = 2
-
-    # Junction detection (3+ passable neighbors)
-    JUNCTION_MIN_NEIGHBORS: Final[int] = 3
-
-    # Number of recent positions to mark as dead-end when trapped
-    MARK_HISTORY_DEPTH: Final[int] = 5
-
-    # Dead-end clear interval (steps)
-    CLEAR_INTERVAL: Final[int] = 100
-
-
-# =============================================================================
 # POSITION VALIDATION
 # =============================================================================
 

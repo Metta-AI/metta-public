@@ -7,8 +7,7 @@ Categories of state managed:
 1. Path caching - cached_path, cached_path_target, cached_path_reach_adjacent
 2. Recovery state - nav_failure_recovery_active, nav_failure_recovery_start_step
 3. Move tracking - consecutive_failed_moves, last_successful_move_step
-4. Dead-end state - backtrack_target_junction, backtrack_path, in_dead_end_corridor
-5. Position history - position_history, breadcrumbs
+4. Position history - position_history, breadcrumbs
 """
 
 from __future__ import annotations
@@ -207,37 +206,6 @@ class NavigationStateManager:
     # DEAD-END STATE
     # =========================================================================
 
-    @staticmethod
-    def clear_dead_end_state(nav: NavigationState) -> None:
-        """Clear all dead-end tracking state.
-
-        Called when exiting dead-end corridor or after successful backtrack.
-        """
-        nav.backtrack_target_junction = None
-        nav.backtrack_path = None
-        nav.in_dead_end_corridor = False
-
-    @staticmethod
-    def enter_dead_end_corridor(nav: NavigationState) -> None:
-        """Mark that agent has entered a dead-end corridor."""
-        nav.in_dead_end_corridor = True
-
-    @staticmethod
-    def set_backtrack_target(
-        nav: NavigationState,
-        junction: Position,
-        path: Optional[list[Position]] = None,
-    ) -> None:
-        """Set the backtrack target junction and optional path.
-
-        Args:
-            nav: Navigation state
-            junction: Junction to backtrack to
-            path: Optional pre-computed path to junction
-        """
-        nav.backtrack_target_junction = junction
-        nav.backtrack_path = path
-
     # =========================================================================
     # OBSERVATION TRACKING
     # =========================================================================
@@ -332,7 +300,6 @@ class NavigationStateManager:
         Called at episode start or after severe drift correction.
         """
         NavigationStateManager.clear_cached_path(nav)
-        NavigationStateManager.clear_dead_end_state(nav)
         NavigationStateManager.reset_failure_counters(nav)
         NavigationStateManager.reset_recovery_state(nav)
         NavigationStateManager.clear_position_history(nav)
@@ -341,9 +308,6 @@ class NavigationStateManager:
         # Reset blocked cells tracking
         nav.failed_move_attempts.clear()
         nav.temporarily_blocked_cells.clear()
-        nav.dead_end_positions.clear()
-        nav.junction_positions.clear()
-        nav.tried_directions_from_junction.clear()
 
     @staticmethod
     def handle_position_drift_correction(state: HarvestState) -> None:

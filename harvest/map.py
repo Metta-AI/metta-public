@@ -79,7 +79,6 @@ class MapManager:
         self.oxygen_extractors: set[tuple[int, int]] = set()
         self.germanium_extractors: set[tuple[int, int]] = set()
         self.silicon_extractors: set[tuple[int, int]] = set()
-        self.dead_ends: set[tuple[int, int]] = set()
 
         # PERFORMANCE: Track which cells were updated this step for incremental sync
         # Only these cells need to be copied to state.occupancy
@@ -267,21 +266,6 @@ class MapManager:
                     self.grid[world_row][world_col] = MapCellType.FREE
                     self.updated_cells.add((world_row, world_col))
                     self._explored_count += 1
-
-    def mark_dead_end(self, row: int, col: int):
-        """Mark a position as a dead-end for pathfinding purposes.
-
-        Dead-ends are tracked in self.dead_ends set but not marked in the grid.
-        The grid contains only physical reality (walls, objects). Marking dead-ends
-        in the grid would prevent the agent from traversing back through them.
-
-        Args:
-            row: Cell row
-            col: Cell column
-        """
-        if self._is_valid_position(row, col):
-            # Keep grid unchanged; only track in dead_ends set for pathfinding
-            self.dead_ends.add((row, col))
 
     def mark_wall(self, row: int, col: int):
         """Mark a position as a wall (impassable obstacle).
@@ -481,7 +465,6 @@ class MapManager:
         self.oxygen_extractors.clear()
         self.germanium_extractors.clear()
         self.silicon_extractors.clear()
-        self.dead_ends.clear()
         self.updated_cells.clear()
         self._explored_count = 0
 
