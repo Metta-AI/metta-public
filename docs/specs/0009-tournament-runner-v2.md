@@ -4,13 +4,12 @@
 
 ## Summary
 
-Evolutionary tournament system where persistent teams of policies compete, replicate via crossover/mutation, and a
-policy's success is measured by its share of surviving descendants.
+Evolutionary tournament system with persistent teams.
 
 ## Problem
 
-V1 evaluated policies via exhaustive pairwise matches. This doesn't scale and doesn't answer the question users actually
-care about: "Is my policy good enough that it would be selected for teams in the long run?"
+The v1 Tournament Spec evaluated policies via exhaustive pairwise matches. This doesn't scale and doesn't answer a bunch
+of interesting questions about which teams perform best.
 
 ## Solution
 
@@ -31,68 +30,21 @@ meaningful comparison between v1→v2→v3 progressions.
 
 ## Non-goals
 
-- Real-time tournaments (async batched is fine)
 - Specific latency targets
-- Per-episode detailed metrics (junctions, equipment, spatial distribution) - requires mettagrid C++ changes, separate
-  project
+- Per-episode detailed metrics
 
 ## Design
-
-### Core Concepts
-
-**Policy**: A trained model checkpoint. Has optional `parent_policy_id` for lineage tracking.
-
-**Team**: A persistent grouping of 8 policies. Teams have ancestry via crossover.
-
-**Tournament**: A population of teams that evolves over generations. Configures selection pressure, mutation rates, etc.
 
 ### Tournament Loop
 
 Each generation:
 
-1. **Immigration**: Create immigrant teams containing newly qualified policies
-2. **Match scheduling**: Sample teams to play episodes
-3. **Match execution**: Run episodes, collect team scores
-4. **Strength estimation**: Update latent strength estimates per team using observed scores
-5. **Selection**: Sample teams to reproduce using `softmax(strength_estimate)`
-6. **Reproduction**: Create child teams via crossover and mutation
-7. **Culling**: Remove lowest-performing teams to maintain population size
-
-### Selection Mechanism
-
-Teams are selected for reproduction with probability proportional to `softmax(strength_estimate / temperature)`.
-
-Strength estimates are latent variables updated from observed episode scores (see Open Questions for details). This
-avoids needing exhaustive evaluation - we can estimate relative strength from sampled episodes.
-
-### Reproduction: Crossover + Mutation
-
-**Crossover**: Two parent teams → child team. For each slot, randomly pick policy from parent A or parent B.
-
-```
-Parent A: [p1, p2, p3, p4, p5, p6, p7, p8]
-Parent B: [q1, q2, q3, q4, q5, q6, q7, q8]
-Child:    [p1, q2, p3, q4, q5, p6, q7, p8]  (random selection per slot)
-```
-
-**Mutation**: With probability `mutation_rate`, replace a slot with a randomly sampled policy from the eligible pool
-(qualified and non-retired policies only).
-
-### Immigration
-
-New policies are submitted continuously and need a way to enter the tournament. When a policy qualifies:
-
-1. It enters the "untested pool" - qualified but not yet on any team
-2. Each generation, create N "immigrant teams" by random sampling from the full policy pool, with at least one slot
-   guaranteed to come from the untested pool
-3. Immigrant teams enter the population and compete normally
-4. Once a policy is on at least one team, it leaves the untested pool
-
-This ensures new policies get tested without destabilizing the evolutionary signal. The `immigration_rate` config
-controls how many immigrant teams are created per generation (e.g., 5 out of 100 population = 5%).
-
-Alternative: bias mutation to preferentially draw from untested policies (e.g., 50% chance mutation picks from untested
-pool if non-empty, else picks from general pool).
+1. **Match scheduling**: Sample teams to play episodes
+2. **Match execution**: Run episodes, collect team scores
+3. **Strength estimation**: Update strength estimates per team using observed scores
+4. **Selection**: Sample teams to reproduce using `softmax(strength_estimate)`
+5. **Reproduction**: Create child teams via crossover and mutation
+6. **Culling**: Remove lowest-performing teams to maintain population size
 
 ### Qualification Gate
 
@@ -103,6 +55,28 @@ Before entering the competition pool, policies must pass qualification (similar 
 3. Failed policies cannot be selected for teams
 
 Eventually this will be replaced by the same tests run by cogames diagnose, but with possible map seed variation.
+
+### Selection Mechanism
+
+Teams are selected for reproduction with probability proportional to `softmax(strength_estimate / temperature)`.
+
+Strength estimates are latent variables updated from observed episode scores (see Open Questions for details).
+
+### Reproduction: Crossover + Mutation
+
+**Crossover**: Two parent teams → child team. For each slot, randomly pick policy from parent A or parent B.
+
+**Mutation**: With probability `mutation_rate`, replace a slot with a randomly sampled policy from the eligible pool
+(qualified and non-retired policies only).
+
+We bias mutation to preferentially draw from untested policies (e.g., 50% chance mutation picks from set of qualified
+policies on no teams, else picks from general pool).
+
+### Culling
+
+Teams with fewer than `min_matches` (default 3) are protected from culling - they need enough data before we judge them.
+
+Among eligible teams (those with ≥ min_matches), cull the bottom 50% by strength estimate μ.
 
 ### Scoring: Share of Final Teams
 
@@ -116,33 +90,24 @@ Policies can participate in multiple tournaments simultaneously; scores are comp
 
 ```
 Policy
-  id, user_id, name, uri, parent_policy_id?, created_at
-  → versions[] (via parent chain), teams[]
+  id, user_id, name, uri, parent_policy_id?, retired, created_at
 
 Tournament
   id, name, config, status, created_at
-  config: { population_size, generations, mutation_rate, immigration_rate, temperature }
-  → teams[], generations[]
+  config: { population_size, mutation_rate, untested_mutation_bias, min_matches, temperature }
 
 Team
-  id, tournament_id, generation_created, alive, strength_estimate, created_at
-  → members[], parent_teams[], child_teams[], matches[]
+  id, tournament_id, generation_created, alive, strength_μ, match_count, created_at
+  → members[], parent_team_ids[]
 
 TeamMember
   id, team_id, policy_id, slot_index
 
-TeamLineage
-  id, parent_team_id, child_team_id, lineage_type (crossover|mutation)
-
-Generation
-  id, tournament_id, generation_number, created_at, completed_at
-  → matches[]
-
 Match
-  id, tournament_id, generation_id, team_id, job_id, map_seed, status, score, created_at, completed_at
+  id, tournament_id, generation, team_id, job_id, map_seed, status, score, created_at
 
 QualificationResult
-  id, policy_id, tournament_id, passed, avg_score, attempts, created_at
+  id, policy_id, passed, avg_score, attempts, created_at
 ```
 
 ### Policy Lineage
@@ -164,21 +129,20 @@ Configuration:
 
 - `population_size`: 100 teams
 - `team_size`: 8 (fixed)
-- `generations`: 50
 - `mutation_rate`: 0.1
-- `immigration_rate`: 0.05 (5 immigrant teams per generation)
+- `untested_mutation_bias`: 0.5 (probability mutation draws from untested pool)
+- `min_matches`: 3 (teams need this many matches before eligible for culling)
 - `selection_temperature`: 1.0
 - `matches_per_generation`: 50
 
 Each generation cycle:
 
-1. Create up to 5 immigrant teams if untested policies exist (each has 1+ untested policy, rest random)
-2. Sample 50 teams to play episodes (uniform selection, replacement allowed)
-3. Execute episodes (using existing job infrastructure)
-4. Update strength estimates using EMA: `strength = 0.3 * score + 0.7 * old_strength`
-5. Select top 50% by strength estimate
-6. Reproduce to fill back to 100 teams
-7. Repeat
+1. Sample 50 teams to play episodes (uniform random selection)
+2. Execute episodes, collect scores
+3. Update strength estimates: `μ = (μ * n + score) / (n + 1)`, increment match count `n`
+4. Cull bottom 50% of teams with `n ≥ 3` (protected newborns survive)
+5. Select parents via softmax(μ), reproduce via crossover + mutation to fill back to 100 teams
+6. Newborn teams start with `μ = 0`, `n = 0` (no inheritance)
 
 ### Initial Population
 
@@ -186,7 +150,7 @@ On tournament start:
 
 1. Query all qualified policies
 2. Create initial teams by random sampling from policy pool
-3. All teams start with `strength_estimate = 0`
+3. All teams start with `μ = 0`, `n = 0`
 
 ### Dashboard Data Queries
 
@@ -195,26 +159,14 @@ cogames fetch stats policy=ID
   → all matches, all teams, aggregate scores, lineage tree
 
 cogames fetch stats policy=ID tournament=ID
-  → matches/teams/scores scoped to tournament
+  → scoped to tournament
 
 cogames fetch stats team=ID
-  → team's match history, phylogenetic tree (parent teams)
+  → team match history, parent teams
 
 cogames fetch replays policy=ID tournament=ID team=ID
-  → episode replay URIs matching filters
+  → episode replay URIs
 ```
-
-## Migration from V1
-
-V1 concepts map to V2:
-
-- Season → Tournament
-- Pool → (eliminated, single tournament population)
-- PoolPlayer → TeamMember
-- Match → Match (similar)
-- Qualification pool → QualificationResult
-
-V1 can coexist during transition. New tournaments use V2, existing beta season continues on V1.
 
 ## Open Questions
 
@@ -222,22 +174,19 @@ V1 can coexist during transition. New tournaments use V2, existing beta season c
 
 With 8 slots, how many can be filled by the same policy?
 
-**Proposal**: Max 2 copies. Forces team diversity and tests whether a policy cooperates well with others, not just
-itself. Also prevents a single dominant policy from crowding out the gene pool.
+Proposal: max 2 copies
 
-### Strength estimation
+### Duplicate policies and version gaming
 
-Teams aren't pitted against each other - they play episodes and receive collective scores. So Elo doesn't apply.
+Users could submit many copies of the same policy (or trivially different versions). If one becomes dominant, final
+teams could be filled with copies of essentially the same policy, even if they have different version IDs.
 
-**Proposal**: Use Bayesian estimation of latent team strength from observed scores.
+Options:
 
-- Each team has a latent strength `μ` (mean) and uncertainty `σ`
-- After a match with score `s`, update: `μ_new = (μ * n + s) / (n + 1)`, `σ_new = σ / sqrt(n + 1)` (simplified)
-- Selection uses `softmax(μ / temperature)`
-- New teams inherit strength prior from parent teams (average of parents' `μ`, reset `σ` to initial uncertainty)
-
-Alternative (simpler): Exponential moving average of scores. `strength = α * latest_score + (1 - α) * old_strength` with
-α = 0.3. New teams start at population mean.
+- **Prefer newer versions**: When mutating, bias toward more recent policies in a lineage
+- **Auto-deprecate on new version**: When user uploads v2 with parent=v1, auto-retire v1 (risky if v2 is worse)
+- **Lineage-aware limits**: Max N copies of policies from the same lineage per team
+- **Do nothing**: Let the evolutionary process sort it out - if copies are truly identical, no harm
 
 ### Map seed variation
 
