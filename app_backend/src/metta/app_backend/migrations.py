@@ -229,6 +229,14 @@ MIGRATIONS = [
     ),
     SqlMigration(
         version=6,
+        description="Change policies unique constraint from (user_id, name) to (name)",
+        sql_statements=[
+            """ALTER TABLE policies DROP CONSTRAINT policies_user_id_name_key""",
+            """ALTER TABLE policies ADD CONSTRAINT policies_name_key UNIQUE (name)""",
+        ],
+    ),
+    SqlMigration(
+        version=7,
         description="Add error_type column to job_requests for structured error classification",
         sql_statements=[
             """ALTER TABLE job_requests ADD COLUMN error_type TEXT""",

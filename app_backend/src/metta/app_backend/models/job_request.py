@@ -65,7 +65,6 @@ class JobRequest(_JobRequestBase, JobRequestUpdate, table=True):
     dispatched_at: datetime | None = None
     running_at: datetime | None = None
     completed_at: datetime | None = None
-    error_type: str | None = None
 
     @hybrid_property
     def episode_id(self) -> str | None:  # type: ignore[no-redef]
