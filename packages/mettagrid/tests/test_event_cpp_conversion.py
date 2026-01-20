@@ -16,6 +16,7 @@ from mettagrid.config.filter_config import (
     ObjectTypeFilter,
     isA,
     isAlignedTo,
+    typeTag,
 )
 from mettagrid.config.mettagrid_c_config import _convert_events, convert_to_cpp_game_config
 from mettagrid.config.mettagrid_config import (
@@ -65,6 +66,7 @@ class TestEventCppConversion:
         events = {
             "test_event": EventConfig(
                 name="test_event",
+                target_tag=typeTag("wall"),
                 timesteps=[10],
                 filters=[isA("wall")],
                 mutations=[alignTo("clips")],
@@ -77,15 +79,14 @@ class TestEventCppConversion:
 
         assert "test_event" in cpp_config.events
         cpp_event = cpp_config.events["test_event"]
-        assert cpp_event.max_targets == 5, (
-            f"max_targets should be 5 in C++ config, got {cpp_event.max_targets}"
-        )
+        assert cpp_event.max_targets == 5, f"max_targets should be 5 in C++ config, got {cpp_event.max_targets}"
 
     def test_max_targets_zero_passed_to_cpp(self):
         """Test that max_targets=0 (unlimited) is properly passed to C++."""
         events = {
             "unlimited_event": EventConfig(
                 name="unlimited_event",
+                target_tag=typeTag("wall"),
                 timesteps=[10],
                 filters=[isA("wall")],
                 mutations=[alignTo("clips")],
@@ -97,9 +98,7 @@ class TestEventCppConversion:
         cpp_config = convert_to_cpp_game_config(game_config)
 
         cpp_event = cpp_config.events["unlimited_event"]
-        assert cpp_event.max_targets == 0, (
-            f"max_targets=0 (unlimited) should be preserved, got {cpp_event.max_targets}"
-        )
+        assert cpp_event.max_targets == 0, f"max_targets=0 (unlimited) should be preserved, got {cpp_event.max_targets}"
 
     def test_max_targets_none_converted_to_zero(self):
         """Test that max_targets=None is converted to 0 (unlimited) in C++."""
@@ -107,6 +106,7 @@ class TestEventCppConversion:
         events = {
             "none_event": EventConfig(
                 name="none_event",
+                target_tag=typeTag("wall"),
                 timesteps=[10],
                 filters=[isA("wall")],
                 mutations=[alignTo("clips")],
@@ -119,15 +119,14 @@ class TestEventCppConversion:
         cpp_config = convert_to_cpp_game_config(game_config)
 
         cpp_event = cpp_config.events["none_event"]
-        assert cpp_event.max_targets == 0, (
-            f"max_targets=None should convert to 0, got {cpp_event.max_targets}"
-        )
+        assert cpp_event.max_targets == 0, f"max_targets=None should convert to 0, got {cpp_event.max_targets}"
 
     def test_timesteps_passed_to_cpp(self):
         """Test that timesteps are properly passed to C++."""
         events = {
             "test_event": EventConfig(
                 name="test_event",
+                target_tag=typeTag("wall"),
                 timesteps=[10, 20, 30],
                 filters=[isA("wall")],
                 mutations=[alignTo("clips")],
@@ -176,6 +175,7 @@ class TestEventFilterConversion:
         events = {
             "test_event": EventConfig(
                 name="test_event",
+                target_tag=typeTag("junction"),
                 timesteps=[10],
                 filters=[isA("junction")],  # Creates ObjectTypeFilter
                 mutations=[alignTo("clips")],
@@ -197,6 +197,7 @@ class TestEventFilterConversion:
         events = {
             "test_event": EventConfig(
                 name="test_event",
+                target_tag=typeTag("junction"),
                 timesteps=[10],
                 filters=[isA("junction"), isAlignedTo(None)],  # AlignmentFilter
                 mutations=[alignTo("clips")],
@@ -215,6 +216,7 @@ class TestEventFilterConversion:
         events = {
             "test_event": EventConfig(
                 name="test_event",
+                target_tag=typeTag("wall"),
                 timesteps=[10],
                 filters=[isA("wall"), isAlignedTo("cogs")],  # TagFilter
                 mutations=[alignTo("clips")],
@@ -233,6 +235,7 @@ class TestEventFilterConversion:
         events = {
             "multi_filter_event": EventConfig(
                 name="multi_filter_event",
+                target_tag=typeTag("junction"),
                 timesteps=[10],
                 filters=[
                     isA("junction"),  # ObjectTypeFilter
@@ -275,6 +278,7 @@ class TestConvertEventsFunction:
             events={
                 "event1": EventConfig(
                     name="event1",
+                    target_tag=typeTag("wall"),
                     timesteps=[10],
                     filters=[ObjectTypeFilter(tag="target_wall")],
                     mutations=[alignTo("cogs")],
@@ -282,6 +286,7 @@ class TestConvertEventsFunction:
                 ),
                 "event2": EventConfig(
                     name="event2",
+                    target_tag=typeTag("wall"),
                     timesteps=[20],
                     filters=[ObjectTypeFilter(tag="target_wall")],
                     mutations=[alignTo("cogs")],

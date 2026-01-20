@@ -12,7 +12,7 @@ These tests verify that:
 import pytest
 
 from mettagrid.config.event_config import EventConfig
-from mettagrid.config.filter_config import hasTag
+from mettagrid.config.filter_config import hasTag, typeTag
 from mettagrid.config.mutation_config import LogStat
 
 
@@ -23,6 +23,7 @@ class TestMaxTargetsConfig:
         """Test that max_targets defaults to 1 (safe default)."""
         event = EventConfig(
             name="test_event",
+            target_tag=typeTag("target"),
             timesteps=[10],
             filters=[hasTag("test:target")],
             mutations=[LogStat("test.stat")],
@@ -33,6 +34,7 @@ class TestMaxTargetsConfig:
         """Test that max_targets=0 means unlimited."""
         event = EventConfig(
             name="test_event",
+            target_tag=typeTag("target"),
             timesteps=[10],
             filters=[hasTag("test:target")],
             mutations=[LogStat("test.stat")],
@@ -44,6 +46,7 @@ class TestMaxTargetsConfig:
         """Test that max_targets can be explicitly set."""
         event = EventConfig(
             name="test_event",
+            target_tag=typeTag("target"),
             timesteps=[10],
             filters=[hasTag("test:target")],
             mutations=[LogStat("test.stat")],
@@ -55,6 +58,7 @@ class TestMaxTargetsConfig:
         """Test that max_targets survives serialization."""
         event = EventConfig(
             name="test_event",
+            target_tag=typeTag("target"),
             timesteps=[10],
             filters=[hasTag("test:target")],
             mutations=[LogStat("test.stat")],
@@ -68,6 +72,7 @@ class TestMaxTargetsConfig:
         """Test that max_targets=0 survives serialization."""
         event = EventConfig(
             name="test_event",
+            target_tag=typeTag("target"),
             timesteps=[10],
             filters=[hasTag("test:target")],
             mutations=[LogStat("test.stat")],
@@ -81,6 +86,7 @@ class TestMaxTargetsConfig:
         """Test that max_targets is included in model_dump."""
         event = EventConfig(
             name="test_event",
+            target_tag=typeTag("target"),
             timesteps=[10],
             filters=[hasTag("test:target")],
             mutations=[],

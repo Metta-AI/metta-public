@@ -11,6 +11,7 @@ from mettagrid.config.event_config import EventConfig
 from mettagrid.config.filter_config import (
     isA,
     isAlignedTo,
+    typeTag,
 )
 from mettagrid.config.mettagrid_config import (
     ActionsConfig,
@@ -63,6 +64,7 @@ class TestEventMaxTargetsSimulation:
                 events={
                     "align_one_wall": EventConfig(
                         name="align_one_wall",
+                        target_tag=typeTag("wall"),
                         timesteps=[5],  # Fire at timestep 5
                         filters=[isA("wall")],
                         mutations=[alignTo("clips")],
@@ -131,6 +133,7 @@ class TestEventMaxTargetsSimulation:
                 events={
                     "align_all_walls": EventConfig(
                         name="align_all_walls",
+                        target_tag=typeTag("wall"),
                         timesteps=[5],
                         filters=[isA("wall"), isAlignedTo(None)],  # Only unaligned walls
                         mutations=[alignTo("clips")],
@@ -152,10 +155,6 @@ class TestEventMaxTargetsSimulation:
 
         sim = Simulation(config)
 
-        # Count unaligned walls before
-        before = self._count_objects_by_collective(sim, "wall")
-        unaligned_before = before.get(-1, 0)
-
         # Step past the event timestep
         for _ in range(6):
             sim.step()
@@ -165,9 +164,7 @@ class TestEventMaxTargetsSimulation:
         unaligned_after = after.get(-1, 0)
 
         # All previously unaligned walls should now be aligned
-        assert unaligned_after == 0, (
-            f"Expected all walls to be aligned, but {unaligned_after} still unaligned"
-        )
+        assert unaligned_after == 0, f"Expected all walls to be aligned, but {unaligned_after} still unaligned"
 
     def test_max_targets_5_limits_to_five_objects(self):
         """Test that max_targets=5 only affects up to 5 objects."""
@@ -188,6 +185,7 @@ class TestEventMaxTargetsSimulation:
                 events={
                     "align_five_walls": EventConfig(
                         name="align_five_walls",
+                        target_tag=typeTag("wall"),
                         timesteps=[5],
                         filters=[isA("wall")],
                         mutations=[alignTo("clips")],
@@ -230,9 +228,7 @@ class TestEventMaxTargetsSimulation:
         aligned_after = sum(count for cid, count in after.items() if cid != -1)
 
         # Should have exactly 5 walls aligned
-        assert aligned_after == 5, (
-            f"Expected exactly 5 walls to be aligned, but got {aligned_after}"
-        )
+        assert aligned_after == 5, f"Expected exactly 5 walls to be aligned, but got {aligned_after}"
 
 
 class TestEventFilterSimulation:
@@ -271,6 +267,7 @@ class TestEventFilterSimulation:
                 events={
                     "align_unaligned_only": EventConfig(
                         name="align_unaligned_only",
+                        target_tag=typeTag("wall"),
                         timesteps=[5],
                         filters=[isA("wall"), isAlignedTo(None)],  # Only unaligned
                         mutations=[alignTo("clips")],
@@ -292,9 +289,6 @@ class TestEventFilterSimulation:
 
         sim = Simulation(config)
 
-        # Get initial counts
-        before = self._count_objects_by_collective(sim, "wall")
-
         # Step past event
         for _ in range(6):
             sim.step()
@@ -305,9 +299,7 @@ class TestEventFilterSimulation:
         # All unaligned walls should now be aligned to clips
         # The originally aligned walls (to cogs) should still be aligned to cogs
         unaligned_after = after.get(-1, 0)
-        assert unaligned_after == 0, (
-            f"All unaligned walls should be aligned now, but {unaligned_after} remain"
-        )
+        assert unaligned_after == 0, f"All unaligned walls should be aligned now, but {unaligned_after} remain"
 
 
 if __name__ == "__main__":

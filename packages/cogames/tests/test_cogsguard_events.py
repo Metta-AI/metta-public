@@ -29,7 +29,7 @@ class TestCogsGuardMissionEvents:
         e1 = env.game.events["cogs_to_neutral"]
         assert len(e1.filters) == 3
         assert e1.filters[0].filter_type == "object_type"
-        assert e1.filters[0].tag == "assembler"
+        assert e1.filters[0].tag == "type:junction"
         assert e1.filters[1].filter_type == "near_collective"
         assert e1.filters[1].collective == "clips"
         assert e1.filters[2].filter_type == "collective"
@@ -39,7 +39,7 @@ class TestCogsGuardMissionEvents:
         # Verify neutral_to_clips event
         e2 = env.game.events["neutral_to_clips"]
         assert e2.filters[0].filter_type == "object_type"
-        assert e2.filters[0].tag == "assembler"
+        assert e2.filters[0].tag == "type:junction"
         assert e2.filters[1].filter_type == "near_collective"
         assert e2.filters[1].collective == "clips"
         assert e2.mutations[0].mutation_type == "align_to_collective"
@@ -50,10 +50,12 @@ class TestCogsGuardMissionEvents:
         mission = make_cogsguard_mission(num_agents=2, max_steps=300)
         env = mission.make_env()
 
-        # cogs_to_neutral fires at clips_scramble_interval (default 50): 50, 100, 150, 200, 250, 300
-        expected_cogs_to_neutral = [50, 100, 150, 200, 250, 300]
-        # neutral_to_clips fires at clips_align_interval (default 100): 100, 200, 300
-        expected_neutral_to_clips = [100, 200, 300]
+        # cogs_to_neutral: clips_scramble_start=10, clips_scramble_interval=100
+        # periodic(10, 100, 300) = [10, 110, 210]
+        expected_cogs_to_neutral = [10, 110, 210]
+        # neutral_to_clips: clips_align_start=2000, clips_align_interval=100
+        # periodic(2000, 100, 300) = [] (start > end, empty list)
+        expected_neutral_to_clips = []
         assert env.game.events["cogs_to_neutral"].timesteps == expected_cogs_to_neutral
         assert env.game.events["neutral_to_clips"].timesteps == expected_neutral_to_clips
 
@@ -81,22 +83,24 @@ class TestCogsGuardMissionEvents:
         # Verify events are preserved
         assert len(restored.game.events) == 3
 
-        # Verify cogs_to_neutral event (scramble_interval=50)
+        # Verify cogs_to_neutral event (scramble_start=10, scramble_interval=100)
+        # periodic(10, 100, 200) = [10, 110]
         e1 = restored.game.events["cogs_to_neutral"]
-        assert e1.timesteps == [50, 100, 150, 200]
+        assert e1.timesteps == [10, 110]
         assert len(e1.filters) == 3
         assert e1.filters[0].filter_type == "object_type"
-        assert e1.filters[0].tag == "assembler"
+        assert e1.filters[0].tag == "type:junction"
         assert e1.filters[1].filter_type == "near_collective"
         assert e1.filters[1].collective == "clips"
         assert e1.filters[2].filter_type == "collective"
         assert e1.filters[2].collective == "cogs"
 
-        # Verify neutral_to_clips event (align_interval=100)
+        # Verify neutral_to_clips event (align_start=2000, align_interval=100)
+        # With max_steps=200, start > end, so empty list
         e2 = restored.game.events["neutral_to_clips"]
-        assert e2.timesteps == [100, 200]
+        assert e2.timesteps == []
         assert e2.filters[0].filter_type == "object_type"
-        assert e2.filters[0].tag == "assembler"
+        assert e2.filters[0].tag == "type:junction"
         assert e2.filters[1].filter_type == "near_collective"
         assert e2.filters[1].collective == "clips"
         assert e2.filters[1].radius == 10  # default clips_align_radius

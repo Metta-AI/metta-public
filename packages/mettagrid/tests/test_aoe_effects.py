@@ -4,17 +4,22 @@ These tests verify that:
 1. AOE sources are registered when objects are created
 2. AOE effects are applied to agents within range each tick
 3. AOE filters (alignment, vibe, etc.) work correctly
+4. effect_self flag controls whether source is affected
+5. Mobile AOEs on agents work correctly
 """
 
 import pytest
 
 from mettagrid.config.handler_config import (
+    ActorHas,
     AlignmentCondition,
     AlignmentFilter,
     AOEConfig,
     UpdateTarget,
+    typeTag,
 )
 from mettagrid.config.mettagrid_config import (
+    AgentConfig,
     CollectiveConfig,
     GridObjectConfig,
     InventoryConfig,
@@ -61,7 +66,8 @@ class TestAOEBasicFunctionality:
             map_name="aoe_source",
             aoes=[
                 AOEConfig(
-                    radius=2,  # Agent is 1 cell away, so within range
+                    target_tag=typeTag("agent"),
+                    range=2,  # Agent is 1 cell away, so within range
                     mutations=[
                         UpdateTarget(deltas={"energy": 10, "influence": 5}),
                     ],
@@ -121,13 +127,14 @@ class TestAOEBasicFunctionality:
         cfg.game.inventory_regen_interval = 0
         cfg.game.actions.noop.enabled = True
 
-        # AOE source with radius 2 - agent is ~4 cells away (outside range)
+        # AOE source with range 2 - agent is ~4 cells away (outside range)
         cfg.game.objects["aoe_source"] = GridObjectConfig(
             name="aoe_source",
             map_name="aoe_source",
             aoes=[
                 AOEConfig(
-                    radius=2,
+                    target_tag=typeTag("agent"),
+                    range=2,
                     mutations=[
                         UpdateTarget(deltas={"energy": 10}),
                     ],
@@ -180,7 +187,8 @@ class TestAOEWithAlignmentFilters:
             collective="cogs",  # Same collective as agent
             aoes=[
                 AOEConfig(
-                    radius=2,
+                    target_tag=typeTag("agent"),
+                    range=2,
                     filters=[AlignmentFilter(alignment=AlignmentCondition.SAME_COLLECTIVE)],
                     mutations=[
                         UpdateTarget(deltas={"energy": 10}),
@@ -237,7 +245,8 @@ class TestAOEWithAlignmentFilters:
             collective="clips",  # Different collective from agent
             aoes=[
                 AOEConfig(
-                    radius=2,
+                    target_tag=typeTag("agent"),
+                    range=2,
                     filters=[AlignmentFilter(alignment=AlignmentCondition.DIFFERENT_COLLECTIVE)],
                     mutations=[
                         UpdateTarget(deltas={"hp": -10}),  # Damage
@@ -298,7 +307,8 @@ class TestAOEMultipleSources:
             map_name="aoe_source",
             aoes=[
                 AOEConfig(
-                    radius=2,
+                    target_tag=typeTag("agent"),
+                    range=2,
                     mutations=[
                         UpdateTarget(deltas={"energy": 5}),
                     ],
@@ -315,3 +325,257 @@ class TestAOEMultipleSources:
         # Agent should receive effects from both sources (+5 + +5 = +10)
         energy = sim.agent(0).inventory.get("energy", 0)
         assert energy == 10, f"Agent in range of 2 AOE sources should get 10 energy, got {energy}"
+
+
+class TestAOEEffectSelf:
+    """Test effect_self flag behavior."""
+
+    def test_effect_self_false_excludes_source(self):
+        """Test that effect_self=False (default) excludes source from its own AOE."""
+        # Create environment where an AOE object is alone - with effect_self=False it shouldn't affect itself
+        cfg = MettaGridConfig.EmptyRoom(num_agents=1, with_walls=True).with_ascii_map(
+            [
+                ["#", "#", "#", "#", "#"],
+                ["#", ".", ".", ".", "#"],
+                ["#", ".", "@", ".", "#"],  # Agent at center
+                ["#", ".", ".", ".", "#"],
+                ["#", "#", "#", "#", "#"],
+            ],
+            char_to_map_name={"#": "wall", "@": "agent.agent", ".": "empty"},
+        )
+
+        cfg.game.resource_names = ["energy"]
+        cfg.game.agent.inventory.initial = {"energy": 0}
+        cfg.game.agent.inventory.limits = {
+            "energy": ResourceLimitsConfig(min=1000, resources=["energy"]),
+        }
+        cfg.game.agent.inventory.regen_amounts = {}
+        cfg.game.inventory_regen_interval = 0
+        cfg.game.actions.noop.enabled = True
+
+        # Give the agent a mobile AOE that gives +10 energy (effect_self=False by default)
+        cfg.game.agent.aoes = [
+            AOEConfig(
+                target_tag=typeTag("agent"),
+                range=2,
+                mobile=True,
+                effect_self=False,  # Explicit, but this is the default
+                mutations=[
+                    UpdateTarget(deltas={"energy": 10}),
+                ],
+            ),
+        ]
+
+        sim = Simulation(cfg)
+
+        # Take one step
+        sim.agent(0).set_action(Action(name="noop"))
+        sim.step()
+
+        # Agent should NOT receive its own AOE effect
+        energy = sim.agent(0).inventory.get("energy", 0)
+        assert energy == 0, f"Agent with effect_self=False should NOT receive its own AOE, got energy={energy}"
+
+    def test_effect_self_true_includes_source(self):
+        """Test that effect_self=True allows source to be affected by its own AOE."""
+        cfg = MettaGridConfig.EmptyRoom(num_agents=1, with_walls=True).with_ascii_map(
+            [
+                ["#", "#", "#", "#", "#"],
+                ["#", ".", ".", ".", "#"],
+                ["#", ".", "@", ".", "#"],  # Agent at center
+                ["#", ".", ".", ".", "#"],
+                ["#", "#", "#", "#", "#"],
+            ],
+            char_to_map_name={"#": "wall", "@": "agent.agent", ".": "empty"},
+        )
+
+        cfg.game.resource_names = ["energy"]
+        cfg.game.agent.inventory.initial = {"energy": 0}
+        cfg.game.agent.inventory.limits = {
+            "energy": ResourceLimitsConfig(min=1000, resources=["energy"]),
+        }
+        cfg.game.agent.inventory.regen_amounts = {}
+        cfg.game.inventory_regen_interval = 0
+        cfg.game.actions.noop.enabled = True
+
+        # Give the agent a mobile AOE that gives +10 energy WITH effect_self=True
+        cfg.game.agent.aoes = [
+            AOEConfig(
+                target_tag=typeTag("agent"),
+                range=2,
+                mobile=True,
+                effect_self=True,  # Agent CAN affect itself
+                mutations=[
+                    UpdateTarget(deltas={"energy": 10}),
+                ],
+            ),
+        ]
+
+        sim = Simulation(cfg)
+
+        # Take one step
+        sim.agent(0).set_action(Action(name="noop"))
+        sim.step()
+
+        # Agent SHOULD receive its own AOE effect
+        energy = sim.agent(0).inventory.get("energy", 0)
+        assert energy == 10, f"Agent with effect_self=True SHOULD receive its own AOE, got energy={energy}"
+
+
+class TestMobileAgentAOE:
+    """Test mobile AOE effects emitted by agents."""
+
+    def test_agent_aoe_affects_nearby_agents(self):
+        """Test that an agent's mobile AOE affects other nearby agents."""
+        cfg = MettaGridConfig.EmptyRoom(num_agents=2, with_walls=True).with_ascii_map(
+            [
+                ["#", "#", "#", "#", "#"],
+                ["#", ".", ".", ".", "#"],
+                ["#", ".", "0", ".", "#"],  # Agent 0 at center (has AOE)
+                ["#", ".", "1", ".", "#"],  # Agent 1 nearby (should receive AOE)
+                ["#", "#", "#", "#", "#"],
+            ],
+            char_to_map_name={"#": "wall", "0": "agent.team_0", "1": "agent.team_1", ".": "empty"},
+        )
+
+        cfg.game.resource_names = ["hp"]
+        cfg.game.agent.inventory.initial = {"hp": 0}
+        cfg.game.agent.inventory.limits = {
+            "hp": ResourceLimitsConfig(min=1000, resources=["hp"]),
+        }
+        cfg.game.agent.inventory.regen_amounts = {}
+        cfg.game.inventory_regen_interval = 0
+        cfg.game.actions.noop.enabled = True
+
+        # Configure agents list with different teams
+        cfg.game.agents = [
+            AgentConfig(
+                team_id=0,
+                inventory=InventoryConfig(
+                    initial={"hp": 0},
+                    limits={"hp": ResourceLimitsConfig(min=1000, resources=["hp"])},
+                ),
+                # Agent 0 has a mobile AOE that gives +10 hp
+                aoes=[
+                    AOEConfig(
+                        target_tag=typeTag("agent"),
+                        range=2,
+                        mobile=True,
+                        mutations=[
+                            UpdateTarget(deltas={"hp": 10}),
+                        ],
+                    ),
+                ],
+            ),
+            AgentConfig(
+                team_id=1,
+                inventory=InventoryConfig(
+                    initial={"hp": 0},
+                    limits={"hp": ResourceLimitsConfig(min=1000, resources=["hp"])},
+                ),
+                # Agent 1 has no AOE
+            ),
+        ]
+
+        sim = Simulation(cfg)
+
+        # Verify initial state
+        hp_0_before = sim.agent(0).inventory.get("hp", 0)
+        hp_1_before = sim.agent(1).inventory.get("hp", 0)
+        assert hp_0_before == 0
+        assert hp_1_before == 0
+
+        # Take one step
+        sim.agent(0).set_action(Action(name="noop"))
+        sim.agent(1).set_action(Action(name="noop"))
+        sim.step()
+
+        # Agent 0 should NOT be affected by its own AOE (effect_self=False by default)
+        hp_0_after = sim.agent(0).inventory.get("hp", 0)
+        # Agent 1 SHOULD receive the AOE effect from agent 0
+        hp_1_after = sim.agent(1).inventory.get("hp", 0)
+
+        assert hp_0_after == 0, f"Agent 0 should NOT receive its own AOE (effect_self=False), got hp={hp_0_after}"
+        assert hp_1_after == 10, f"Agent 1 should receive AOE from agent 0, got hp={hp_1_after}"
+
+    def test_agent_aoe_with_resource_filter(self):
+        """Test agent AOE with ActorHas resource filter - only activates when agent has item."""
+        cfg = MettaGridConfig.EmptyRoom(num_agents=2, with_walls=True).with_ascii_map(
+            [
+                ["#", "#", "#", "#", "#"],
+                ["#", ".", ".", ".", "#"],
+                ["#", ".", "0", ".", "#"],  # Agent 0 at center
+                ["#", ".", "1", ".", "#"],  # Agent 1 nearby
+                ["#", "#", "#", "#", "#"],
+            ],
+            char_to_map_name={"#": "wall", "0": "agent.team_0", "1": "agent.team_1", ".": "empty"},
+        )
+
+        cfg.game.resource_names = ["hp", "scout"]
+        cfg.game.agent.inventory.initial = {"hp": 0, "scout": 0}
+        cfg.game.agent.inventory.limits = {
+            "hp": ResourceLimitsConfig(min=1000, resources=["hp"]),
+            "scout": ResourceLimitsConfig(min=10, resources=["scout"]),
+        }
+        cfg.game.agent.inventory.regen_amounts = {}
+        cfg.game.inventory_regen_interval = 0
+        cfg.game.actions.noop.enabled = True
+
+        # Configure agents list
+        cfg.game.agents = [
+            AgentConfig(
+                team_id=0,
+                inventory=InventoryConfig(
+                    initial={"hp": 0, "scout": 0},  # NO scout initially
+                    limits={
+                        "hp": ResourceLimitsConfig(min=1000, resources=["hp"]),
+                        "scout": ResourceLimitsConfig(min=10, resources=["scout"]),
+                    },
+                ),
+                # Agent 0 has AOE that only works when holding scout gear
+                aoes=[
+                    AOEConfig(
+                        target_tag=typeTag("agent"),
+                        range=2,
+                        mobile=True,
+                        filters=[
+                            ActorHas({"scout": 1}),  # Actor must have scout
+                        ],
+                        mutations=[
+                            UpdateTarget(deltas={"hp": 10}),
+                        ],
+                    ),
+                ],
+            ),
+            AgentConfig(
+                team_id=1,
+                inventory=InventoryConfig(
+                    initial={"hp": 0, "scout": 0},
+                    limits={
+                        "hp": ResourceLimitsConfig(min=1000, resources=["hp"]),
+                        "scout": ResourceLimitsConfig(min=10, resources=["scout"]),
+                    },
+                ),
+            ),
+        ]
+
+        sim = Simulation(cfg)
+
+        # Step 1: Agent 0 has NO scout, so AOE should NOT activate
+        sim.agent(0).set_action(Action(name="noop"))
+        sim.agent(1).set_action(Action(name="noop"))
+        sim.step()
+
+        hp_1_step1 = sim.agent(1).inventory.get("hp", 0)
+        assert hp_1_step1 == 0, f"Without scout, AOE should not activate. Agent 1 hp={hp_1_step1}"
+
+        # Give agent 0 a scout item
+        sim.agent(0).set_inventory({"scout": 1})
+
+        # Step 2: Now agent 0 has scout, AOE should activate
+        sim.agent(0).set_action(Action(name="noop"))
+        sim.agent(1).set_action(Action(name="noop"))
+        sim.step()
+
+        hp_1_step2 = sim.agent(1).inventory.get("hp", 0)
+        assert hp_1_step2 == 10, f"With scout, AOE should activate. Agent 1 hp={hp_1_step2}"

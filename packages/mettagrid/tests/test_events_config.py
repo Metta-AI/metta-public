@@ -13,6 +13,7 @@ from mettagrid.config.filter_config import (
     isA,
     isAlignedTo,
     isNear,
+    typeTag,
 )
 from mettagrid.config.mettagrid_config import (
     ActionsConfig,
@@ -110,31 +111,31 @@ class TestNearFilter:
 
     def test_near_filter_creation(self):
         """Test creating NearFilter directly."""
-        f = isNear(isAlignedTo("clips"), radius=2)
+        f = isNear(typeTag("agent"), range=2, filters=[isAlignedTo("clips")])
         assert f.filter_type == "near"
         assert len(f.inner_filters) == 1
-        assert f.radius == 2
+        assert f.range == 2
 
     def test_is_near_helper(self):
         """Test isNear helper function."""
-        f = isNear(isAlignedTo("cogs"), radius=3)
+        f = isNear(typeTag("agent"), range=3, filters=[isAlignedTo("cogs")])
         assert isinstance(f, NearFilter)
         assert f.filter_type == "near"
         assert len(f.inner_filters) == 1
-        assert f.radius == 3
+        assert f.range == 3
 
-    def test_near_filter_default_radius(self):
-        """Test isNear with default radius."""
-        f = isNear(isAlignedTo("team_a"))
-        assert f.radius == 1
+    def test_near_filter_default_range(self):
+        """Test isNear with default range."""
+        f = isNear(typeTag("agent"), filters=[isAlignedTo("team_a")])
+        assert f.range == 1
 
     def test_near_filter_serialization(self):
         """Test NearFilter serialization."""
-        f = isNear(isAlignedTo("team_a"), radius=2)
+        f = isNear(typeTag("agent"), range=2, filters=[isAlignedTo("team_a")])
         data = f.model_dump()
         assert data["filter_type"] == "near"
         assert len(data["inner_filters"]) == 1
-        assert data["radius"] == 2
+        assert data["range"] == 2
 
 
 class TestAlignToCollectiveMutation:
@@ -208,6 +209,7 @@ class TestEventConfig:
         """Test creating EventConfig."""
         event = EventConfig(
             name="test_event",
+            target_tag=typeTag("charger"),
             timesteps=[100, 200, 300],
             filters=[hasTag("type:charger")],
             mutations=[LogStat("event.test")],
@@ -221,6 +223,7 @@ class TestEventConfig:
         """Test EventConfig with periodic timesteps."""
         event = EventConfig(
             name="periodic_event",
+            target_tag=typeTag("agent"),
             timesteps=periodic(start=0, period=100, end=500),
             filters=[hasTag("agent"), isAlignedTo("cogs")],
             mutations=[alignTo("clips")],
@@ -231,6 +234,7 @@ class TestEventConfig:
         """Test EventConfig with once timestep."""
         event = EventConfig(
             name="one_time_event",
+            target_tag=typeTag("agent"),
             timesteps=once(1000),
             filters=[hasTag("agent")],
             mutations=[LogStat("event.triggered")],
@@ -241,6 +245,7 @@ class TestEventConfig:
         """Test EventConfig serialization."""
         event = EventConfig(
             name="proximity_event",
+            target_tag=typeTag("agent"),
             timesteps=[50, 100],
             filters=[hasTag("agent"), NearCollective("cogs", radius=2)],
             mutations=[LogStat("proximity.touched")],
@@ -258,6 +263,7 @@ class TestEventConfig:
         """Test EventConfig deserialization."""
         event = EventConfig(
             name="test",
+            target_tag=typeTag("agent"),
             timesteps=[100],
             filters=[hasTag("type:agent"), isAlignedTo("team1")],
             mutations=[LogStat("test.stat")],
@@ -280,12 +286,14 @@ class TestEventsInGameConfig:
             events={
                 "periodic_stat": EventConfig(
                     name="periodic_stat",
+                    target_tag=typeTag("agent"),
                     timesteps=periodic(0, 100, 500),
                     filters=[hasTag("agent")],
                     mutations=[LogStat("tick.marker")],
                 ),
                 "proximity_check": EventConfig(
                     name="proximity_check",
+                    target_tag=typeTag("assembler"),
                     timesteps=once(250),
                     filters=[isA("assembler"), NearCollective("team_a", radius=2)],
                     mutations=[alignTo("neutral")],
@@ -303,6 +311,7 @@ class TestEventsInGameConfig:
             events={
                 "test_event": EventConfig(
                     name="test_event",
+                    target_tag=typeTag("charger"),
                     timesteps=[100],
                     filters=[hasTag("type:charger")],
                     mutations=[LogStat("event.test")],
@@ -320,6 +329,7 @@ class TestEventsInGameConfig:
         config.game.events = {
             "room_event": EventConfig(
                 name="room_event",
+                target_tag=typeTag("agent"),
                 timesteps=once(500),
                 filters=[hasTag("agent")],
                 mutations=[LogStat("event.room")],
@@ -339,11 +349,12 @@ class TestFilterPolymorphism:
         """Test serialization of events with mixed filter types."""
         event = EventConfig(
             name="mixed_filters",
+            target_tag=typeTag("charger"),
             timesteps=[100],
             filters=[
                 hasTag("type:charger"),
                 isAlignedTo("cogs"),
-                isNear(isAlignedTo("team_b"), radius=2),
+                isNear(typeTag("charger"), range=2, filters=[isAlignedTo("team_b")]),
             ],
             mutations=[],
         )
@@ -359,11 +370,12 @@ class TestFilterPolymorphism:
 
         event = EventConfig(
             name="mixed_filters",
+            target_tag=typeTag("charger"),
             timesteps=[100],
             filters=[
                 hasTag("type:charger"),
                 isAlignedTo("cogs"),
-                isNear(isAlignedTo("team_a"), radius=1),
+                isNear(typeTag("charger"), range=1, filters=[isAlignedTo("team_a")]),
             ],
             mutations=[],
         )
@@ -382,6 +394,7 @@ class TestMutationPolymorphism:
         """Test serialization of events with mixed mutation types."""
         event = EventConfig(
             name="mixed_mutations",
+            target_tag=typeTag("agent"),
             timesteps=[100],
             filters=[hasTag("agent")],
             mutations=[
@@ -398,6 +411,7 @@ class TestMutationPolymorphism:
         """Test deserialization restores correct mutation types."""
         event = EventConfig(
             name="mixed_mutations",
+            target_tag=typeTag("agent"),
             timesteps=[100],
             filters=[hasTag("agent")],
             mutations=[
@@ -444,6 +458,7 @@ class TestEventSchedulerIntegration:
                     # Event fires at timestep 10, but should only affect 1 wall due to max_targets
                     "wall_takeover": EventConfig(
                         name="wall_takeover",
+                        target_tag="target_wall",
                         timesteps=[10],
                         filters=[hasTag("target_wall")],
                         mutations=[alignTo("clips")],
@@ -518,6 +533,7 @@ class TestEventSchedulerIntegration:
                 events={
                     "wall_takeover": EventConfig(
                         name="wall_takeover",
+                        target_tag="target_wall",
                         timesteps=[10],
                         filters=[hasTag("target_wall")],
                         mutations=[alignTo("clips")],
@@ -588,6 +604,7 @@ class TestEventSchedulerIntegration:
                     # Event fires at timestep 10 to align walls to clips
                     "wall_takeover": EventConfig(
                         name="wall_takeover",
+                        target_tag="target_wall",
                         timesteps=[10],  # Fire at timestep 10
                         filters=[hasTag("target_wall")],
                         mutations=[alignTo("clips")],
@@ -679,12 +696,14 @@ class TestEventSchedulerIntegration:
                     # Event fires every 5 steps, alternating alignment
                     "align_to_b": EventConfig(
                         name="align_to_b",
+                        target_tag="target",
                         timesteps=periodic(start=5, period=10, end=25),  # [5, 15, 25]
                         filters=[hasTag("target")],
                         mutations=[alignTo("team_b")],
                     ),
                     "align_to_a": EventConfig(
                         name="align_to_a",
+                        target_tag="target",
                         timesteps=periodic(start=10, period=10, end=20),  # [10, 20]
                         filters=[hasTag("target")],
                         mutations=[alignTo("team_a")],

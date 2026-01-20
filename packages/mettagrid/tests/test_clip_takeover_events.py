@@ -14,10 +14,10 @@ from mettagrid.config.event_config import EventConfig, periodic
 from mettagrid.config.filter_config import (
     NearCollective,
     NearFilter,
-    TagFilter,
     hasTag,
     isAlignedTo,
     isNear,
+    typeTag,
 )
 from mettagrid.config.mettagrid_config import (
     CollectiveConfig,
@@ -32,39 +32,39 @@ class TestNearFilter:
     def test_near_filter_creation(self):
         """Test creating NearFilter directly."""
         inner = isAlignedTo("clips")
-        f = NearFilter(inner_filters=[inner], radius=2)
+        f = NearFilter(target_tag=typeTag("agent"), inner_filters=[inner], range=2)
         assert f.filter_type == "near"
         assert len(f.inner_filters) == 1
-        assert f.radius == 2
+        assert f.range == 2
 
     def test_is_near_helper(self):
         """Test isNear helper function."""
-        f = isNear(isAlignedTo("cogs"), radius=3)
+        f = isNear(typeTag("agent"), range=3, filters=[isAlignedTo("cogs")])
         assert isinstance(f, NearFilter)
         assert f.filter_type == "near"
         assert len(f.inner_filters) == 1
-        assert f.radius == 3
+        assert f.range == 3
 
-    def test_is_near_default_radius(self):
-        """Test isNear with default radius."""
-        f = isNear(isAlignedTo("team_a"))
-        assert f.radius == 1
+    def test_is_near_default_range(self):
+        """Test isNear with default range."""
+        f = isNear(typeTag("agent"), filters=[isAlignedTo("team_a")])
+        assert f.range == 1
 
     def test_near_filter_serialization(self):
         """Test NearFilter serialization."""
-        f = isNear(isAlignedTo("team_red"), radius=5)
+        f = isNear(typeTag("agent"), range=5, filters=[isAlignedTo("team_red")])
         data = f.model_dump()
         assert data["filter_type"] == "near"
-        assert data["radius"] == 5
+        assert data["range"] == 5
         assert len(data["inner_filters"]) == 1
 
     def test_near_filter_deserialization(self):
         """Test NearFilter deserialization."""
-        f = isNear(isAlignedTo("team_blue"), radius=3)
+        f = isNear(typeTag("agent"), range=3, filters=[isAlignedTo("team_blue")])
         json_str = f.model_dump_json()
         restored = NearFilter.model_validate_json(json_str)
         assert len(restored.inner_filters) == 1
-        assert restored.radius == 3
+        assert restored.range == 3
 
 
 class TestAlignToMutation:
@@ -98,6 +98,7 @@ class TestTakeoverEventConfigs:
         """Test EventConfig with isNear filter and alignTo mutation."""
         event = EventConfig(
             name="expand_territory",
+            target_tag="building",
             timesteps=periodic(start=100, period=100, end=500),
             filters=[hasTag("building"), NearCollective("team_b", radius=2)],
             mutations=[alignTo("team_b")],
@@ -124,6 +125,7 @@ class TestTakeoverEventConfigs:
         cfg.game.events = {
             "expand_territory": EventConfig(
                 name="expand_territory",
+                target_tag="building",
                 timesteps=periodic(start=100, period=100, end=500),
                 filters=[hasTag("building"), NearCollective("team_b", radius=1)],
                 mutations=[alignTo("team_b")],
@@ -142,6 +144,7 @@ class TestTakeoverEventConfigs:
         cfg.game.events = {
             "capture_territory": EventConfig(
                 name="capture_territory",
+                target_tag="building",
                 timesteps=[100, 200],
                 filters=[hasTag("building"), NearCollective("attackers", radius=1)],
                 mutations=[alignTo("attackers")],
@@ -177,31 +180,33 @@ class TestFilterPolymorphismWithNearFilter:
 
         event = EventConfig(
             name="mixed_filters",
+            target_tag=typeTag("building"),
             timesteps=[100],
             filters=[
                 hasTag("type:building"),  # ObjectTypeFilter required for events
                 isAlignedTo("team_a"),
-                isNear(isAlignedTo("team_b"), radius=2),
+                isNear(typeTag("agent"), range=2, filters=[isAlignedTo("team_b")]),
             ],
             mutations=[],
         )
         data = event.model_dump()
         assert len(data["filters"]) == 3
         assert data["filters"][0]["filter_type"] == "object_type"
-        assert data["filters"][1]["filter_type"] == "tag"
+        assert data["filters"][1]["filter_type"] == "collective"  # isAlignedTo returns CollectiveFilter
         assert data["filters"][2]["filter_type"] == "near"
 
     def test_mixed_filters_deserialization(self):
         """Test deserialization restores correct filter types including NearFilter."""
-        from mettagrid.config.filter_config import ObjectTypeFilter
+        from mettagrid.config.filter_config import CollectiveFilter, ObjectTypeFilter
 
         event = EventConfig(
             name="mixed_filters",
+            target_tag=typeTag("junction"),
             timesteps=[100],
             filters=[
                 hasTag("type:junction"),  # ObjectTypeFilter required for events
                 isAlignedTo("cogs"),
-                isNear(isAlignedTo("clips"), radius=1),
+                isNear(typeTag("agent"), range=1, filters=[isAlignedTo("clips")]),
             ],
             mutations=[],
         )
@@ -209,7 +214,7 @@ class TestFilterPolymorphismWithNearFilter:
         restored = EventConfig.model_validate_json(json_str)
         assert len(restored.filters) == 3
         assert isinstance(restored.filters[0], ObjectTypeFilter)
-        assert isinstance(restored.filters[1], TagFilter)
+        assert isinstance(restored.filters[1], CollectiveFilter)
         assert isinstance(restored.filters[2], NearFilter)
 
 
