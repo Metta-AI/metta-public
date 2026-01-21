@@ -70,7 +70,7 @@ def create_block(
             raise ValueError(f"Invalid ssm_layer: {ssm_layer}, only support Mamba2")
         mixer_cls = partial(Mamba2, layer_idx=layer_idx, device=device, dtype=dtype, **ssm_cfg)
     else:
-        mixer_cls = partial(MHA, layer_idx=layer_idx, device=device, dtype=dtype**attn_cfg)
+        mixer_cls = partial(MHA, layer_idx=layer_idx, device=device, dtype=dtype, **attn_cfg)
     if guard_triton and rms_norm and RMSNorm is None:
         raise RuntimeError(
             "DRAMA MambaWrapperModel requires Triton RMSNorm kernels; install torchao/triton or disable rms_norm"
