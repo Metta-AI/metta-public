@@ -74,6 +74,34 @@ files written using older schemas or services that haven't been redeployed.
 
 See `common/src/metta/common/tool/README.md` for details.
 
-## Git Hub Integration
+## Graphite Workflow
 
-Use graphite ("gt") to create PRs. Name the branch $user-short-issue-name (5 words or less)
+Use graphite ("gt") for all git operations. Name branches `$user/short-issue-name` (5 words or less).
+
+### Common Commands
+
+```bash
+gt checkout <branch>      # Switch branches
+gt create <branch>        # Create new branch from current
+gt submit                 # Push and create/update PR
+gt sync                   # Pull latest main, restack all branches
+gt restack                # Rebase current stack on updated parents
+gt move --onto main       # Move branch to stack on main (use when parent was merged)
+```
+
+### After Rebases and Conflict Resolution
+
+1. Resolve conflict markers in files
+2. **Verify the entire file** - rebases can carry over unwanted changes beyond conflict markers
+3. Run `metta lint` to catch formatting issues before continuing
+4. `gt add -A && gt continue`
+
+### Stale Branches
+
+When a parent branch is merged, child branches become stale. Fix with:
+```bash
+gt move --onto main       # Rebase onto main
+# Resolve any conflicts, then:
+gt add -A && gt continue
+gt submit
+```
