@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-Tournament Runner V2 Real-time Visualization
+Tournament Runner V2 Real-time Visualization - Poker Hands
 
 Extends TournamentSim with visualization-specific features:
-- Policies have power (1-3) and color (red/green/blue)
-- Team score = sum of powers + color diversity bonus + noise
+- Policies are playing cards (rank 2-A, suit hearts/diamonds/clubs/spades)
+- Team = 5-card poker hand
+- Score = poker hand rank (high card=0, pair=100, ..., royal flush=900)
 - Real-time matplotlib visualization
 """
 
@@ -21,16 +22,128 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 from tournament_sim import Team, TournamentSim
 
-COLORS = ["red", "green", "blue"]
-POWERS = [1, 2, 3]
+SUITS = ["hearts", "diamonds", "clubs", "spades"]
+SUIT_SYMBOLS = {"hearts": "\u2665", "diamonds": "\u2666", "clubs": "\u2663", "spades": "\u2660"}
+SUIT_COLORS = {"hearts": "red", "diamonds": "red", "clubs": "black", "spades": "black"}
+RANKS = list(range(2, 15))  # 2-14 (14=Ace)
+RANK_NAMES = {
+    2: "2",
+    3: "3",
+    4: "4",
+    5: "5",
+    6: "6",
+    7: "7",
+    8: "8",
+    9: "9",
+    10: "10",
+    11: "J",
+    12: "Q",
+    13: "K",
+    14: "A",
+}
 
 
 @dataclass
 class VizPolicy:
     id: int
-    power: int
-    color: str
+    rank: int
+    suit: str
     created_at: float
+
+    def card_str(self) -> str:
+        return f"{RANK_NAMES[self.rank]}{SUIT_SYMBOLS[self.suit]}"
+
+
+def evaluate_poker_hand(cards: list[VizPolicy]) -> tuple[int, list[int]]:
+    """Evaluate a 5-card poker hand. Returns (hand_rank, tiebreakers).
+
+    Hand ranks:
+    0 = High card
+    1 = One pair
+    2 = Two pair
+    3 = Three of a kind
+    4 = Straight
+    5 = Flush
+    6 = Full house
+    7 = Four of a kind
+    8 = Straight flush
+    9 = Royal flush
+    """
+    if len(cards) != 5:
+        ranks = sorted([c.rank for c in cards], reverse=True)
+        return (0, ranks)
+
+    ranks = sorted([c.rank for c in cards], reverse=True)
+    suits = [c.suit for c in cards]
+
+    is_flush = len(set(suits)) == 1
+
+    # Check for straight (including A-2-3-4-5 wheel)
+    sorted_ranks = sorted(set(ranks))
+    is_straight = False
+    high_card = ranks[0]
+    if len(sorted_ranks) == 5:
+        if sorted_ranks[-1] - sorted_ranks[0] == 4:
+            is_straight = True
+            high_card = sorted_ranks[-1]
+        elif sorted_ranks == [2, 3, 4, 5, 14]:  # Wheel
+            is_straight = True
+            high_card = 5
+
+    rank_counts = {}
+    for r in ranks:
+        rank_counts[r] = rank_counts.get(r, 0) + 1
+
+    counts = sorted(rank_counts.values(), reverse=True)
+
+    # Royal flush
+    if is_flush and is_straight and high_card == 14 and 10 in ranks:
+        return (9, [14])
+
+    # Straight flush
+    if is_flush and is_straight:
+        return (8, [high_card])
+
+    # Four of a kind
+    if counts == [4, 1]:
+        quad_rank = [r for r, c in rank_counts.items() if c == 4][0]
+        kicker = [r for r, c in rank_counts.items() if c == 1][0]
+        return (7, [quad_rank, kicker])
+
+    # Full house
+    if counts == [3, 2]:
+        trip_rank = [r for r, c in rank_counts.items() if c == 3][0]
+        pair_rank = [r for r, c in rank_counts.items() if c == 2][0]
+        return (6, [trip_rank, pair_rank])
+
+    # Flush
+    if is_flush:
+        return (5, ranks)
+
+    # Straight
+    if is_straight:
+        return (4, [high_card])
+
+    # Three of a kind
+    if counts == [3, 1, 1]:
+        trip_rank = [r for r, c in rank_counts.items() if c == 3][0]
+        kickers = sorted([r for r, c in rank_counts.items() if c == 1], reverse=True)
+        return (3, [trip_rank] + kickers)
+
+    # Two pair
+    if counts == [2, 2, 1]:
+        pairs = sorted([r for r, c in rank_counts.items() if c == 2], reverse=True)
+        kicker = [r for r, c in rank_counts.items() if c == 1][0]
+        return (2, pairs + [kicker])
+
+    # One pair
+    if counts == [2, 1, 1, 1]:
+        pair_rank = [r for r, c in rank_counts.items() if c == 2][0]
+        kickers = sorted([r for r, c in rank_counts.items() if c == 1], reverse=True)
+        return (1, [pair_rank] + kickers)
+
+    # High card
+    return (0, ranks)
 
 
 @dataclass
@@ -47,7 +160,7 @@ class TournamentViz(TournamentSim):
         self,
         cull_teams_above_count: int = 20,
         create_teams_below_count: int = 23,
-        team_size: int = 4,
+        team_size: int = 5,
         max_outstanding: int = 3,
         mutation_rate: float = 0.15,
         untested_mutation_bias: float = 0.5,
@@ -91,21 +204,23 @@ class TournamentViz(TournamentSim):
         pid = super().add_policy(true_value)
         policy = VizPolicy(
             id=pid,
-            power=random.choice(POWERS),
-            color=random.choice(COLORS),
+            rank=random.choice(RANKS),
+            suit=random.choice(SUITS),
             created_at=self.sim_time,
         )
         self.viz_policies[pid] = policy
-        self.log_event("policy", f"New policy #{pid}: {policy.color} power={policy.power}")
+        self.log_event("policy", f"New policy #{pid}: {policy.card_str()}")
         return pid
 
     def score_fn(self, team: Team) -> float:
-        pols = [self.viz_policies[pid] for pid in team.policies]
-        power_sum = sum(p.power for p in pols)
-        colors = set(p.color for p in pols)
-        diversity_bonus = len(colors) * 2
-        noise = max(-1, min(1, random.gauss(0, 1)))
-        return power_sum + diversity_bonus + noise
+        cards = [self.viz_policies[pid] for pid in team.policies]
+        hand_rank, tiebreakers = evaluate_poker_hand(cards)
+        # Convert to a single score: hand_rank dominates, tiebreakers add precision
+        score = hand_rank * 100
+        for i, tb in enumerate(tiebreakers[:5]):
+            score += tb / (15 ** (i + 1))  # Normalize tiebreakers
+        noise = random.gauss(0, 0.1)  # Small noise
+        return score + noise
 
     def crossover_and_mutate(self, parent_a: Team, parent_b: Team) -> Team:
         child = super().crossover_and_mutate(parent_a, parent_b)
@@ -210,14 +325,14 @@ class Visualizer:
     def __init__(self, tournament: TournamentViz):
         self.tournament = tournament
         self.fig, self.axes = plt.subplots(2, 2, figsize=(14, 10))
-        self.fig.suptitle("Tournament Runner V2 - Real-time Visualization", fontsize=14)
+        self.fig.suptitle("Tournament Runner V2 - Poker Hands", fontsize=14)
 
     def draw_teams(self, ax):
         ax.clear()
         ax.set_xlim(-0.5, 12)
         ax.set_ylim(-0.5, 10)
         ax.set_aspect("equal")
-        ax.set_title("Teams (sorted by strength, green = newborn)")
+        ax.set_title("Poker Hands (sorted by strength, green = newborn)")
         ax.axis("off")
 
         alive = self.tournament.alive_teams()
@@ -260,12 +375,22 @@ class Visualizer:
 
             for j, pid in enumerate(team.policies):
                 policy = self.tournament.viz_policies[pid]
-                px = base_x + 0.3 + (j % 2) * 0.7
-                py = base_y + 0.1 + (j // 2) * 0.55
-                size = policy.power * 60
+                px = base_x + 0.2 + (j % 3) * 0.55
+                py = base_y + 0.25 + (j // 3) * 0.45
                 is_new_policy = self.tournament.sim_time - policy.created_at < 2.0
-                edge_width = 2 if is_new_policy else 0.5
-                ax.scatter([px], [py], s=size, c=policy.color, edgecolors="black", linewidth=edge_width, zorder=10)
+                fontweight = "bold" if is_new_policy else "normal"
+                card_color = SUIT_COLORS[policy.suit]
+                ax.text(
+                    px,
+                    py,
+                    policy.card_str(),
+                    fontsize=7,
+                    ha="center",
+                    va="center",
+                    color=card_color,
+                    fontweight=fontweight,
+                    zorder=10,
+                )
 
             ax.text(base_x + 0.8, base_y - 0.55, f"#{team.id}", ha="center", fontsize=7, fontweight="bold")
             ax.text(
@@ -279,7 +404,7 @@ class Visualizer:
 
     def draw_policy_pool(self, ax):
         ax.clear()
-        ax.set_title("Top Policies by Team Count")
+        ax.set_title("Top Cards by Hand Count")
 
         policy_team_counts: dict[int, int] = {pid: 0 for pid in self.tournament.viz_policies}
         for team in self.tournament.alive_teams():
@@ -291,15 +416,11 @@ class Visualizer:
         if sorted_policies:
             pids = [p[0] for p in sorted_policies]
             counts = [p[1] for p in sorted_policies]
-            colors = [self.tournament.viz_policies[pid].color for pid in pids]
-            labels = [
-                f"#{pid} ({self.tournament.viz_policies[pid].color[0].upper()}"
-                f"{self.tournament.viz_policies[pid].power})"
-                for pid in pids
-            ]
+            colors = [SUIT_COLORS[self.tournament.viz_policies[pid].suit] for pid in pids]
+            labels = [f"#{pid} {self.tournament.viz_policies[pid].card_str()}" for pid in pids]
 
             y_pos = range(len(sorted_policies))
-            bars = ax.barh(y_pos, counts, color=colors, edgecolor="black", alpha=0.7)
+            bars = ax.barh(y_pos, counts, color=colors, edgecolor="black", alpha=0.5)
 
             for i, pid in enumerate(pids):
                 if self.tournament.sim_time - self.tournament.viz_policies[pid].created_at < 2.0:
@@ -359,10 +480,12 @@ class Visualizer:
             ax.plot(times, self.tournament.history["avg_strength"], label="Avg mean", color="blue", linewidth=2)
             ax.plot(times, self.tournament.history["best_strength"], label="Best mean", color="green", linewidth=2)
 
-            min_expected = self.tournament.team_size * 1 + 1 * 2 - 1  # min power + 1 color + noise
-            max_expected = self.tournament.team_size * 3 + 3 * 2 + 1  # max power + 3 colors + noise
-            ax.axhline(y=min_expected, color="red", linestyle=":", alpha=0.5, label=f"E[min] ({min_expected})")
-            ax.axhline(y=max_expected, color="purple", linestyle=":", alpha=0.5, label=f"E[max] ({max_expected})")
+            # Poker hand scoring: hand_rank * 100 + tiebreakers
+            # High card = 0, One pair = 100, Two pair = 200, Three of a kind = 300, etc.
+            ax.axhline(y=0, color="red", linestyle=":", alpha=0.5, label="High card (0)")
+            ax.axhline(y=100, color="orange", linestyle=":", alpha=0.5, label="Pair (100)")
+            ax.axhline(y=200, color="blue", linestyle=":", alpha=0.5, label="Two pair (200)")
+            ax.axhline(y=600, color="purple", linestyle=":", alpha=0.5, label="Full house (600)")
 
             ax.legend(loc="lower right", fontsize=8)
             ax.set_xlabel("Time")
@@ -428,14 +551,14 @@ if __name__ == "__main__":
     tournament = TournamentViz(
         cull_teams_above_count=20,
         create_teams_below_count=23,
-        team_size=4,
+        team_size=5,  # 5-card poker hands
         max_outstanding=23,
         mutation_rate=0.15,
         untested_mutation_bias=0.5,
         cullable_after_num_matches=3,
         temperature=1.0,
     )
-    tournament.initialize(num_initial_policies=30)
+    tournament.initialize(num_initial_policies=52)  # Full deck
 
     viz = Visualizer(tournament)
     viz.run()
