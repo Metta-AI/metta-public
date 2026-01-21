@@ -163,7 +163,7 @@ class ScramblerAgentPolicyImpl(CogsguardAgentPolicyImpl):
         if s.step_count - s._heart_wait_start > 20:
             if DEBUG:
                 print(f"[A{s.agent_id}] SCRAMBLER: Waited 20+ steps for hearts, exploring instead")
-            s._heart_wait_start = s.step_count  # Reset timer
+            s._heart_wait_start = 0
             return self._explore_for_chargers(s)
 
         # Try chest first - it's the primary heart source
@@ -188,6 +188,7 @@ class ScramblerAgentPolicyImpl(CogsguardAgentPolicyImpl):
         # Neither found - explore to find them
         if DEBUG:
             print(f"[A{s.agent_id}] SCRAMBLER: No chest/assembler found, exploring")
+        s._heart_wait_start = 0
         return self._explore(s)
 
     def _find_best_target(self, s: CogsguardAgentState) -> Optional[tuple[int, int]]:

@@ -156,7 +156,7 @@ class AlignerAgentPolicyImpl(CogsguardAgentPolicyImpl):
             if s.step_count - s._heart_wait_start > 20:
                 if DEBUG:
                     print(f"[A{s.agent_id}] ALIGNER: Waited 20+ steps for hearts, exploring instead")
-                s._heart_wait_start = s.step_count  # Reset timer
+                s._heart_wait_start = 0
                 return self._explore_for_chargers(s)
 
             # Try chest first - it's the primary heart source
@@ -181,6 +181,7 @@ class AlignerAgentPolicyImpl(CogsguardAgentPolicyImpl):
             # Neither found - explore to find them
             if DEBUG:
                 print(f"[A{s.agent_id}] ALIGNER: No chest/assembler found, exploring")
+            s._heart_wait_start = 0
             return self._explore(s)
 
         # Just need influence - wait for AOE regeneration near assembler
@@ -269,7 +270,7 @@ class AlignerAgentPolicyImpl(CogsguardAgentPolicyImpl):
         from cogames.policy.scripted_agent.types import CellType
 
         if is_traversable(s, next_r, next_c, CellType):  # type: ignore[arg-type]
-            return self._actions.move.Move(direction)  # type: ignore[arg-type]
+            return self._move(direction)
 
         # Fall back to regular exploration if blocked
         return self._explore(s)

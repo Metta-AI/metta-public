@@ -223,6 +223,10 @@ class CogsguardAgentPolicyImpl(StatefulPolicyImpl[CogsguardAgentState]):
         s.aligner = inv.get("aligner", 0)
         s.scrambler = inv.get("scrambler", 0)
 
+        if s.heart != s._last_heart_count:
+            s._heart_wait_start = 0
+        s._last_heart_count = s.heart
+
         # Read vibe name from vibe ID using policy_env_info
         s.current_vibe = self._get_vibe_name(vibe_id)
 
@@ -351,7 +355,7 @@ class CogsguardAgentPolicyImpl(StatefulPolicyImpl[CogsguardAgentState]):
                     break
 
             # Discover supply depots (charger in cogsguard)
-            if "supply_depot" in obj_name or "charger" in obj_name:
+            if "supply_depot" in obj_name or "charger" in obj_name or "junction" in obj_name:
                 s.occupancy[r][c] = CellType.OBSTACLE.value
                 self._update_structure(s, pos, obj_name, StructureType.CHARGER, obj_state)
                 # Legacy: update stations dict and supply_depots list
