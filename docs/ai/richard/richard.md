@@ -57,7 +57,8 @@ Higgins) actually use Codex in day-to-day work.
 
 - Total prompts: 10967 across 1552 sessions.
 - Questions vs. imperatives: 6743 questions (61.5%) vs 4224 imperatives (38.5%).
-- Top intent categories by volume: How-to/questions (2092, 19.1%), Git/branch operations (1916, 17.5%), Implementation/refactor (1909, 17.4%).
+- Top intent categories by volume: How-to/questions (2092, 19.1%), Git/branch operations (1916, 17.5%),
+  Implementation/refactor (1909, 17.4%).
 - Multi-step directives (has 'and/then' + action verb): 4083 (37.2%).
 - Prompts with file paths: 3358 (30.6%); with explicit commands: 3285 (30.0%).
 - Assistant responses analyzed: 10008 (median 119 words; p90 283).
@@ -186,15 +187,15 @@ sequences but using the broader intent clusters. For a visual view of these tran
 
 Top 2-step flows:
 
-- 
+-
 
 Top 3-step flows:
 
-- 
+-
 
 Group-level flows (intent clusters):
 
-- 
+-
 
 ## Codebase focus (paths referenced in prompts)
 
@@ -272,11 +273,13 @@ Build/run/install
 Top 3-step transitions (path list):
 
 ```
+
 ```
 
 Group-level transitions (path list):
 
 ```
+
 ```
 
 ## Prompt composition and specificity
@@ -364,7 +367,7 @@ in text. Actual misses are likely higher than these counts suggest.
 
 Most common transitions between prompt categories in multi-prompt sessions:
 
-- 
+-
 
 ## Temporal trends
 
@@ -389,11 +392,15 @@ Lexical analysis was run on prompts <= 200 words to reduce skew from log dumps a
 
 Top unigrams:
 
-- the (13668), to (9434), and (7836), we (7460), can (6087), you (5425), a (4731), this (4688), that (4262), of (3915), in (1065), run (1035), metta (992), i (950), our (882), is (880), it (848), for (832), py (619), or (603)
+- the (13668), to (9434), and (7836), we (7460), can (6087), you (5425), a (4731), this (4688), that (4262), of (3915),
+  in (1065), run (1035), metta (992), i (950), our (882), is (880), it (848), for (832), py (619), or (603)
 
 Top bigrams:
 
-- can you (3682), can we (1142), i think (1081), want to (1033), of the (868), our branch (756), tribal village (683), type annotations (348), user instructions (232), before committing (232), annotations to (232), workspace metta (207), in the (203), py line (194), line in (194), file workspace (188), metta rl (182), we can (180), uv run (162), in this (150)
+- can you (3682), can we (1142), i think (1081), want to (1033), of the (868), our branch (756), tribal village (683),
+  type annotations (348), user instructions (232), before committing (232), annotations to (232), workspace metta (207),
+  in the (203), py line (194), line in (194), file workspace (188), metta rl (182), we can (180), uv run (162), in this
+  (150)
 
 ## Tool and command mentions
 
@@ -409,7 +416,8 @@ Commands/tools referenced in prompts (keyword match):
 
 Top first words across prompts (alphabetic only):
 
-- can (2310), i (926), great (827), please (377), we (349), review (293), hi (242), is (185), packages (182), user (123), this (61), metta (55), let (45), file (44), do (43), what (40), lets (39), are (39), no (29), how (29)
+- can (2310), i (926), great (827), please (377), we (349), review (293), hi (242), is (185), packages (182), user
+  (123), this (61), metta (55), let (45), file (44), do (43), what (40), lets (39), are (39), no (29), how (29)
 
 ## Observed prompt archetypes
 
@@ -475,7 +483,7 @@ some point; older sessions may not be available on disk.
 - Project session files scanned: 86
 - Sessions detected: 29
 - User prompts: 179
-- Time span:  to 
+- Time span: to
 - Questions vs imperatives: 95 questions (53.1%) vs 84 imperatives (46.9%)
 - Prompt length: median 0.0 words
 - Prompts with explicit commands: 0 (0.0%)
@@ -489,6 +497,7 @@ some point; older sessions may not be available on disk.
 - Some prompts include large log dumps or CI output, which can skew lexical counts even after filtering.
 - Sessions are attributed to workspaces based on `cwd` from session metadata; missing metadata can exclude some prompts.
 - Assistant change-size is inferred from file path mentions, which is a proxy, not a direct diff size measurement.
-- Combined percentile metrics are weighted approximations because full prompt/response distributions from the prior machine are unavailable.
+- Combined percentile metrics are weighted approximations because full prompt/response distributions from the prior
+  machine are unavailable.
 - Claude Code data appears sparse; conclusions about Claude usage should be treated as incomplete unless older logs are
   recovered.

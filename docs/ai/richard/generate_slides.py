@@ -10,6 +10,7 @@ Requires:
 """
 
 from pathlib import Path
+
 from pptx import Presentation
 from pptx.util import Inches
 
