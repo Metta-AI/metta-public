@@ -43,14 +43,13 @@ type
     chest: Option[Location]
 
     actionIds: Table[string, int]
-    vibeNames: seq[string]
 
   CogsguardPolicy* = ref object
     agents*: seq[CogsguardAgent]
 
 proc getVibeName(agent: CogsguardAgent, vibeId: int): string =
-  if vibeId >= 0 and vibeId < agent.vibeNames.len:
-    return agent.vibeNames[vibeId]
+  if vibeId >= 0 and vibeId < agent.cfg.vibeNames.len:
+    return agent.cfg.vibeNames[vibeId]
   return "default"
 
 proc getActionId(agent: CogsguardAgent, name: string): int =
@@ -408,12 +407,9 @@ proc newCogsguardAgent*(agentId: int, environmentConfig: string): CogsguardAgent
   result.hub = none(Location)
   result.chest = none(Location)
   result.actionIds = initTable[string, int]()
-  result.vibeNames = @[]
 
   for id, name in config.config.actions:
     result.actionIds[name] = id
-    if name.startsWith("change_vibe_"):
-      result.vibeNames.add(name[12 .. ^1])
 
 proc newCogsguardPolicy*(environmentConfig: string): CogsguardPolicy =
   let cfg = parseConfig(environmentConfig)

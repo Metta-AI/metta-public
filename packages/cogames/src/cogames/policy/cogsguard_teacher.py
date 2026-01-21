@@ -66,7 +66,7 @@ class CogsguardTeacherPolicy(MultiAgentPolicy):
         if self._episode_feature_id is None:
             return None
         for token in raw_obs:
-            if token[0] == 255:
+            if token[0] == 255 and token[1] == 255 and token[2] == 255:
                 break
             if token[1] == self._episode_feature_id:
                 return int(token[2])

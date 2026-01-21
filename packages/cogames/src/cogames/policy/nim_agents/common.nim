@@ -29,6 +29,7 @@ type
     features*: Features
     tags*: Tags
     vibes*: Vibes
+    vibeNames*: seq[string]
     assemblerProtocols*: seq[AssemblerProtocol]
     inventoryTokenBase*: int
     inventoryPowerFeatures*: Table[int, array[2, int]]
@@ -498,6 +499,8 @@ proc parseConfig*(environmentConfig: string): Config {.raises: [].} =
         result.inventoryPowerFeatures[inventoryBaseIds[resource]] = powers
 
     for id, name in config.actions:
+      if name.startsWith("change_vibe_"):
+        result.vibeNames.add(name[12 .. ^1])
       case name:
       of "noop":
         result.actions.noop = id
