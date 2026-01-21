@@ -12,6 +12,7 @@ resources
 .vscode/PythonImportHelper-v2-Completion.json
 .idea/
 .task
+*.local.code-workspace
 
 # OS-specific
 **/.DS_Store
@@ -143,3 +144,6 @@ tools/dev/python_imports/*.txt
 
 # In-repo worktrees
 .worktrees/
+
+# Claude memory directories
+.memory/
