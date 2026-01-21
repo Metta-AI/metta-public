@@ -86,9 +86,15 @@ cogames --help
 The scripted template is a rule-based policy you can edit by hand. It runs immediately with `cogames play` and does not
 require training.
 
-```
+```python
 !cogames tutorial make-policy --scripted -o my_scripted_policy.py
 ```
+
+    [32mScripted policy template copied to: [0m
+    [32m/Users/yatharth/Documents/softmax/metta/notebook/packages/cogames/tutorials/[0m[32mmy_s[0m
+    [32mcripted_policy.py[0m
+    [2mPlay with: cogames play -m training_facility.harvest -p [0m
+    [2;33mclass[0m[2m=[0m[2;35mmy_scripted_policy[0m[2m.StarterPolicy[0m
 
 Expected output (example):
 
@@ -126,9 +132,15 @@ Final Reward Sum: <value>
 The trainable template defines a neural policy. You edit the model/logic, then train it with `cogames tutorial train`,
 and run it using the saved weights.
 
-```
+```python
 !cogames tutorial make-policy --trainable -o my_trainable_policy.py
 ```
+
+    [32mTrainable policy template copied to: [0m
+    [32m/Users/yatharth/Documents/softmax/metta/notebook/packages/cogames/tutorials/[0m[32mmy_t[0m
+    [32mrainable_policy.py[0m
+    [2mTrain with: cogames tutorial train -m training_facility.harvest -p [0m
+    [2;33mclass[0m[2m=[0m[2;35mmy_trainable_policy[0m[2m.MyTrainablePolicy[0m
 
 Expected output (example):
 
