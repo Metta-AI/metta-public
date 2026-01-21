@@ -242,8 +242,13 @@ def cmd_install(
         bool, typer.Option("--check-status/--no-check-status", help="Check status after installation")
     ] = True,
 ):
+    install_start = time.perf_counter()
+    overhead_times: list[tuple[str, float]] = []
+
     if not no_clean:
+        t0 = time.perf_counter()
         cmd_clean(force=force)
+        overhead_times.append(("clean", time.perf_counter() - t0))
 
     # A profile must exist before installing. If installing in non-interactive mode,
     # the target profile must be specified with --profile. If in interactive mode and
@@ -253,10 +258,14 @@ def cmd_install(
         error("Must specify a profile if installing in non-interactive mode without an existing one.")
         raise typer.Exit(1)
     elif profile or not profile_exists:
+        t0 = time.perf_counter()
         cmd_configure(profile=profile, non_interactive=non_interactive, component=None)
+        overhead_times.append(("configure", time.perf_counter() - t0))
 
+    t0 = time.perf_counter()
     always_required_components = ["bootstrap", "system", "uv"]
     modules = _get_selected_modules((always_required_components + components) if components else None)
+    overhead_times.append(("load_modules", time.perf_counter() - t0))
 
     if not modules:
         info("No modules to install.")
@@ -264,6 +273,7 @@ def cmd_install(
 
     info(f"\nInstalling {len(modules)} components...\n")
 
+    component_times: list[tuple[str, float]] = []
     for module in modules:
         force_install = force and (components is None) or (components is not None and module.name in components)
         info(f"[{module.name}] {module.description}" + (" (force install)" if force_install else ""))
@@ -273,10 +283,26 @@ def cmd_install(
             continue
 
         try:
+            start = time.perf_counter()
             module.install(non_interactive=non_interactive, force=force_install)
+            elapsed = time.perf_counter() - start
+            component_times.append((module.name, elapsed))
             print()
         except Exception as e:
             error(f"  Error: {e}\n")
+
+    install_total = time.perf_counter() - install_start
+    components_total = sum(t for _, t in component_times)
+    overhead_total = sum(t for _, t in overhead_times)
+
+    info("=== Timing Summary ===")
+    info(f"Total metta install: {install_total:.1f}s")
+    info(f"  Overhead: {overhead_total:.1f}s")
+    for name, elapsed in overhead_times:
+        info(f"    {elapsed:5.1f}s  {name}")
+    info(f"  Components: {components_total:.1f}s")
+    for name, elapsed in sorted(component_times, key=lambda x: x[1], reverse=True):
+        info(f"    {elapsed:5.1f}s  {name}")
 
     if not non_interactive and check_status:
         cmd_status(components=components, non_interactive=non_interactive)

@@ -63,6 +63,21 @@ check_cmd() {
   return $?
 }
 
+# Timing helpers
+INSTALL_START=$(date +%s)
+STEP_TIMES=""
+step_start() {
+  STEP_NAME="$1"
+  STEP_START=$(date +%s)
+  echo "▶ $STEP_NAME"
+}
+step_end() {
+  STEP_END=$(date +%s)
+  STEP_ELAPSED=$((STEP_END - STEP_START))
+  STEP_TIMES="${STEP_TIMES}${STEP_ELAPSED}s  ${STEP_NAME}\n"
+  echo "  ✓ $STEP_NAME completed in ${STEP_ELAPSED}s"
+}
+
 echo "Welcome to Metta!"
 
 # Install uv if not present
@@ -93,12 +108,18 @@ fi
 
 # Install bootstrap dependencies (bazel, nimby, nim, git, g++) BEFORE uv sync
 # This ensures uv sync can build packages like mettagrid that require these tools
-echo "Installing bootstrap dependencies..."
+step_start "Bootstrap (bazel, nim, nimby)"
 # Use --no-sync so we don't attempt a dependency sync before Bazel/Nim/Nimby exist
 uv run --no-sync python -m metta.setup.components.system_packages.bootstrap $NON_INTERACTIVE_ADDITION
+step_end
 
+step_start "uv sync"
 uv sync
+step_end
+
+step_start "metta install"
 uv run python -m metta.setup.metta_cli install $PROFILE_ADDITION $NON_INTERACTIVE_ADDITION $NO_CHECK_STATUS_ADDITION
+step_end
 if [ "$INSTALL_CUDA_EXTRAS" = "1" ]; then
   if [ "$(uname -s)" = "Linux" ]; then
     uv run python scripts/install_cuda_extras.py --quiet || true
@@ -107,7 +128,13 @@ if [ "$INSTALL_CUDA_EXTRAS" = "1" ]; then
   fi
 fi
 
-echo "\nSetup complete!\n"
+INSTALL_END=$(date +%s)
+INSTALL_TOTAL=$((INSTALL_END - INSTALL_START))
+echo "\n===================="
+echo "Setup complete in ${INSTALL_TOTAL}s"
+echo "--------------------"
+printf "$STEP_TIMES"
+echo "====================\n"
 
 if ! check_cmd metta; then
   echo "To start using metta, ensure ~/.local/bin is in your PATH:"
