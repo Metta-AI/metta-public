@@ -22,9 +22,9 @@ proc drawHeader*() =
     h1text(title)
 
     sk.at = sk.pos + vec2(sk.size.x - 100, 16)
-    iconButton("ui/help"):
+    iconButton("ui/help", "Help"):
       openUrl("https://github.com/Metta-AI/metta/blob/main/packages/mettagrid/nim/mettascope/README.md")
-    iconButton("ui/share"):
+    iconButton("ui/share", "Share"):
       let baseUrl = "https://metta-ai.github.io/metta/mettascope/mettascope.html?replay="
       let url = baseUrl & commandLineReplay
       openUrl(url)
