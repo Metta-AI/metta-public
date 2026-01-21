@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Collection, Dict, Hashable, Iterable, List, Optional, Tuple
+from typing import Any, Collection, Dict, Hashable, Iterable, List, Optional, Tuple, cast
 
 import optree
 import torch
@@ -248,7 +248,7 @@ class CortexTD(nn.Module):
                     "[CortexTD] Missing 'training_env_ids'; defaulting to arange(B) with B=%d.",
                     B,
                 )
-            env_ids_2d = td["training_env_ids"].to(device=device, dtype=torch.long)
+            env_ids_2d = cast(torch.Tensor, td["training_env_ids"]).to(device=device, dtype=torch.long)
             assert env_ids_2d.dim() == 2 and env_ids_2d.shape[1] == 1, "training_env_ids must be [B,1]"
             env_ids_long = env_ids_2d.view(-1)
 
@@ -261,8 +261,8 @@ class CortexTD(nn.Module):
                     "[CortexTD] Missing 'row_id' or 't_in_row' during evaluation (TT==1); skipping row_store caching."
                 )
             else:
-                row_id_flat = td["row_id"].to(device=device, dtype=torch.long).view(-1)
-                t_in_row_flat = td["t_in_row"].to(device=device, dtype=torch.long).view(-1)
+                row_id_flat = cast(torch.Tensor, td["row_id"]).to(device=device, dtype=torch.long).view(-1)
+                t_in_row_flat = cast(torch.Tensor, td["t_in_row"]).to(device=device, dtype=torch.long).view(-1)
                 mask_start = t_in_row_flat == 0
                 if bool(mask_start.any()):
                     idx = torch.nonzero(mask_start, as_tuple=False).reshape(-1)
@@ -285,7 +285,7 @@ class CortexTD(nn.Module):
         if self.config.pass_state_during_training:
             if "row_id" not in td.keys():
                 raise KeyError("CortexTD training path (TT>1) requires 'row_id' when pass_state_during_training=True")
-            row_tensor = td["row_id"].to(device=device, dtype=torch.long)
+            row_tensor = cast(torch.Tensor, td["row_id"]).to(device=device, dtype=torch.long)
             if row_tensor.numel() != B * TT:
                 raise ValueError("row_id must contain exactly B*TT elements")
             row_ids = row_tensor.view(B, TT)[:, 0]

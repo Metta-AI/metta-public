@@ -28,12 +28,12 @@ log_on_master = partial(log_on_master_with_level, logging.INFO)
 class PolicyAutoBuilder(Policy):
     """Generic policy builder for use with configs."""
 
-    def __init__(self, policy_env_info: PolicyEnvInterface, config: PolicyArchitecture[Config] | None = None):
+    def __init__(self, policy_env_info: PolicyEnvInterface, config: Config | None = None):
         super().__init__(policy_env_info)
         self.config = config
 
         self.components = OrderedDict()
-        if self.config is not None:
+        if self.config is not None and isinstance(self.config, PolicyArchitecture):
             for component_config in self.config.components:
                 name = component_config.name
                 self.components[name] = component_config.make_component(policy_env_info)

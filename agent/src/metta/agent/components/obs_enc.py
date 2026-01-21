@@ -254,7 +254,7 @@ class ObsPerceiverLatent(nn.Module):
         self.k_proj = nn.Linear(self._feat_dim, self._latent_dim, bias=False)
         self.v_proj = nn.Linear(self._feat_dim, self._latent_dim, bias=False)
 
-        self.layers = list[nn.ModuleDict]([])
+        self.layers = nn.ModuleList([])
         for _ in range(self._num_layers):
             self.layers.append(
                 nn.ModuleDict(
@@ -291,7 +291,11 @@ class ObsPerceiverLatent(nn.Module):
 
         latents = self.latents.expand(x_features.shape[0], -1, -1)
 
-        for layer in self.layers:
+        for raw_layer in self.layers:
+            # Pyright cannot infer that the ModuleList is a list of ModuleDict
+            # and instead interprets it as a list of Module
+            layer = cast(nn.ModuleDict, raw_layer)
+
             residual = latents
             q = layer["q_proj"](layer["latent_norm"](latents))
             q = einops.rearrange(q, "b n (h d) -> b h n d", h=self._num_heads)
