@@ -47,17 +47,37 @@ class TestCogsGuardMissionEvents:
 
     def test_cogsguard_mission_event_timesteps(self):
         """Test that event timesteps are calculated correctly based on max_steps."""
-        mission = make_cogsguard_mission(num_agents=2, max_steps=300)
+        # Use max_steps=2500 to see neutral_to_clips events (default clips_align_start=2000)
+        mission = make_cogsguard_mission(num_agents=2, max_steps=2500)
         env = mission.make_env()
 
         # cogs_to_neutral: clips_scramble_start=10, clips_scramble_interval=100
-        # periodic(10, 100, 300) = [10, 110, 210]
+        # periodic(10, 100, 2500) starts at 10 and increments by 100
+        cogs_to_neutral_ts = env.game.events["cogs_to_neutral"].timesteps
+        assert cogs_to_neutral_ts[0] == 10
+        assert cogs_to_neutral_ts[1] == 110
+        assert cogs_to_neutral_ts[2] == 210
+        assert len(cogs_to_neutral_ts) == 25  # (2500 - 10) // 100 + 1 = 25
+
+        # neutral_to_clips: clips_align_start=2000, clips_align_interval=100
+        # periodic(2000, 100, 2500) = [2000, 2100, 2200, 2300, 2400, 2500]
+        neutral_to_clips_ts = env.game.events["neutral_to_clips"].timesteps
+        assert neutral_to_clips_ts[0] == 2000
+        assert neutral_to_clips_ts[1] == 2100
+        assert len(neutral_to_clips_ts) == 6
+
+    def test_cogsguard_mission_event_timesteps_short(self):
+        """Test that neutral_to_clips has no events when max_steps < clips_align_start."""
+        # Default clips_align_start=2000, so max_steps=300 means no neutral_to_clips events
+        mission = make_cogsguard_mission(num_agents=2, max_steps=300)
+        env = mission.make_env()
+
+        # cogs_to_neutral: periodic(10, 100, 300) = [10, 110, 210]
         expected_cogs_to_neutral = [10, 110, 210]
-        # neutral_to_clips: clips_align_start=20, clips_align_interval=100
-        # periodic(20, 100, 300) = [20, 120, 220]
-        expected_neutral_to_clips = [20, 120, 220]
         assert env.game.events["cogs_to_neutral"].timesteps == expected_cogs_to_neutral
-        assert env.game.events["neutral_to_clips"].timesteps == expected_neutral_to_clips
+
+        # neutral_to_clips: periodic(2000, 100, 300) = [] (2000 > 300)
+        assert env.game.events["neutral_to_clips"].timesteps == []
 
     def test_cogsguard_mission_collectives(self):
         """Test that CogsGuardMission has cogs and clips collectives (no neutral)."""
@@ -73,7 +93,8 @@ class TestCogsGuardMissionEvents:
         """Test that mission events survive serialization/deserialization."""
         from mettagrid.config.mettagrid_config import MettaGridConfig
 
-        mission = make_cogsguard_mission(num_agents=2, max_steps=200)
+        # Use max_steps=2500 to have neutral_to_clips events
+        mission = make_cogsguard_mission(num_agents=2, max_steps=2500)
         env = mission.make_env()
 
         # Serialize and deserialize
@@ -84,9 +105,9 @@ class TestCogsGuardMissionEvents:
         assert len(restored.game.events) == 3
 
         # Verify cogs_to_neutral event (scramble_start=10, scramble_interval=100)
-        # periodic(10, 100, 200) = [10, 110]
         e1 = restored.game.events["cogs_to_neutral"]
-        assert e1.timesteps == [10, 110]
+        assert e1.timesteps[0] == 10
+        assert e1.timesteps[1] == 110
         assert len(e1.filters) == 3
         assert e1.filters[0].filter_type == "object_type"
         assert e1.filters[0].tag == "type:junction"
@@ -95,15 +116,15 @@ class TestCogsGuardMissionEvents:
         assert e1.filters[2].filter_type == "collective"
         assert e1.filters[2].collective == "cogs"
 
-        # Verify neutral_to_clips event (align_start=20, align_interval=100)
-        # With max_steps=200, periodic(20, 100, 200) = [20, 120]
+        # Verify neutral_to_clips event (align_start=2000, align_interval=100)
         e2 = restored.game.events["neutral_to_clips"]
-        assert e2.timesteps == [20, 120]
+        assert e2.timesteps[0] == 2000
+        assert e2.timesteps[1] == 2100
         assert e2.filters[0].filter_type == "object_type"
         assert e2.filters[0].tag == "type:junction"
         assert e2.filters[1].filter_type == "near"
         assert e2.filters[1].target_tag == "type:junction"
-        assert e2.filters[1].range == 10  # default clips_align_radius
+        assert e2.filters[1].range == 15  # default clips_align_radius
 
 
 if __name__ == "__main__":
