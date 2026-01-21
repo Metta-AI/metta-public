@@ -1,5 +1,8 @@
 #include "core/grid_object.hpp"
 
+#include <algorithm>
+
+#include "core/tag_index.hpp"
 #include "handler/handler.hpp"
 #include "handler/handler_context.hpp"
 #include "objects/agent.hpp"
@@ -59,5 +62,26 @@ void GridObject::fire_on_update_handlers() {
   // Try each on_update handler - all that pass filters will be applied
   for (auto& handler : _on_update_handlers) {
     handler->try_apply(ctx);
+  }
+}
+
+bool GridObject::has_tag(int tag_id) const {
+  return std::find(tag_ids.begin(), tag_ids.end(), tag_id) != tag_ids.end();
+}
+
+void GridObject::add_tag(int tag_id) {
+  if (has_tag(tag_id)) return;
+  tag_ids.push_back(tag_id);
+  if (_tag_index != nullptr) {
+    _tag_index->on_tag_added(this, tag_id);
+  }
+}
+
+void GridObject::remove_tag(int tag_id) {
+  auto it = std::find(tag_ids.begin(), tag_ids.end(), tag_id);
+  if (it == tag_ids.end()) return;
+  tag_ids.erase(it);
+  if (_tag_index != nullptr) {
+    _tag_index->on_tag_removed(this, tag_id);
   }
 }
