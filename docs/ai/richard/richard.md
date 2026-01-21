@@ -10,6 +10,23 @@ Higgins) actually use Codex in day-to-day work.
 
 - Data source: local Codex CLI session logs under `~/.codex/sessions/2025` and `~/.codex/sessions/2026`.
 - Target workspaces (combined set, inferred from `cwd`):
+  - `/Users/relh/Code/PufferLib`
+  - `/Users/relh/Code/dummyspace/metta`
+  - `/Users/relh/Code/dummyspace/metta/PufferLib`
+  - `/Users/relh/Code/dummyspace/tribal-village`
+  - `/Users/relh/Code/fifthspace/tribal-village`
+  - `/Users/relh/Code/fourthspace/metta`
+  - `/Users/relh/Code/fourthspace/tribal-village`
+  - `/Users/relh/Code/metta`
+  - `/Users/relh/Code/metta/packages`
+  - `/Users/relh/Code/metta/packages/cogames/src/cogames/policy/nim_agents`
+  - `/Users/relh/Code/thirdspace`
+  - `/Users/relh/Code/thirdspace/metta`
+  - `/Users/relh/Code/thirdspace/tribal-village`
+  - `/Users/relh/Code/tribal-village`
+  - `/Users/relh/Code/workspace`
+  - `/Users/relh/Code/workspace/metta`
+  - `/Users/relh/Code/workspace/tribal-village`
   - `/home/relh`
   - `/home/relh/Code`
   - `/home/relh/Code/TribalPufferLib`
@@ -26,9 +43,9 @@ Higgins) actually use Codex in day-to-day work.
   - `/home/relh/Code/windy-fork`
   - `/home/relh/Code/work/metta`
   - `/home/relh/Code/work/tribal-village`
-- Sessions scanned: 492 session files (all found under those years).
-- Sessions matched to these workspaces: 492
-- Time span: 2025-09-13 to 2026-01-21 (UTC timestamps from logs).
+- Sessions scanned: 1587 session files (all found under those years).
+- Sessions matched to these workspaces: 1552
+- Time span: 2025-11-22 to 2026-01-07 (UTC timestamps from logs).
 - Filtering: removed system-injected items (AGENTS instructions, environment context blocks, and internal <user_action>
   payloads).
 - Repeated prompts are retained; no de-duplication is applied.
@@ -38,23 +55,23 @@ Higgins) actually use Codex in day-to-day work.
 
 ![exec summary](richard_exec_summary.png)
 
-- Total prompts: 2578 across 492 sessions.
-- Questions vs. imperatives: 1535 questions (59.5%) vs 1043 imperatives (40.5%).
-- Top intent categories by volume: Git/branch operations (595, 23.1%), Implementation/refactor (509, 19.7%), How-to/questions (507, 19.7%).
-- Multi-step directives (has 'and/then' + action verb): 903 (35.0%).
-- Prompts with file paths: 1054 (40.9%); with explicit commands: 1093 (42.4%).
-- Assistant responses analyzed: 2211 (median 127 words; p90 293).
+- Total prompts: 10967 across 1552 sessions.
+- Questions vs. imperatives: 6743 questions (61.5%) vs 4224 imperatives (38.5%).
+- Top intent categories by volume: How-to/questions (2092, 19.1%), Git/branch operations (1916, 17.5%), Implementation/refactor (1909, 17.4%).
+- Multi-step directives (has 'and/then' + action verb): 4083 (37.2%).
+- Prompts with file paths: 3358 (30.6%); with explicit commands: 3285 (30.0%).
+- Assistant responses analyzed: 10008 (median 119 words; p90 283).
 
 ## Dataset overview
 
 ![dataset overview](richard_dataset_overview.png)
 
-- Total user prompts (after filtering): 2578
-- Prompt length: median 27.0 words (p25 14, p75 58, p90 118)
-- Session length: median 3.0 prompts (mean 6.5, p75 7, p90 18, max 90)
-- Short follow-ups (<= 6 words): 183 (7.1%)
-- Very short follow-ups (<= 3 words): 59 (2.3%)
-- Long prompts (> 200 words): 106 (4.1%)
+- Total user prompts (after filtering): 10967
+- Prompt length: median 23.9 words (p25 13, p75 50, p90 119)
+- Session length: median 3.0 prompts (mean 8.6, p75 8, p90 23, max 166)
+- Short follow-ups (<= 6 words): 748 (6.8%)
+- Very short follow-ups (<= 3 words): 195 (1.8%)
+- Long prompts (> 200 words): 491 (4.5%)
 
 ## Session structure
 
@@ -64,19 +81,19 @@ Distribution of prompts per session:
 
 | Prompts per session | Sessions |
 | ------------------- | -------: |
-| <= 1                |      150 |
-| <= 2                |      191 |
-| <= 3                |      224 |
-| <= 5                |      273 |
-| <= 8                |      315 |
-| <= 13               |      339 |
-| <= 21               |      363 |
-| <= 34               |      384 |
-| > 34                |       10 |
+| <= 1                |      504 |
+| <= 2                |      623 |
+| <= 3                |      709 |
+| <= 5                |      843 |
+| <= 8                |      962 |
+| <= 13               |     1053 |
+| <= 21               |     1138 |
+| <= 34               |     1209 |
+| > 34                |       73 |
 
-- Interpretation: the modal session is a single prompt, but there is a long tail of multi-step sessions (p90 = 18
+- Interpretation: the modal session is a single prompt, but there is a long tail of multi-step sessions (p90 = 23
   prompts).
-- Review mode used in 36 sessions; context compaction in 10 sessions; aborted turns in 141 sessions.
+- Review mode used in 156 sessions; context compaction in 75 sessions; aborted turns in 398 sessions.
 
 ## Intent taxonomy (fine-grained)
 
@@ -105,19 +122,19 @@ order:
 
 | Category                | Count | Share |
 | ----------------------- | ----: | ----: |
-| PR review/audit         |   228 |  8.8% |
-| PR management/metadata  |    41 |  1.6% |
-| Git/branch operations   |   595 | 23.1% |
-| Implementation/refactor |   509 | 19.7% |
-| Build/run/install       |   275 | 10.7% |
-| Tests/CI                |    34 |  1.3% |
-| Lint/format             |     6 |  0.2% |
-| Debugging/triage        |    17 |  0.7% |
-| Docs/copy               |    15 |  0.6% |
-| Analysis/research       |    51 |  2.0% |
-| How-to/questions        |   507 | 19.7% |
-| Ops/workflow            |     2 |  0.1% |
-| Other                   |   298 | 11.6% |
+| PR review/audit         |   913 |  8.3% |
+| PR management/metadata  |   593 |  5.4% |
+| Git/branch operations   |  1916 | 17.5% |
+| Implementation/refactor |  1909 | 17.4% |
+| Build/run/install       |  1326 | 12.1% |
+| Tests/CI                |   108 |  1.0% |
+| Lint/format             |    28 |  0.3% |
+| Debugging/triage        |   119 |  1.1% |
+| Docs/copy               |    75 |  0.7% |
+| Analysis/research       |   177 |  1.6% |
+| How-to/questions        |  2092 | 19.1% |
+| Ops/workflow            |     5 |  0.0% |
+| Other                   |  1706 | 15.6% |
 
 ## Semantic groupings
 
@@ -127,12 +144,12 @@ These groupings roll up the fine-grained categories into broader intent clusters
 
 | Group                        | Included categories                                            | Count | Share |
 | ---------------------------- | -------------------------------------------------------------- | ----: | ----: |
-| Coordination and code review | PR review/audit, PR management/metadata, Git/branch operations |   864 | 33.5% |
-| Change-making                | Implementation/refactor, Docs/copy                             |   524 | 20.3% |
-| Execution and validation     | Build/run/install, Tests/CI, Lint/format                       |   315 | 12.2% |
-| Debugging and investigation  | Debugging/triage, Analysis/research                            |    68 |  2.6% |
-| How-to and workflow          | How-to/questions, Ops/workflow                                 |   509 | 19.7% |
-| Other/uncategorized          | Other                                                          |   298 | 11.6% |
+| Coordination and code review | PR review/audit, PR management/metadata, Git/branch operations |  3422 | 31.2% |
+| Change-making                | Implementation/refactor, Docs/copy                             |  1984 | 18.1% |
+| Execution and validation     | Build/run/install, Tests/CI, Lint/format                       |  1462 | 13.3% |
+| Debugging and investigation  | Debugging/triage, Analysis/research                            |   296 |  2.7% |
+| How-to and workflow          | How-to/questions, Ops/workflow                                 |  2097 | 19.1% |
+| Other/uncategorized          | Other                                                          |  1706 | 15.6% |
 
 ## Dominant session archetypes
 
@@ -142,17 +159,19 @@ Dominant category per session (based on most frequent prompt category within the
 
 | Dominant category       | Sessions | Share |
 | ----------------------- | -------: | ----: |
-| PR review/audit         |       93 | 23.6% |
-| PR management/metadata  |       11 |  2.8% |
-| Git/branch operations   |      134 | 34.0% |
-| Implementation/refactor |       68 | 17.3% |
-| Build/run/install       |       16 |  4.1% |
-| Tests/CI                |        1 |  0.3% |
-| Debugging/triage        |        2 |  0.5% |
-| Docs/copy               |        1 |  0.3% |
-| Analysis/research       |        2 |  0.5% |
-| How-to/questions        |       55 | 14.0% |
-| Other                   |       11 |  2.8% |
+| PR review/audit         |      348 | 27.1% |
+| PR management/metadata  |       80 |  6.2% |
+| Git/branch operations   |      828 | 64.6% |
+| Implementation/refactor |      552 | 43.1% |
+| Build/run/install       |      448 | 34.9% |
+| Tests/CI                |        7 |  0.5% |
+| Lint/format             |        2 |  0.2% |
+| Debugging/triage        |        5 |  0.4% |
+| Docs/copy               |        3 |  0.2% |
+| Analysis/research       |        4 |  0.3% |
+| How-to/questions        |      818 | 63.8% |
+| Ops/workflow            |        1 |  0.1% |
+| Other                   |      707 | 55.1% |
 
 ## Workflow flows (category sequences)
 
@@ -167,34 +186,15 @@ sequences but using the broader intent clusters. For a visual view of these tran
 
 Top 2-step flows:
 
-- Implementation/refactor -> How-to/questions (105), How-to/questions -> Implementation/refactor (100),
-  Git/branch operations -> Implementation/refactor (91), Git/branch operations -> How-to/questions (74),
-  Git/branch operations -> Other (67), How-to/questions -> Other (67), Other -> How-to/questions (66),
-  Implementation/refactor -> Git/branch operations (60), Git/branch operations -> PR review/audit (58),
-  Implementation/refactor -> Other (57), How-to/questions -> Git/branch operations (57), Build/run/install ->
-  How-to/questions (49)
+- 
 
 Top 3-step flows:
 
-- How-to/questions -> Implementation/refactor -> How-to/questions (38), Implementation/refactor -> How-
-  to/questions -> Implementation/refactor (32), Git/branch operations -> Implementation/refactor -> How-
-  to/questions (24), How-to/questions -> Other -> How-to/questions (21), Git/branch operations -> How-
-  to/questions -> Implementation/refactor (18), Git/branch operations -> How-to/questions -> Other (18), Other
-  -> How-to/questions -> Implementation/refactor (18), Implementation/refactor -> How-to/questions -> Other
-  (17), Git/branch operations -> Implementation/refactor -> Other (16), Implementation/refactor -> Other ->
-  Implementation/refactor (16), Git/branch operations -> Implementation/refactor -> Git/branch operations
-  (16), Git/branch operations -> Other -> How-to/questions (16)
+- 
 
 Group-level flows (intent clusters):
 
-- Coordination and code review -> Change-making -> Coordination and code review (41), How-to and workflow ->
-  Change-making -> How-to and workflow (39), Change-making -> How-to and workflow -> Change-making (36),
-  Coordination and code review -> Change-making -> How-to and workflow (34), Change-making -> Coordination and
-  code review -> Change-making (28), Coordination and code review -> Change-making -> Other/uncategorized
-  (25), Coordination and code review -> How-to and workflow -> Other/uncategorized (25), Coordination and code
-  review -> How-to and workflow -> Coordination and code review (25), Coordination and code review -> How-to
-  and workflow -> Change-making (23), Coordination and code review -> Other/uncategorized -> Coordination and
-  code review (23)
+- 
 
 ## Codebase focus (paths referenced in prompts)
 
@@ -203,47 +203,55 @@ Group-level flows (intent clusters):
 This is a proxy for where editing attention concentrates. It is based on file-path mentions inside prompts (repeats
 counted), not on actual diffs.
 
-- Prompts with at least one path: 1054 (40.9%)
-- Total path mentions: 6567
+- Prompts with at least one path: 3358 (30.6%)
+- Total path mentions: 15174
 
 Top-level directories referenced:
 
 | Directory          | Mentions | Share |
 | ------------------ | -------: | ----: |
-| tests              |      154 | 24.6% |
-| packages           |      145 | 23.2% |
-| metta              |      127 | 20.3% |
-| agent              |       39 |  6.2% |
-| src                |       35 |  5.6% |
-| tribal_village_env |       29 |  4.6% |
-| train_dir          |       23 |  3.7% |
-| recipes            |       21 |  3.4% |
-| scripts            |       10 |  1.6% |
-| common             |        9 |  1.4% |
-| pufferlib          |        5 |  0.8% |
-| docs               |        5 |  0.8% |
-| app_backend        |        5 |  0.8% |
-| notebooks          |        5 |  0.8% |
-| data               |        3 |  0.5% |
+| packages           |      958 | 30.8% |
+| metta              |      503 | 16.2% |
+| tests              |      450 | 14.5% |
+| tools              |      188 |  6.0% |
+| src                |      184 |  5.9% |
+| train_dir          |      171 |  5.5% |
+| agent              |      119 |  3.8% |
+| recipes            |       99 |  3.2% |
+| data               |       92 |  3.0% |
+| devops             |       85 |  2.7% |
+| docs               |       57 |  1.8% |
+| common             |       50 |  1.6% |
+| cogames            |       38 |  1.2% |
+| mettagrid          |       36 |  1.2% |
+| tribal_village_env |       29 |  0.9% |
 
 Within `metta/` (subfolders, counts >= 3):
 
 | Subfolder | Mentions | Share |
 | --------- | -------: | ----: |
-| rl        |       95 | 74.8% |
-| tools     |       17 | 13.4% |
-| sim       |        6 |  4.7% |
+| rl        |      333 | 66.2% |
+| tools     |       50 |  9.9% |
+| cogworks  |       40 |  8.0% |
+| sim       |       34 |  6.8% |
+| packages  |        9 |  1.8% |
+| devops    |        6 |  1.2% |
+| setup     |        5 |  1.0% |
+| utils     |        3 |  0.6% |
+| metta     |        3 |  0.6% |
 
 Within `packages/` (package names, counts >= 2):
 
 | Package        | Mentions | Share |
 | -------------- | -------: | ----: |
-| mettagrid      |       76 | 52.4% |
-| codebot        |       32 | 22.1% |
-| cogames        |       23 | 15.9% |
-| pufferlib-core |        7 |  4.8% |
-| cortex         |        3 |  2.1% |
-| alo            |        2 |  1.4% |
+| mettagrid      |      415 | 43.3% |
+| cogames        |      384 | 40.1% |
+| tribal_village |       44 |  4.6% |
+| codebot        |       32 |  3.3% |
+| cortex         |       30 |  3.1% |
+| pufferlib-core |       26 |  2.7% |
+| alo            |       18 |  1.9% |
+| gitta          |        2 |  0.2% |
 
 ## Flow diagrams (ASCII)
 
@@ -254,63 +262,21 @@ Text-only views of the most common flow patterns:
 Top 2-step transitions (tree view):
 
 ```
-Git/branch operations
-├─ Implementation/refactor (91)
-├─ How-to/questions (74)
-├─ Other (67)
-└─ PR review/audit (58)
-Implementation/refactor
-├─ How-to/questions (105)
-├─ Git/branch operations (60)
-├─ Other (57)
-└─ Build/run/install (45)
 How-to/questions
-├─ Implementation/refactor (100)
-├─ Other (67)
-├─ Git/branch operations (57)
-└─ Build/run/install (46)
+Git/branch operations
+Implementation/refactor
 Other
-├─ How-to/questions (66)
-├─ Implementation/refactor (44)
-├─ Git/branch operations (36)
-└─ Build/run/install (30)
 Build/run/install
-├─ How-to/questions (49)
-├─ Git/branch operations (45)
-├─ Implementation/refactor (42)
-└─ Other (24)
 ```
 
 Top 3-step transitions (path list):
 
 ```
-How-to/questions -> Implementation/refactor -> How-to/questions (38)
-Implementation/refactor -> How-to/questions -> Implementation/refactor (32)
-Git/branch operations -> Implementation/refactor -> How-to/questions (24)
-How-to/questions -> Other -> How-to/questions (21)
-Git/branch operations -> How-to/questions -> Implementation/refactor (18)
-Git/branch operations -> How-to/questions -> Other (18)
-Other -> How-to/questions -> Implementation/refactor (18)
-Implementation/refactor -> How-to/questions -> Other (17)
-Git/branch operations -> Implementation/refactor -> Other (16)
-Implementation/refactor -> Other -> Implementation/refactor (16)
-Git/branch operations -> Implementation/refactor -> Git/branch operations (16)
-Git/branch operations -> Other -> How-to/questions (16)
 ```
 
 Group-level transitions (path list):
 
 ```
-Coordination and code review -> Change-making -> Coordination and code review (41)
-How-to and workflow -> Change-making -> How-to and workflow (39)
-Change-making -> How-to and workflow -> Change-making (36)
-Coordination and code review -> Change-making -> How-to and workflow (34)
-Change-making -> Coordination and code review -> Change-making (28)
-Coordination and code review -> Change-making -> Other/uncategorized (25)
-Coordination and code review -> How-to and workflow -> Other/uncategorized (25)
-Coordination and code review -> How-to and workflow -> Coordination and code review (25)
-Coordination and code review -> How-to and workflow -> Change-making (23)
-Coordination and code review -> Other/uncategorized -> Coordination and code review (23)
 ```
 
 ## Prompt composition and specificity
@@ -319,65 +285,60 @@ Coordination and code review -> Other/uncategorized -> Coordination and code rev
 
 Heuristic indicators of prompt structure and specificity:
 
-- Multi-step directives (has 'and/then' + action verb): 903 (35.0%)
-- Starts with 'can you': 346 (13.4%)
-- Starts with 'please': 76 (2.9%)
-- Mentions review/audit: 225 (8.7%)
-- Mentions diff/compare/vs: 168 (6.5%)
-- Mentions run/execute: 533 (20.7%)
-- Mentions tests/CI: 254 (9.9%)
-- Mentions lint/format: 184 (7.1%)
-- Mentions fix: 325 (12.6%)
-- Mentions refactor/simplify/cleanup: 256 (9.9%)
-- Includes file path or filename: 1054 (40.9%)
-- Includes explicit command/tool reference: 1093 (42.4%)
-- Includes URL: 64 (2.5%)
-- Includes PR reference (#NNNN): 5 (0.2%)
-- Includes backticked code/commands: 218 (8.5%)
-- Contains error/trace indicators: 144 (5.6%)
+- Multi-step directives (has 'and/then' + action verb): 4083 (37.2%)
+- Starts with 'can you': 1786 (16.3%)
+- Starts with 'please': 376 (3.4%)
+- Mentions review/audit: 910 (8.3%)
+- Mentions diff/compare/vs: 690 (6.3%)
+- Mentions run/execute: 1931 (17.6%)
+- Mentions tests/CI: 634 (5.8%)
+- Mentions lint/format: 411 (3.7%)
+- Mentions fix: 1021 (9.3%)
+- Mentions refactor/simplify/cleanup: 919 (8.4%)
+- Includes file path or filename: 3358 (30.6%)
+- Includes explicit command/tool reference: 3285 (30.0%)
+- Includes URL: 244 (2.2%)
+- Includes PR reference (#NNNN): 46 (0.4%)
+- Includes backticked code/commands: 533 (4.9%)
+- Contains error/trace indicators: 1002 (9.1%)
 
 ## Assistant response analysis
 
 ![response analysis](richard_response_analysis.png)
 
-- Total assistant responses: 2211
-- Response length: median 127 words (p25 78, p75 204, p90 293)
+- Total assistant responses: 10008
+- Response length: median 119 words (p25 71, p75 189, p90 283)
 
 Response length buckets:
 
 | Response length (words) | Count | Share |
 | ----------------------- | ----: | ----: |
-| <=10                    |     4 |  0.2% |
-| <=25                    |    44 |  2.0% |
-| <=50                    |   252 | 11.4% |
-| <=100                   |   799 | 36.1% |
-| <=200                   |  1642 | 74.3% |
-| <=400                   |  2123 | 96.0% |
-| >400                    |    88 |  4.0% |
+| <=10                    |     4 |  0.0% |
+| <=25                    |    44 |  0.4% |
+| <=50                    |   252 |  2.5% |
+| <=100                   |   799 |  8.0% |
+| <=200                   |  1642 | 16.4% |
+| <=400                   |  2123 | 21.2% |
+| >400                    |    88 |  0.9% |
 
 Assistant response content signals:
 
-- Contains code fences: 177 (8.0%)
-- Contains diff/patch markers: 0 (0.0%)
-- Contains bullet lists: 1576 (71.3%)
-- Mentions tests not run: 152 (6.9%)
-- Mentions tests run/passed: 74 (3.3%)
+- Contains code fences: 1006 (10.1%)
+- Contains diff/patch markers: 5 (0.0%)
+- Contains bullet lists: 7283 (72.8%)
+- Mentions tests not run: 444 (4.4%)
+- Mentions tests run/passed: 374 (3.7%)
 
 Change size proxy (based on number of file paths mentioned in a response):
 
-- Small (0-1 files): 286 (12.9%)
-- Medium (2-4 files): 743 (33.6%)
-- Large (5+ files): 1182 (53.5%)
+- Small (0-1 files): 2621 (26.2%)
+- Medium (2-4 files): 3600 (36.0%)
+- Large (5+ files): 3787 (37.8%)
 
 Large change responses by dominant session category (top categories):
 
-| Dominant category       | Large responses | Share of large |
-| ----------------------- | --------------: | -------------: |
-| Git/branch operations   |             415 |          35.1% |
-| How-to/questions        |             310 |          26.2% |
-| Implementation/refactor |             182 |          15.4% |
-| Build/run/install       |             133 |          11.3% |
-| PR review/audit         |             108 |           9.1% |
+| Dominant category | Large responses | Share of large |
+| ----------------- | --------------: | -------------: |
 
 ## Assistant failure modes and oversight signals
 
@@ -386,13 +347,13 @@ Large change responses by dominant session category (top categories):
 These counts capture explicit signals in assistant responses (self-reported uncertainty, inability, or incomplete
 execution).
 
-- Blocked/permission/sandbox mentions: 136 (6.2%)
-- Tool/command failure mentions: 3 (0.1%)
-- Uncertainty language: 156 (7.1%)
-- Explicit mistake signals: 47 (2.1%)
-- Apologies: 5 (0.2%)
-- Tests not run: 152 (6.9%)
-- Clarification requests: 5 (0.2%)
+- Blocked/permission/sandbox mentions: 466 (4.7%)
+- Tool/command failure mentions: 15 (0.1%)
+- Uncertainty language: 389 (3.9%)
+- Explicit mistake signals: 47 (0.5%)
+- Apologies: 14 (0.1%)
+- Tests not run: 444 (4.4%)
+- Clarification requests: 37 (0.4%)
 
 Interpretation: these are lower-bound indicators of oversight or friction because they rely on explicit self-reporting
 in text. Actual misses are likely higher than these counts suggest.
@@ -403,12 +364,7 @@ in text. Actual misses are likely higher than these counts suggest.
 
 Most common transitions between prompt categories in multi-prompt sessions:
 
-- Implementation/refactor -> How-to/questions (105), How-to/questions -> Implementation/refactor (100),
-  Git/branch operations -> Implementation/refactor (91), Git/branch operations -> How-to/questions (74),
-  Git/branch operations -> Other (67), How-to/questions -> Other (67), Other -> How-to/questions (66),
-  Implementation/refactor -> Git/branch operations (60), Git/branch operations -> PR review/audit (58),
-  Implementation/refactor -> Other (57), How-to/questions -> Git/branch operations (57), Build/run/install ->
-  How-to/questions (49)
+- 
 
 ## Temporal trends
 
@@ -419,9 +375,9 @@ Prompt and session volume by month:
 | Month   | Prompts | Sessions |
 | ------- | ------: | -------: |
 | 2025-09 |     927 |      125 |
-| 2025-11 |     453 |      108 |
-| 2025-12 |     776 |       93 |
-| 2026-01 |     422 |       68 |
+| 2025-11 |    2512 |      371 |
+| 2025-12 |    4484 |      631 |
+| 2026-01 |    3044 |      327 |
 
 - Note: 2026 data currently covers January only, so year-over-year comparisons are not like-for-like.
 
@@ -433,11 +389,11 @@ Lexical analysis was run on prompts <= 200 words to reduce skew from log dumps a
 
 Top unigrams:
 
-- the (3449), to (2577), and (2002), we (1909), can (1341), this (1288), you (1245), in (1065), a (1060), that (1042), run (1035), metta (992), i (950), our (882), is (880), of (863), it (848), for (832), py (619), or (603)
+- the (13668), to (9434), and (7836), we (7460), can (6087), you (5425), a (4731), this (4688), that (4262), of (3915), in (1065), run (1035), metta (992), i (950), our (882), is (880), it (848), for (832), py (619), or (603)
 
 Top bigrams:
 
-- can you (760), type annotations (348), i think (263), can we (253), user instructions (232), before committing (232), annotations to (232), want to (218), workspace metta (207), in the (203), our branch (199), of the (194), py line (194), line in (194), file workspace (188), metta rl (182), we can (180), uv run (162), in this (150), run the (150)
+- can you (3682), can we (1142), i think (1081), want to (1033), of the (868), our branch (756), tribal village (683), type annotations (348), user instructions (232), before committing (232), annotations to (232), workspace metta (207), in the (203), py line (194), line in (194), file workspace (188), metta rl (182), we can (180), uv run (162), in this (150)
 
 ## Tool and command mentions
 
@@ -445,7 +401,7 @@ Top bigrams:
 
 Commands/tools referenced in prompts (keyword match):
 
-- git: 157, python: 195, uv: 217, gt: 6, gh: 16, wandb: 32, docker: 1, bazel: 2, pip: 16, tmux: 13, npm: 0
+- git: 711, python: 605, uv: 589, gt: 104, gh: 97, wandb: 102, docker: 31, bazel: 17, pip: 29, tmux: 21, npm: 2
 
 ## Common prompt openers
 
@@ -453,7 +409,7 @@ Commands/tools referenced in prompts (keyword match):
 
 Top first words across prompts (alphabetic only):
 
-- can (464), i (216), great (128), user (123), we (96), review (91), please (76), hi (74), this (61), metta (55), let (45), file (44), do (43), what (40), is (40), lets (39), are (39), no (29), how (29), okay (27)
+- can (2310), i (926), great (827), please (377), we (349), review (293), hi (242), is (185), packages (182), user (123), this (61), metta (55), let (45), file (44), do (43), what (40), lets (39), are (39), no (29), how (29)
 
 ## Observed prompt archetypes
 
@@ -516,14 +472,14 @@ Common investigation flows that show up across sessions:
 A small set of Claude Code sessions is present locally. This likely reflects partial retention or a reset/migration at
 some point; older sessions may not be available on disk.
 
-- Project session files scanned: 65
-- Sessions detected: 20
-- User prompts: 122
-- Time span: 2025-11-22 to 2025-11-23
-- Questions vs imperatives: 79 questions (64.8%) vs 43 imperatives (35.2%)
-- Prompt length: median 28.5 words
-- Prompts with explicit commands: 57 (46.7%)
-- Prompts with file paths: 55 (45.1%)
+- Project session files scanned: 86
+- Sessions detected: 29
+- User prompts: 179
+- Time span:  to 
+- Questions vs imperatives: 95 questions (53.1%) vs 84 imperatives (46.9%)
+- Prompt length: median 0.0 words
+- Prompts with explicit commands: 0 (0.0%)
+- Prompts with file paths: 0 (0.0%)
 
 ## Limitations
 
@@ -533,5 +489,6 @@ some point; older sessions may not be available on disk.
 - Some prompts include large log dumps or CI output, which can skew lexical counts even after filtering.
 - Sessions are attributed to workspaces based on `cwd` from session metadata; missing metadata can exclude some prompts.
 - Assistant change-size is inferred from file path mentions, which is a proxy, not a direct diff size measurement.
+- Combined percentile metrics are weighted approximations because full prompt/response distributions from the prior machine are unavailable.
 - Claude Code data appears sparse; conclusions about Claude usage should be treated as incomplete unless older logs are
   recovered.
