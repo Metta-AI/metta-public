@@ -244,8 +244,8 @@ def parse_observation(
     """Parse token-based observation into structured format.
 
     AgentObservation with tokens (ObservationToken list)
-    - Inventory is obtained via agent.inventory (not parsed here)
-    - Only spatial features are parsed from observations
+    - Agent inventory is obtained via agent.inventory (not parsed here)
+    - Spatial features are parsed from observations, including object inventories
 
     Converts egocentric spatial coordinates to world coordinates using agent position.
     Agent position (agent_row, agent_col) comes from simulation.grid_objects().
