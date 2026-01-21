@@ -21,11 +21,13 @@
 
 #include "config/mettagrid_config.hpp"
 #include "core/grid_object.hpp"
+#include "core/tag_index.hpp"
 #include "core/types.hpp"
+#include "handler/event_scheduler.hpp"
 #include "objects/assembler.hpp"
 #include "objects/chest.hpp"
 #include "objects/collective.hpp"
-#include "core/aoe_helper.hpp"
+#include "core/aoe_tracker.hpp"
 #include "systems/packed_coordinate.hpp"
 
 // Forward declarations of existing C++ classes
@@ -109,6 +111,10 @@ public:
     return _agents[agent_id];
   }
 
+  mettagrid::TagIndex& tag_index() {
+    return _tag_index;
+  }
+
 private:
   // Member variables
   GlobalObsConfig _global_obs_config;
@@ -147,11 +153,15 @@ private:
   unsigned int _inventory_regen_interval;
 
   // Global systems
-  std::unique_ptr<mettagrid::AOEEffectGrid> _aoe_grid;
+  std::unique_ptr<mettagrid::AOETracker> _aoe_tracker;
+  std::unique_ptr<mettagrid::EventScheduler> _event_scheduler;
 
   // Collective objects - owned by MettaGrid
   std::vector<std::unique_ptr<Collective>> _collectives;
   std::unordered_map<std::string, Collective*> _collectives_by_name;
+
+  // Tag index for efficient tag-based object lookup
+  mettagrid::TagIndex _tag_index;
 
   // Pre-computed goal_obs tokens per agent (when enabled)
   std::vector<std::vector<PartialObservationToken>> _agent_goal_obs_tokens;

@@ -27,7 +27,7 @@ from mettagrid.config.action_config import (  # noqa: F401 - re-exported for bac
 )
 from mettagrid.config.event_config import EventConfig
 from mettagrid.config.handler_config import (
-    AOEEffectConfig,
+    AOEConfig,
     Handler,
 )
 from mettagrid.config.id_map import IdMap
@@ -106,39 +106,6 @@ class InventoryConfig(Config):
         return self.default_limit
 
 
-# TODO: this should probably subclass GridObjectConfig
-class AgentConfig(Config):
-    """Python agent configuration."""
-
-    inventory: InventoryConfig = Field(default_factory=InventoryConfig, description="Inventory configuration")
-    rewards: AgentRewards = Field(default_factory=AgentRewards)
-    freeze_duration: int = Field(default=10, ge=-1, description="Duration agent remains frozen after certain actions")
-    team_id: int = Field(default=0, ge=0, description="Team identifier for grouping agents")
-    tags: list[str] = Field(default_factory=lambda: ["agent"], description="Tags for this agent instance")
-    collective: Optional[str] = Field(
-        default=None,
-        description="Name of collective this agent belongs to. Adds 'collective:{name}' tag automatically.",
-    )
-    diversity_tracked_resources: list[str] = Field(
-        default_factory=list,
-        description="Resource names that contribute to inventory diversity metrics",
-    )
-    initial_vibe: int = Field(default=0, ge=0, description="Initial vibe value for this agent instance")
-    handlers: list[Handler] = Field(
-        default_factory=list,
-        description="Handlers triggered when another agent moves onto this agent",
-    )
-
-    @model_validator(mode="after")
-    def add_collective_tag(self) -> "AgentConfig":
-        """Add collective tag if collective is set."""
-        if self.collective:
-            collective_tag = f"collective:{self.collective}"
-            if collective_tag not in self.tags:
-                self.tags = self.tags + [collective_tag]
-        return self
-
-
 class GlobalObsConfig(Config):
     """Global observation configuration."""
 
@@ -177,9 +144,9 @@ class GridObjectConfig(Config):
     vibe: int = Field(default=0, ge=0, le=255, description="Vibe value for this object instance")
     collective: Optional[str] = Field(
         default=None,
-        description="Name of collective this object belongs to. Adds 'collective:{name}' tag automatically.",
+        description="Name of collective this object belongs to.",
     )
-    aoes: list[AOEEffectConfig] = Field(
+    aoes: list[AOEConfig] = Field(
         default_factory=list,
         description="List of AOE effects this object emits to agents within range each tick",
     )
@@ -210,15 +177,39 @@ class GridObjectConfig(Config):
             self.map_name = self.name
         if not self.render_name:
             self.render_name = self.name
-        # If no tags, inject a default kind tag so the object is visible in observations
-        if not self.tags:
-            self.tags = [self.render_name]
-        # Add collective tag if collective is set
-        if self.collective:
-            collective_tag = f"collective:{self.collective}"
-            if collective_tag not in self.tags:
-                self.tags = self.tags + [collective_tag]
+        # Add type tag if not already present (avoid duplicates on model_copy)
+        type_tag = "type:" + self.name
+        if type_tag not in self.tags:
+            self.tags = self.tags + [type_tag]
         return self
+
+
+class AgentConfig(GridObjectConfig):
+    """Python agent configuration.
+
+    Inherits from GridObjectConfig to share common fields like tags, collective, and aoes.
+    """
+
+    # Override name with agent-specific default
+    name: str = Field(default="agent", description="Agent type name")
+    # Override tags with agent-specific default
+    tags: list[str] = Field(default_factory=lambda: ["agent"], description="Tags for this agent instance")
+
+    # Agent-specific fields
+    inventory: InventoryConfig = Field(default_factory=InventoryConfig, description="Inventory configuration")
+    rewards: AgentRewards = Field(default_factory=AgentRewards)
+    freeze_duration: int = Field(default=10, ge=-1, description="Duration agent remains frozen after certain actions")
+    team_id: int = Field(default=0, ge=0, description="Team identifier for grouping agents")
+    diversity_tracked_resources: list[str] = Field(
+        default_factory=list,
+        description="Resource names that contribute to inventory diversity metrics",
+    )
+
+    # Alias initial_vibe to vibe from parent for backwards compatibility
+    @property
+    def initial_vibe(self) -> int:
+        """Alias for vibe field (backwards compatibility)."""
+        return self.vibe
 
 
 class WallConfig(GridObjectConfig):
@@ -302,9 +293,8 @@ class CollectiveConfig(Config):
     Configuration for a shared inventory (Collective).
 
     Collective provides a shared inventory that multiple grid objects can access.
-    Objects are associated with a collective via tags of the form "collective:{name}".
-    Grid objects can specify collective="name" in their config to automatically add
-    this tag.
+    Grid objects can specify collective="name" in their config to associate with
+    a collective.
 
     Note: Collective name is typically provided as the dict key when defining collectives.
     """
@@ -396,6 +386,38 @@ class GameConfig(Config):
     @model_validator(mode="after")
     def _compute_feature_ids(self) -> "GameConfig":
         self.vibe_names = [vibe.name for vibe in self.actions.change_vibe.vibes]
+        return self
+
+    @model_validator(mode="after")
+    def _validate_event_target_tags(self) -> "GameConfig":
+        """Validate that event target_tags reference tags that exist on objects or agents."""
+        # Collect all tags from objects and agents
+        all_tags: set[str] = set()
+        for obj_config in self.objects.values():
+            all_tags.update(obj_config.tags)
+        for agent_config in self.agents:
+            all_tags.update(agent_config.tags)
+        all_tags.update(self.agent.tags)
+
+        # Check each event's target_tag
+        for event_name, event in self.events.items():
+            if event.target_tag and event.target_tag not in all_tags:
+                raise ValueError(
+                    f"Event '{event_name}' has target_tag '{event.target_tag}' "
+                    f"which doesn't exist in any object or agent tags. "
+                    f"Available tags: {sorted(all_tags)}"
+                )
+
+            # Also check near filters in the event
+            for f in event.filters:
+                filter_target_tag = getattr(f, "target_tag", None)
+                if filter_target_tag and filter_target_tag not in all_tags:
+                    raise ValueError(
+                        f"Event '{event_name}' has a near filter with target_tag "
+                        f"'{filter_target_tag}' which doesn't exist. "
+                        f"Available tags: {sorted(all_tags)}"
+                    )
+
         return self
 
     def id_map(self) -> "IdMap":

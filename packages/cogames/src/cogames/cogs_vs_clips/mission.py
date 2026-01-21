@@ -35,7 +35,7 @@ from mettagrid.config.action_config import (
     VibeTransfer,
 )
 from mettagrid.config.event_config import EventConfig, periodic
-from mettagrid.config.filter_config import BelongsToCollective, NearCollective, isNeutral
+from mettagrid.config.filter_config import isA, isAlignedTo, isNear, typeTag
 from mettagrid.config.mettagrid_config import (
     AgentConfig,
     AgentRewards,
@@ -46,7 +46,7 @@ from mettagrid.config.mettagrid_config import (
     MettaGridConfig,
     ResourceLimitsConfig,
 )
-from mettagrid.config.mutation_config import AlignToCollective, RemoveAlignment
+from mettagrid.config.mutation_config import alignTo
 from mettagrid.config.vibes import Vibe
 from mettagrid.map_builder.map_builder import AnyMapBuilderConfig
 
@@ -306,10 +306,15 @@ class CogsGuardMission(Config):
     collective_initial_heart: int = Field(default=5)
 
     # Clips Behavior
-    clips_scramble_interval: int = Field(default=50)
-    clips_scramble_radius: int = Field(default=10)
+    clips_scramble_start: int = Field(default=10)
+    clips_scramble_interval: int = Field(default=100)
+    clips_scramble_radius: int = Field(default=15)
+
+    clips_align_start: int = Field(default=2000)
     clips_align_interval: int = Field(default=100)
-    clips_align_radius: int = Field(default=10)
+    clips_align_radius: int = Field(default=15)
+
+    junction_aoe_range: int = Field(default=6)
 
     # Station configs
     wall: CvCWallConfig = Field(default_factory=CvCWallConfig)
@@ -357,7 +362,9 @@ class CogsGuardMission(Config):
             objects={
                 "wall": self.wall.station_cfg(),
                 "assembler": HubConfig(map_name="assembler", team="cogs").station_cfg(),
-                "junction": JunctionConfig(map_name="charger", team="clips").station_cfg(),
+                "junction": JunctionConfig(
+                    map_name="charger", team="cogs", aoe_range=self.junction_aoe_range
+                ).station_cfg(),
                 "chest": CogsGuardChestConfig().station_cfg(),
                 **extractor_objects,
                 **gear_objects,
@@ -381,25 +388,52 @@ class CogsGuardMission(Config):
                 "clips": CollectiveConfig(),
             },
             events={
+                "initial_clips": EventConfig(
+                    name="initial_clips",
+                    target_tag=typeTag("junction"),
+                    timesteps=[10],
+                    mutations=[alignTo("clips")],
+                    max_targets=1,
+                ),
                 "cogs_to_neutral": EventConfig(
                     name="cogs_to_neutral",
+                    target_tag=typeTag("junction"),
                     timesteps=periodic(
-                        start=self.clips_scramble_interval,
+                        start=self.clips_scramble_start,
                         period=self.clips_scramble_interval,
                         end=self.max_steps,
                     ),
-                    filters=[NearCollective("clips", radius=self.clips_scramble_radius), BelongsToCollective("cogs")],
-                    mutations=[RemoveAlignment()],
+                    filters=[
+                        isA("junction"),
+                        isNear(
+                            target_tag=typeTag("junction"),
+                            range=self.clips_scramble_radius,
+                            filters=[isAlignedTo("clips")],
+                        ),
+                        isAlignedTo("cogs"),
+                    ],
+                    mutations=[alignTo(None)],
+                    max_targets=1,
                 ),
                 "neutral_to_clips": EventConfig(
                     name="neutral_to_clips",
+                    target_tag=typeTag("junction"),
                     timesteps=periodic(
-                        start=self.clips_align_interval,
+                        start=self.clips_align_start,
                         period=self.clips_align_interval,
                         end=self.max_steps,
                     ),
-                    filters=[NearCollective("clips", radius=self.clips_align_radius), isNeutral()],
-                    mutations=[AlignToCollective("clips")],
+                    filters=[
+                        isA("junction"),
+                        isNear(
+                            target_tag=typeTag("junction"),
+                            range=self.clips_align_radius,
+                            filters=[isAlignedTo("clips")],
+                        ),
+                        isAlignedTo(None),
+                    ],
+                    mutations=[alignTo("clips")],
+                    max_targets=1,
                 ),
             },
         )

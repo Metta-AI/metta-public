@@ -1,0 +1,140 @@
+#ifndef PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_CORE_AOE_TRACKER_HPP_
+#define PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_CORE_AOE_TRACKER_HPP_
+
+#include <memory>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "core/grid_object.hpp"
+#include "handler/handler_config.hpp"
+#include "objects/agent.hpp"
+
+namespace mettagrid {
+
+// Forward declarations
+class Filter;
+class Mutation;
+
+/**
+ * AOESource holds a reference to an AOE source and its processed config.
+ * Used for both fixed (cell-based) and mobile AOE tracking.
+ */
+struct AOESource {
+  GridObject* source;                                // The object emitting this AOE
+  AOEConfig config;                                  // The AOE configuration
+  std::vector<std::unique_ptr<Filter>> filters;      // Instantiated filters
+  std::vector<std::unique_ptr<Mutation>> mutations;  // Instantiated mutations
+
+  AOESource(GridObject* src, const AOEConfig& cfg);
+  ~AOESource();
+
+  // Move-only (due to unique_ptr members)
+  AOESource(AOESource&& other) noexcept;
+  AOESource& operator=(AOESource&& other) noexcept;
+  AOESource(const AOESource&) = delete;
+  AOESource& operator=(const AOESource&) = delete;
+
+  // Try to apply this AOE to a target
+  bool try_apply(GridObject* target);
+
+  // Check if target passes filters (without applying mutations)
+  bool passes_filters(GridObject* target) const;
+
+  // Check if this AOE has presence deltas
+  bool has_presence_deltas() const {
+    return !config.presence_deltas.empty();
+  }
+
+  // Check if this AOE has mutations
+  bool has_mutations() const {
+    return !mutations.empty();
+  }
+
+  // Apply presence deltas to target (multiplier: +1 for enter, -1 for exit)
+  void apply_presence_deltas(GridObject* target, int multiplier);
+};
+
+/**
+ * AOETracker manages both fixed and mobile AOE effects.
+ *
+ * Fixed AOE: Pre-computed cell registration for static sources.
+ *   - Efficient O(1) lookup per target location
+ *   - Used for stationary objects like turrets, healing stations
+ *
+ * Mobile AOE: Source list checked each tick.
+ *   - O(sources × targets) per tick
+ *   - Used for moving objects like agents with auras
+ *
+ * Usage:
+ *   1. Create AOETracker with grid dimensions
+ *   2. Call register_source() when an AOE source is created
+ *   3. Call unregister_source() when an AOE source is removed
+ *   4. Each tick:
+ *      - Call apply_fixed() for each potential target
+ *      - Call apply_mobile() once with the agent list
+ */
+class AOETracker {
+public:
+  AOETracker(GridCoord height, GridCoord width);
+  ~AOETracker() = default;
+
+  // Register an AOE source - routes to fixed or mobile based on config.mobile
+  void register_source(GridObject& source, const AOEConfig& config);
+
+  // Unregister all AOE configs for a source (both fixed and mobile)
+  void unregister_source(GridObject& source);
+
+  // Apply all fixed AOE effects at the target's location
+  void apply_fixed(GridObject& target);
+
+  // Apply all mobile AOE effects (checks all mobile sources against all agents)
+  void apply_mobile(const std::vector<Agent*>& agents);
+
+  // Get number of fixed effect sources at a location (for testing/debugging)
+  size_t fixed_effect_count_at(const GridLocation& loc) const;
+
+  // Get number of mobile sources (for testing/debugging)
+  size_t mobile_source_count() const {
+    return _mobile_sources.size();
+  }
+
+private:
+  // Hash function for GridLocation
+  struct LocationHash {
+    size_t operator()(const GridLocation& loc) const {
+      return std::hash<GridCoord>()(loc.r) ^ (std::hash<GridCoord>()(loc.c) << 16);
+    }
+  };
+
+  // Check if target is within Chebyshev distance of source
+  static bool in_range(const GridLocation& source_loc, const GridLocation& target_loc, int range);
+
+  // Register a fixed AOE (pre-compute affected cells)
+  void register_fixed(GridObject& source, const AOEConfig& config);
+
+  // Register a mobile AOE (add to source list)
+  void register_mobile(GridObject& source, const AOEConfig& config);
+
+  // Unregister fixed AOEs for a source
+  void unregister_fixed(GridObject& source);
+
+  // Unregister mobile AOEs for a source
+  void unregister_mobile(GridObject& source);
+
+  GridCoord _height;
+  GridCoord _width;
+
+  // Fixed AOE: map from cell location to list of sources affecting that cell
+  std::unordered_map<GridLocation, std::vector<std::shared_ptr<AOESource>>, LocationHash> _cell_effects;
+
+  // Fixed AOE: map from source object to its AOE sources (for unregistration)
+  std::unordered_map<GridObject*, std::vector<std::shared_ptr<AOESource>>> _fixed_sources;
+
+  // Mobile AOE: list of (source object, AOE source) pairs
+  std::vector<std::shared_ptr<AOESource>> _mobile_sources;
+};
+
+}  // namespace mettagrid
+
+#endif  // PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_CORE_AOE_TRACKER_HPP_

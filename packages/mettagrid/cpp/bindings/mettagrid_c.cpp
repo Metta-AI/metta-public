@@ -21,7 +21,6 @@
 #include "core/grid_object_factory.hpp"
 #include "handler/handler_bindings.hpp"
 #include "config/observation_features.hpp"
-#include "core/aoe_bindings.hpp"
 #include "core/grid.hpp"
 #include "core/types.hpp"
 #include "objects/agent.hpp"
@@ -71,7 +70,7 @@ MettaGrid::MettaGrid(const GameConfig& game_config, const py::list map, unsigned
   GridCoord width = static_cast<GridCoord>(py::len(map[0]));
 
   _grid = std::make_unique<Grid>(height, width);
-  _aoe_grid = std::make_unique<mettagrid::AOEEffectGrid>(height, width);
+  _aoe_tracker = std::make_unique<mettagrid::AOETracker>(height, width);
   _obs_encoder = std::make_unique<ObservationEncoder>(
       game_config.protocol_details_obs, resource_names, game_config.feature_ids, game_config.token_value_base);
 
@@ -89,9 +88,7 @@ MettaGrid::MettaGrid(const GameConfig& game_config, const py::list map, unsigned
 
   init_action_handlers();
 
-  _init_grid(game_config, map);
-
-  // Initialize collectives from config
+  // Initialize collectives from config BEFORE _init_grid so objects can be aligned during creation
   // IMPORTANT: Sort collective names to ensure consistent ID assignment matching Python
   std::vector<std::string> collective_names;
   for (const auto& [name, _] : game_config.collectives) {
@@ -108,33 +105,11 @@ MettaGrid::MettaGrid(const GameConfig& game_config, const py::list map, unsigned
     collective_id++;
   }
 
-  // Associate alignable objects with their collective based on tags
-  // Tags of the form "collective:name" indicate membership
-  // Only objects that implement Alignable can belong to a collective
-  const std::string collective_tag_prefix = "collective:";
-  for (unsigned int obj_id = 1; obj_id < _grid->objects.size(); obj_id++) {
-    auto obj = _grid->object(obj_id);
-    if (!obj) continue;
+  _init_grid(game_config, map);
 
-    // Try to cast to Alignable - only alignable objects can have a collective
-    Alignable* alignable = dynamic_cast<Alignable*>(obj);
-    if (!alignable) continue;
-
-    // Check for collective tags
-    for (int tag_id : obj->tag_ids) {
-      auto tag_it = game_config.tag_id_map.find(tag_id);
-      if (tag_it != game_config.tag_id_map.end()) {
-        const std::string& tag_name = tag_it->second;
-        if (tag_name.rfind(collective_tag_prefix, 0) == 0) {
-          // Extract collective name from tag
-          std::string collective_name = tag_name.substr(collective_tag_prefix.length());
-          auto collective_it = _collectives_by_name.find(collective_name);
-          if (collective_it != _collectives_by_name.end()) {
-            alignable->setCollective(collective_it->second);
-          }
-        }
-      }
-    }
+  // Initialize event scheduler if events are configured
+  if (!game_config.events.empty()) {
+    _event_scheduler = std::make_unique<mettagrid::EventScheduler>(game_config.events, _collectives_by_name, &_rng);
   }
 
   // Pre-compute goal_obs tokens for each agent
@@ -197,9 +172,23 @@ void MettaGrid::_init_grid(const GameConfig& game_config, const py::list& map) {
       _grid->add_object(created_object);
       _stats->incr("objects." + cell);
 
-      // Register AOE handlers for this object (possibly none)
-      for (const auto& handler : created_object->aoe_handlers()) {
-        _aoe_grid->register_source(*created_object, handler);
+      // Wire up the tag index and register the object
+      created_object->set_tag_index(&_tag_index);
+      _tag_index.register_object(created_object);
+
+      // Register AOE configs for this object (possibly none)
+      for (const auto& aoe_config : created_object->aoe_configs()) {
+        _aoe_tracker->register_source(*created_object, aoe_config);
+      }
+
+      // Set up collective alignment if specified in config
+      if (!object_cfg->collective_name.empty()) {
+        if (Alignable* alignable = dynamic_cast<Alignable*>(created_object)) {
+          auto collective_it = _collectives_by_name.find(object_cfg->collective_name);
+          if (collective_it != _collectives_by_name.end()) {
+            alignable->setCollective(collective_it->second);
+          }
+        }
       }
 
       // Handle agent-specific setup (agent_id and registration)
@@ -498,8 +487,12 @@ void MettaGrid::_step() {
 
   std::fill(_action_success.begin(), _action_success.end(), false);
 
-  // Increment timestep and process events
   current_step++;
+
+  // Process timestep-based events
+  if (_event_scheduler) {
+    _event_scheduler->process_timestep(current_step, _tag_index);
+  }
 
   // Create and shuffle agent indices for randomized action order
   std::vector<size_t> agent_indices(_agents.size());
@@ -553,10 +546,13 @@ void MettaGrid::_step() {
     }
   }
 
-  // Apply AOE effects to all agents at their current location
+  // Apply fixed AOE effects to all agents at their current location
   for (auto* agent : _agents) {
-    _aoe_grid->apply_effects_at(agent->location, *agent);
+    _aoe_tracker->apply_fixed(*agent);
   }
+
+  // Apply mobile AOE effects (sources checked against all agents)
+  _aoe_tracker->apply_mobile(_agents);
 
   // Update held stats for all collectives (tracks how long objects are aligned)
   for (auto& collective : _collectives) {

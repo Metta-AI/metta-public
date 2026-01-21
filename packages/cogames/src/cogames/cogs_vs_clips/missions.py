@@ -9,7 +9,6 @@ from cogames.cogs_vs_clips.variants import (
     EmptyBaseVariant,
     ExtractorHeartTuneVariant,
     HeartChorusVariant,
-    InventoryHeartTuneVariant,
     LonelyHeartVariant,
     PackRatVariant,
     SharedRewardsVariant,
@@ -33,19 +32,6 @@ VibeCheckMission = Mission(
     num_cogs=4,
     variants=[VibeCheckMin2Variant(), ExtractorHeartTuneVariant(hearts=10)],
 )
-
-
-RepairMission = Mission(
-    name="repair",
-    description="Repair disabled stations to restore their functionality.",
-    site=TRAINING_FACILITY,
-    num_cogs=2,
-    variants=[
-        InventoryHeartTuneVariant(hearts=1),
-        ExtractorHeartTuneVariant(hearts=10),
-        LonelyHeartVariant(),
-    ],
-)  # If you get only two hearts you failed.
 
 
 # Easy Hearts: simplified heart crafting and generous limits with extractor hub
@@ -116,7 +102,7 @@ Machina1OpenWorldSharedRewardsMission = Mission(
 # CogsGuard Missions
 
 
-def make_cogsguard_mission(num_agents: int = 10, max_steps: int = 1000) -> CogsGuardMission:
+def make_cogsguard_mission(num_agents: int = 10, max_steps: int = 10000) -> CogsGuardMission:
     """Create a CogsGuard mission with configurable parameters."""
     return CogsGuardMission(
         name="basic",
@@ -130,7 +116,6 @@ def make_cogsguard_mission(num_agents: int = 10, max_steps: int = 1000) -> CogsG
 _CORE_MISSIONS: list[Mission] = [
     HarvestMission,
     VibeCheckMission,
-    RepairMission,
     EasyHeartsTrainingMission,
     EasyHeartsHelloWorldMission,
     HelloWorldOpenWorldMission,

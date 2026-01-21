@@ -3,8 +3,8 @@
 """Test AlignToCollectiveMutation configuration."""
 
 from mettagrid.config.mutation_config import (
-    AlignToCollective,
     AlignToCollectiveMutation,
+    alignTo,
 )
 
 
@@ -18,8 +18,8 @@ class TestAlignToCollectiveMutation:
         assert m.collective == "cogs"
 
     def test_align_to_collective_helper(self):
-        """Test AlignToCollective helper function."""
-        m = AlignToCollective("sprockets")
+        """Test alignTo helper function."""
+        m = alignTo("sprockets")
         assert isinstance(m, AlignToCollectiveMutation)
         assert m.mutation_type == "align_to_collective"
         assert m.collective == "sprockets"

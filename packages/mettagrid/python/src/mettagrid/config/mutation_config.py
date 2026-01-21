@@ -6,7 +6,7 @@ Mutations are the effects that handlers apply when triggered.
 from __future__ import annotations
 
 from enum import StrEnum, auto
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal, Optional, Union
 
 from pydantic import Discriminator, Field, Tag
 
@@ -145,6 +145,42 @@ class StatsMutation(Mutation):
     )
 
 
+class AddTagMutation(Mutation):
+    """Add a tag to an entity.
+
+    This mutation adds a tag to the target entity and automatically updates
+    the TagIndex for efficient tag-based queries.
+
+    Example:
+        AddTagMutation(tag="converted", target=AlignmentEntityTarget.TARGET)
+    """
+
+    mutation_type: Literal["add_tag"] = "add_tag"
+    target: AlignmentEntityTarget = Field(
+        default=AlignmentEntityTarget.TARGET,
+        description="Entity to add tag to (actor or target)",
+    )
+    tag: str = Field(description="Tag name to add")
+
+
+class RemoveTagMutation(Mutation):
+    """Remove a tag from an entity.
+
+    This mutation removes a tag from the target entity and automatically updates
+    the TagIndex for efficient tag-based queries.
+
+    Example:
+        RemoveTagMutation(tag="infected", target=AlignmentEntityTarget.TARGET)
+    """
+
+    mutation_type: Literal["remove_tag"] = "remove_tag"
+    target: AlignmentEntityTarget = Field(
+        default=AlignmentEntityTarget.TARGET,
+        description="Entity to remove tag from (actor or target)",
+    )
+    tag: str = Field(description="Tag name to remove")
+
+
 class AttackMutation(Mutation):
     """Combat mutation with weapon/armor/defense mechanics.
 
@@ -190,6 +226,8 @@ AnyMutation = Annotated[
         Annotated[StatsMutation, Tag("stats")],
         Annotated[FreezeMutation, Tag("freeze")],
         Annotated[ClearInventoryMutation, Tag("clear_inventory")],
+        Annotated[AddTagMutation, Tag("add_tag")],
+        Annotated[RemoveTagMutation, Tag("remove_tag")],
         Annotated[AttackMutation, Tag("attack")],
     ],
     Discriminator("mutation_type"),
@@ -203,17 +241,12 @@ AttackMutation.model_rebuild()
 # Factory functions for creating common mutation configurations
 
 
-def Align() -> AlignmentMutation:
+def align() -> AlignmentMutation:
     """Mutation: align target to actor's collective."""
     return AlignmentMutation(target="target", align_to=AlignTo.ACTOR_COLLECTIVE)
 
 
-def RemoveAlignment() -> AlignmentMutation:
-    """Mutation: remove target's alignment (set collective to none)."""
-    return AlignmentMutation(target="target", align_to=AlignTo.NONE)
-
-
-def Withdraw(resources: dict[str, int]) -> ResourceTransferMutation:
+def withdraw(resources: dict[str, int]) -> ResourceTransferMutation:
     """Mutation: transfer resources from target to actor.
 
     Args:
@@ -222,7 +255,7 @@ def Withdraw(resources: dict[str, int]) -> ResourceTransferMutation:
     return ResourceTransferMutation(from_target=EntityTarget.TARGET, to_target=EntityTarget.ACTOR, resources=resources)
 
 
-def Deposit(resources: dict[str, int]) -> ResourceTransferMutation:
+def deposit(resources: dict[str, int]) -> ResourceTransferMutation:
     """Mutation: transfer resources from actor to target.
 
     Args:
@@ -231,7 +264,7 @@ def Deposit(resources: dict[str, int]) -> ResourceTransferMutation:
     return ResourceTransferMutation(from_target=EntityTarget.ACTOR, to_target=EntityTarget.TARGET, resources=resources)
 
 
-def CollectiveDeposit(resources: dict[str, int]) -> ResourceTransferMutation:
+def collectiveDeposit(resources: dict[str, int]) -> ResourceTransferMutation:
     """Mutation: transfer resources from actor to actor's collective.
 
     Args:
@@ -242,7 +275,7 @@ def CollectiveDeposit(resources: dict[str, int]) -> ResourceTransferMutation:
     )
 
 
-def CollectiveWithdraw(resources: dict[str, int]) -> ResourceTransferMutation:
+def collectiveWithdraw(resources: dict[str, int]) -> ResourceTransferMutation:
     """Mutation: transfer resources from actor's collective to actor.
 
     Args:
@@ -253,7 +286,7 @@ def CollectiveWithdraw(resources: dict[str, int]) -> ResourceTransferMutation:
     )
 
 
-def UpdateTarget(deltas: dict[str, int]) -> ResourceDeltaMutation:
+def updateTarget(deltas: dict[str, int]) -> ResourceDeltaMutation:
     """Mutation: apply resource deltas to target.
 
     Args:
@@ -262,7 +295,7 @@ def UpdateTarget(deltas: dict[str, int]) -> ResourceDeltaMutation:
     return ResourceDeltaMutation(target=EntityTarget.TARGET, deltas=deltas)
 
 
-def UpdateActor(deltas: dict[str, int]) -> ResourceDeltaMutation:
+def updateActor(deltas: dict[str, int]) -> ResourceDeltaMutation:
     """Mutation: apply resource deltas to actor.
 
     Args:
@@ -271,7 +304,7 @@ def UpdateActor(deltas: dict[str, int]) -> ResourceDeltaMutation:
     return ResourceDeltaMutation(target=EntityTarget.ACTOR, deltas=deltas)
 
 
-def TargetCollectiveUpdate(deltas: dict[str, int]) -> ResourceDeltaMutation:
+def targetCollectiveUpdate(deltas: dict[str, int]) -> ResourceDeltaMutation:
     """Mutation: apply resource deltas to target's collective.
 
     Args:
@@ -280,7 +313,7 @@ def TargetCollectiveUpdate(deltas: dict[str, int]) -> ResourceDeltaMutation:
     return ResourceDeltaMutation(target=EntityTarget.TARGET_COLLECTIVE, deltas=deltas)
 
 
-def ActorCollectiveUpdate(deltas: dict[str, int]) -> ResourceDeltaMutation:
+def actorCollectiveUpdate(deltas: dict[str, int]) -> ResourceDeltaMutation:
     """Mutation: apply resource deltas to actor's collective.
 
     Args:
@@ -289,16 +322,18 @@ def ActorCollectiveUpdate(deltas: dict[str, int]) -> ResourceDeltaMutation:
     return ResourceDeltaMutation(target=EntityTarget.ACTOR_COLLECTIVE, deltas=deltas)
 
 
-def AlignToCollective(collective: str) -> AlignToCollectiveMutation:
-    """Mutation: align target to a specific collective by name.
+def alignTo(collective: Optional[str]) -> AlignToCollectiveMutation | AlignmentMutation:
+    """Mutation: align target to a specific collective, or remove alignment.
 
     Args:
-        collective: Name of the collective to align target to.
+        collective: Name of the collective to align target to, or None to remove alignment.
     """
+    if collective is None:
+        return AlignmentMutation(target="target", align_to=AlignTo.NONE)
     return AlignToCollectiveMutation(collective=collective)
 
 
-def LogStat(stat: str, delta: int = 1, target: StatsTarget = StatsTarget.COLLECTIVE) -> StatsMutation:
+def logStat(stat: str, delta: int = 1, target: StatsTarget = StatsTarget.COLLECTIVE) -> StatsMutation:
     """Mutation: log a stat with a specified delta.
 
     Args:
@@ -307,3 +342,29 @@ def LogStat(stat: str, delta: int = 1, target: StatsTarget = StatsTarget.COLLECT
         target: Which stats tracker to log to (game, agent, or collective). Defaults to COLLECTIVE.
     """
     return StatsMutation(stat=stat, delta=delta, target=target)
+
+
+def addTag(tag: str, target: AlignmentEntityTarget = AlignmentEntityTarget.TARGET) -> AddTagMutation:
+    """Mutation: add a tag to an entity.
+
+    This mutation adds a tag to the entity and updates the TagIndex for efficient
+    tag-based queries.
+
+    Args:
+        tag: Tag name to add.
+        target: Entity to add tag to (actor or target). Defaults to TARGET.
+    """
+    return AddTagMutation(tag=tag, target=target)
+
+
+def removeTag(tag: str, target: AlignmentEntityTarget = AlignmentEntityTarget.TARGET) -> RemoveTagMutation:
+    """Mutation: remove a tag from an entity.
+
+    This mutation removes a tag from the entity and updates the TagIndex for efficient
+    tag-based queries.
+
+    Args:
+        tag: Tag name to remove.
+        target: Entity to remove tag from (actor or target). Defaults to TARGET.
+    """
+    return RemoveTagMutation(tag=tag, target=target)

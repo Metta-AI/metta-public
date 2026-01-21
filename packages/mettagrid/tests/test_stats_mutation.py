@@ -4,7 +4,7 @@
 
 import pytest
 
-from mettagrid.config.mutation_config import LogStat, StatsMutation, StatsTarget
+from mettagrid.config.mutation_config import StatsMutation, StatsTarget, logStat
 
 
 class TestStatsMutation:
@@ -18,16 +18,16 @@ class TestStatsMutation:
         assert m.delta == 1
 
     def test_log_stat_helper(self):
-        """Test LogStat helper function."""
-        m = LogStat("event.fired", delta=5)
+        """Test logStat helper function."""
+        m = logStat("event.fired", delta=5)
         assert isinstance(m, StatsMutation)
         assert m.mutation_type == "stats"
         assert m.stat == "event.fired"
         assert m.delta == 5
 
     def test_log_stat_helper_default_delta(self):
-        """Test LogStat helper with default delta."""
-        m = LogStat("event.count")
+        """Test logStat helper with default delta."""
+        m = logStat("event.count")
         assert m.mutation_type == "stats"
         assert m.stat == "event.count"
         assert m.delta == 1
@@ -89,22 +89,22 @@ class TestStatsTarget:
 
 
 class TestLogStatHelper:
-    """Tests for LogStat helper function with target parameter."""
+    """Tests for logStat helper function with target parameter."""
 
     def test_log_stat_default_target(self):
-        """LogStat should default to COLLECTIVE target."""
-        m = LogStat("event.fired")
+        """logStat should default to COLLECTIVE target."""
+        m = logStat("event.fired")
         assert m.target == StatsTarget.COLLECTIVE
 
     def test_log_stat_with_game_target(self):
-        """LogStat should accept GAME target."""
-        m = LogStat("event.fired", target=StatsTarget.GAME)
+        """logStat should accept GAME target."""
+        m = logStat("event.fired", target=StatsTarget.GAME)
         assert m.target == StatsTarget.GAME
         assert m.stat == "event.fired"
 
     def test_log_stat_with_agent_target(self):
-        """LogStat should accept AGENT target."""
-        m = LogStat("event.fired", delta=5, target=StatsTarget.AGENT)
+        """logStat should accept AGENT target."""
+        m = logStat("event.fired", delta=5, target=StatsTarget.AGENT)
         assert m.target == StatsTarget.AGENT
         assert m.delta == 5
 
@@ -117,8 +117,8 @@ class TestLogStatHelper:
         ],
     )
     def test_log_stat_all_targets(self, target):
-        """LogStat should work with all target types."""
-        m = LogStat("event.test", delta=1, target=target)
+        """logStat should work with all target types."""
+        m = logStat("event.test", delta=1, target=target)
         assert m.target == target
         # Verify serialization round-trip
         restored = StatsMutation.model_validate_json(m.model_dump_json())

@@ -211,12 +211,16 @@ class TestTags:
         # Both agent and wall have "shared_tag"
         # Agent has ["mobile", "shared_tag"]
         # Wall has ["solid", "shared_tag"]
-        # Sorted all unique tags: ["mobile", "shared_tag", "solid"]
-        # Expected IDs: mobile=0, shared_tag=1, solid=2
-        shared_tag_id = 1  # "shared_tag" should be ID 1
+        # Default agent has ["agent"]
+        # Sorted all unique tags: ["agent", "mobile", "shared_tag", "solid"]
+        # Get the actual shared_tag_id from id_map
+        id_map = sim.config.game.id_map()
+        tag_names = id_map.tag_names()
+        tag_name_to_id = {name: idx for idx, name in enumerate(tag_names)}
+        shared_tag_id = tag_name_to_id["shared_tag"]
 
         # Get tag feature ID from environment
-        tag_feature_id = sim.config.game.id_map().feature_id("tag")
+        tag_feature_id = id_map.feature_id("tag")
 
         # Find wall and agent locations
         wall_locations = _positions_with_char(sim, "#")
@@ -279,8 +283,8 @@ class TestTags:
             if token[0] in wall_locations and token[1] == tag_feature_id:
                 tag_ids_found.add(token[2])  # token[2] contains the tag ID
 
-        # Should find all 10 tags (IDs 0-9 for sorted tags)
-        assert len(tag_ids_found) == 10, f"Should find all 10 tags, found {len(tag_ids_found)}"
+        # Should find all 11 tags (10 custom + 1 auto-added type:wall)
+        assert len(tag_ids_found) == 11, f"Should find all 11 tags, found {len(tag_ids_found)}"
 
     def test_tag_id_mapping(self):
         """Test that tag names are consistently mapped to IDs."""
@@ -356,13 +360,12 @@ class TestTags:
 
         # Both should have the same tag IDs (sorted mapping)
         assert tags1 == tags2, f"Tag IDs should be consistent: {tags1} vs {tags2}"
-        # Should have exactly 2 tag IDs (alpha and beta)
-        assert len(tags1) == 2, f"Should have 2 tag IDs, got {len(tags1)}"
-        # Tag IDs should be consecutive starting from 0
-        # "alpha" < "beta" alphabetically, so alpha=0, beta=1
-        assert tags1 == {alpha_tag_value, beta_tag_value}, (
-            f"Expected tag IDs {{alpha_tag_value, beta_tag_value}}, got {tags1}"
-        )
+        # Should have exactly 3 tag IDs (alpha, beta, and auto-added type:wall)
+        assert len(tags1) == 3, f"Should have 3 tag IDs, got {len(tags1)}"
+        # Tag IDs should include alpha and beta
+        # "alpha" < "beta" < "type:wall" alphabetically
+        assert alpha_tag_value in tags1, f"Expected alpha tag in {tags1}"
+        assert beta_tag_value in tags1, f"Expected beta tag in {tags1}"
 
     def test_assembler_with_tags(self):
         """Test that assembler objects can have tags."""
@@ -475,9 +478,10 @@ def test_tag_id_bounds():
     # Convert and verify tag IDs start at 0
     cpp_config = convert_to_cpp_game_config(game_config)
 
-    # Tag IDs should be: alpha=0, beta=1, delta=2, epsilon=3, gamma=4
+    # Tag IDs should include "agent" and "type:agent" from default agent config plus the explicit tags:
+    # agent=0, alpha=1, beta=2, delta=3, epsilon=4, gamma=5, type:agent=6
     tag_id_map = cpp_config.tag_id_map
-    assert len(tag_id_map) == 5
+    assert len(tag_id_map) == 7  # 5 explicit + "agent" + auto-added "type:agent"
 
     # Check that tag IDs start at 0
     min_tag_id = min(tag_id_map.keys())
@@ -545,15 +549,17 @@ def test_team_tag_consistency_success():
     # Should succeed
     cpp_config = convert_to_cpp_game_config(game_config)
 
-    # Verify tag mapping is correct
+    # Verify tag mapping is correct - includes "agent" and auto-added "type:agent" from default agent config
     tag_id_map = cpp_config.tag_id_map
-    assert len(tag_id_map) == 4  # alpha, beta, delta, gamma (sorted)
+    assert len(tag_id_map) == 6  # agent, alpha, beta, delta, gamma, type:agent (sorted)
 
-    # Verify tags are assigned correctly (alpha=0, beta=1, delta=2, gamma=3)
-    assert tag_id_map[0] == "alpha"
-    assert tag_id_map[1] == "beta"
-    assert tag_id_map[2] == "delta"
-    assert tag_id_map[3] == "gamma"
+    # Verify tags are assigned correctly (agent=0, alpha=1, beta=2, delta=3, gamma=4, type:agent=5)
+    assert tag_id_map[0] == "agent"
+    assert tag_id_map[1] == "alpha"
+    assert tag_id_map[2] == "beta"
+    assert tag_id_map[3] == "delta"
+    assert tag_id_map[4] == "gamma"
+    assert tag_id_map[5] == "type:agent"
 
 
 def test_empty_tags_allowed():
@@ -569,9 +575,11 @@ def test_empty_tags_allowed():
     # Should succeed
     cpp_config = convert_to_cpp_game_config(game_config)
 
-    # Verify no tags in mapping
+    # Verify "agent" and auto-added "type:agent" tags are in mapping
     tag_id_map = cpp_config.tag_id_map
-    assert len(tag_id_map) == 0
+    assert len(tag_id_map) == 2  # "agent" + auto-added "type:agent"
+    assert tag_id_map[0] == "agent"
+    assert tag_id_map[1] == "type:agent"
 
 
 def test_default_agent_tags_preserved():
@@ -617,10 +625,11 @@ def test_default_agent_tags_preserved():
         # Find tag IDs in observation
         agent_tag_ids = {token[2] for token in agent_obs if token[1] == tag_feature_id}
 
-        # Each default agent should have 2 tags (default_tag1, default_tag2)
-        assert len(agent_tag_ids) == 2, f"Default agent {agent_idx} should have 2 tags, found {len(agent_tag_ids)}"
-        # Tag IDs should be 0 and 1 (alphabetically sorted: default_tag1=0, default_tag2=1)
-        assert agent_tag_ids == {0, 1}, f"Default agent {agent_idx} should have tag IDs {{0, 1}}, got {agent_tag_ids}"
+        # Each default agent should have 3 tags (default_tag1, default_tag2, type:agent)
+        assert len(agent_tag_ids) == 3, f"Default agent {agent_idx} should have 3 tags, found {len(agent_tag_ids)}"
+        # Tag IDs should be 0, 1, and 2 (alphabetically sorted)
+        expected = {0, 1, 2}
+        assert agent_tag_ids == expected, f"Agent {agent_idx} expected {expected}, got {agent_tag_ids}"
 
 
 def test_default_agent_tags_in_cpp_config():
@@ -635,13 +644,14 @@ def test_default_agent_tags_in_cpp_config():
     # Convert to cpp config
     cpp_config = convert_to_cpp_game_config(game_config)
 
-    # Verify tag mapping includes the default agent tags
+    # Verify tag mapping includes the default agent tags plus auto-added type:agent
     tag_id_map = cpp_config.tag_id_map
-    assert len(tag_id_map) == 2, f"Should have 2 tags in mapping, got {len(tag_id_map)}"
+    assert len(tag_id_map) == 3, f"Should have 3 tags in mapping, got {len(tag_id_map)}"
 
-    # Tags should be sorted alphabetically: hero=0, player=1
+    # Tags should be sorted alphabetically: hero=0, player=1, type:agent=2
     assert tag_id_map[0] == "hero", f"Tag ID 0 should be 'hero', got {tag_id_map[0]}"
     assert tag_id_map[1] == "player", f"Tag ID 1 should be 'player', got {tag_id_map[1]}"
+    assert tag_id_map[2] == "type:agent", f"Tag ID 2 should be 'type:agent', got {tag_id_map[2]}"
 
 
 def test_tag_mapping_in_id_map():
@@ -689,10 +699,23 @@ def test_tag_mapping_in_id_map():
     tag_values = id_map.tag_names()
     assert isinstance(tag_values, list), "tag values should be a list of tag names"
 
-    # All unique tags sorted: ["blocking", "industrial", "machine", "mobile", "player", "solid"]
-    # IDs correspond to list indices (0-5)
-    expected_tags = ["blocking", "default_agent", "industrial", "machine", "mobile", "player", "solid"]
-    assert len(tag_values) == len(expected_tags), f"Should have {len(expected_tags)} tags, got {len(tag_values)}"
+    # All unique tags sorted (includes auto-added type:* tags for each object type)
+    # Agents get "type:agent" auto-added, walls get "type:wall", assemblers get "type:assembler"
+    expected_tags = [
+        "blocking",
+        "default_agent",
+        "industrial",
+        "machine",
+        "mobile",
+        "player",
+        "solid",
+        "type:agent",
+        "type:assembler",
+        "type:wall",
+    ]
+    assert len(tag_values) == len(expected_tags), (
+        f"Should have {len(expected_tags)} tags, got {len(tag_values)}: {tag_values}"
+    )
 
     # Verify tags are sorted alphabetically with correct IDs (indices)
     for i, expected_tag in enumerate(expected_tags):
@@ -733,7 +756,7 @@ def test_tag_mapping_empty_tags():
     tag_feature_id = id_map.feature_id("tag")
     assert tag_feature_id is not None
 
-    # Now expect mapping to include the default 'wall' tag
+    # Now expect mapping to include the auto-added 'type:wall' tag
     tag_values = id_map.tag_names()
     assert isinstance(tag_values, list)
-    assert "wall" in tag_values, f"Expected default 'wall' tag. Got {tag_values}"
+    assert "type:wall" in tag_values, f"Expected auto-added 'type:wall' tag. Got {tag_values}"

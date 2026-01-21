@@ -11,6 +11,7 @@ from mettagrid.config.mettagrid_config import (
     MettaGridConfig,
     MoveActionConfig,
     NoopActionConfig,
+    ObsConfig,
     ProtocolConfig,
     ResourceLimitsConfig,
     WallConfig,
@@ -35,15 +36,11 @@ class TestCollectiveConfig:
         assert cfg.name == "shared_storage"
         assert cfg.inventory.initial["gold"] == 100
 
-    def test_collective_tag_auto_added(self):
-        """Test that collective field adds the collective tag automatically."""
+    def test_collective_field_does_not_add_tag(self):
+        """Test that collective field does not automatically add a collective tag."""
         cfg = WallConfig(name="my_wall", collective="shared")
-        assert "collective:shared" in cfg.tags
-
-    def test_collective_tag_not_duplicated(self):
-        """Test that collective tag is not duplicated if already present."""
-        cfg = WallConfig(name="my_wall", tags=["collective:shared"], collective="shared")
-        assert cfg.tags.count("collective:shared") == 1
+        # collective: tags are no longer auto-generated
+        assert "collective:shared" not in cfg.tags
 
     def test_game_config_with_collectives(self):
         """Test that GameConfig accepts collectives dict."""
@@ -135,8 +132,8 @@ class TestCollectiveIntegration:
             )
         )
 
-        # Verify collective tag was added to chest
-        assert "collective:team_vault" in cfg.game.objects["chest"].tags
+        # Verify collective field is set (tags are no longer auto-generated)
+        assert cfg.game.objects["chest"].collective == "team_vault"
 
         # Create simulation - this verifies the C++ side accepts our config
         sim = Simulation(cfg)
@@ -197,49 +194,75 @@ class TestCollectiveIntegration:
             )
         )
 
-        # Verify collective tag was added to assembler
-        assert "collective:factory_storage" in cfg.game.objects["smelter"].tags
+        # Verify collective field is set (tags are no longer auto-generated)
+        assert cfg.game.objects["smelter"].collective == "factory_storage"
 
         # Create simulation
         sim = Simulation(cfg)
         assert sim is not None
 
 
-class TestCollectiveTagMapping:
-    """Test that collective tags are properly mapped in the tag system."""
+class TestCollectiveFieldMapping:
+    """Test that collective field is properly passed to C++."""
 
-    def test_collective_tag_in_tag_map(self):
-        """Test that collective tags appear in the tag_id_map."""
-        game_config = GameConfig(
-            num_agents=1,
-            resource_names=["gold"],
-            collectives={"vault": CollectiveConfig(inventory=InventoryConfig())},
-            objects={
-                "wall": WallConfig(collective="vault"),
-            },
+    def test_collective_field_creates_alignment(self):
+        """Test that collective field creates object alignment at simulation start."""
+        cfg = MettaGridConfig(
+            game=GameConfig(
+                num_agents=1,
+                obs=ObsConfig(width=5, height=5, num_tokens=100),
+                max_steps=100,
+                actions=ActionsConfig(noop=NoopActionConfig()),
+                resource_names=["gold"],
+                collectives={"vault": CollectiveConfig(inventory=InventoryConfig())},
+                objects={"wall": WallConfig(collective="vault")},
+                map_builder=AsciiMapBuilder.Config(
+                    map_data=[["@", "#"]],
+                    char_to_map_name=DEFAULT_CHAR_TO_NAME,
+                ),
+            )
         )
 
-        cpp_config = convert_to_cpp_game_config(game_config)
+        sim = Simulation(cfg)
+        objects = sim.grid_objects()
 
-        # Check that collective:vault tag is in the tag_id_map
-        tag_names = list(cpp_config.tag_id_map.values())
-        assert "collective:vault" in tag_names
+        # Find the wall and check its collective
+        wall = next((obj for obj in objects.values() if obj.get("type_name") == "wall"), None)
+        assert wall is not None, "Should have a wall"
+        assert wall.get("collective_name") == "vault", "Wall should be aligned to vault collective"
 
     def test_multiple_objects_same_collective(self):
-        """Test that multiple objects can share the same collective tag."""
-        game_config = GameConfig(
-            num_agents=1,
-            resource_names=["gold"],
-            collectives={"shared": CollectiveConfig(inventory=InventoryConfig())},
-            objects={
-                "wall1": WallConfig(name="wall1", collective="shared"),
-                "wall2": WallConfig(name="wall2", collective="shared"),
-            },
+        """Test that multiple objects can share the same collective."""
+        cfg = MettaGridConfig(
+            game=GameConfig(
+                num_agents=1,
+                obs=ObsConfig(width=5, height=5, num_tokens=100),
+                max_steps=100,
+                actions=ActionsConfig(noop=NoopActionConfig()),
+                resource_names=["gold"],
+                collectives={"shared": CollectiveConfig(inventory=InventoryConfig())},
+                objects={
+                    "wall1": WallConfig(name="wall1", collective="shared"),
+                    "wall2": WallConfig(name="wall2", collective="shared"),
+                },
+                map_builder=AsciiMapBuilder.Config(
+                    map_data=[
+                        ["@", "."],
+                        ["A", "B"],
+                    ],
+                    char_to_map_name={**DEFAULT_CHAR_TO_NAME, "A": "wall1", "B": "wall2"},
+                ),
+            )
         )
 
-        cpp_config = convert_to_cpp_game_config(game_config)
+        sim = Simulation(cfg)
+        objects = sim.grid_objects()
 
-        # Both walls should have the same collective tag
-        # The tag should appear only once in the map
-        tag_names = list(cpp_config.tag_id_map.values())
-        assert tag_names.count("collective:shared") == 1
+        # Both walls should be aligned to the same collective
+        wall1 = next((obj for obj in objects.values() if obj.get("type_name") == "wall1"), None)
+        wall2 = next((obj for obj in objects.values() if obj.get("type_name") == "wall2"), None)
+
+        assert wall1 is not None, "Should have wall1"
+        assert wall2 is not None, "Should have wall2"
+        assert wall1.get("collective_name") == "shared", "Wall1 should be aligned to shared collective"
+        assert wall2.get("collective_name") == "shared", "Wall2 should be aligned to shared collective"

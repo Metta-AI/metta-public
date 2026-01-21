@@ -14,6 +14,7 @@ from mettagrid.mettagrid_c import ActionConfig as CppActionConfig
 from mettagrid.mettagrid_c import AgentConfig as CppAgentConfig
 from mettagrid.mettagrid_c import AlignmentCondition as CppAlignmentCondition
 from mettagrid.mettagrid_c import AlignmentFilterConfig as CppAlignmentFilterConfig
+from mettagrid.mettagrid_c import AOEConfig as CppAOEConfig
 from mettagrid.mettagrid_c import AssemblerConfig as CppAssemblerConfig
 from mettagrid.mettagrid_c import AttackActionConfig as CppAttackActionConfig
 from mettagrid.mettagrid_c import AttackOutcome as CppAttackOutcome
@@ -21,7 +22,7 @@ from mettagrid.mettagrid_c import ChangeVibeActionConfig as CppChangeVibeActionC
 from mettagrid.mettagrid_c import ChestConfig as CppChestConfig
 from mettagrid.mettagrid_c import CollectiveConfig as CppCollectiveConfig
 from mettagrid.mettagrid_c import CollectiveFilterConfig as CppCollectiveFilterConfig
-from mettagrid.mettagrid_c import EntityRef as CppEntityRef
+from mettagrid.mettagrid_c import EventConfig as CppEventConfig
 from mettagrid.mettagrid_c import GameConfig as CppGameConfig
 from mettagrid.mettagrid_c import GlobalObsConfig as CppGlobalObsConfig
 from mettagrid.mettagrid_c import GridObjectConfig as CppGridObjectConfig
@@ -29,11 +30,11 @@ from mettagrid.mettagrid_c import HandlerConfig as CppHandlerConfig
 from mettagrid.mettagrid_c import InventoryConfig as CppInventoryConfig
 from mettagrid.mettagrid_c import LimitDef as CppLimitDef
 from mettagrid.mettagrid_c import MoveActionConfig as CppMoveActionConfig
-from mettagrid.mettagrid_c import NearCollectiveFilterConfig as CppNearCollectiveFilterConfig
+from mettagrid.mettagrid_c import NearFilterConfig as CppNearFilterConfig
 from mettagrid.mettagrid_c import ObjectTypeFilterConfig as CppObjectTypeFilterConfig
 from mettagrid.mettagrid_c import Protocol as CppProtocol
-from mettagrid.mettagrid_c import ResourceDeltaMutationConfig as CppResourceDeltaMutationConfig
 from mettagrid.mettagrid_c import ResourceFilterConfig as CppResourceFilterConfig
+from mettagrid.mettagrid_c import TagFilterConfig as CppTagFilterConfig
 from mettagrid.mettagrid_c import TransferActionConfig as CppTransferActionConfig
 from mettagrid.mettagrid_c import VibeFilterConfig as CppVibeFilterConfig
 from mettagrid.mettagrid_c import VibeTransferEffect as CppVibeTransferEffect
@@ -47,12 +48,18 @@ def _convert_alignment_condition(alignment) -> CppAlignmentCondition:
         AlignmentCondition.UNALIGNED: CppAlignmentCondition.unaligned,
         AlignmentCondition.SAME_COLLECTIVE: CppAlignmentCondition.same_collective,
         AlignmentCondition.DIFFERENT_COLLECTIVE: CppAlignmentCondition.different_collective,
+        AlignmentCondition.NOT_SAME_COLLECTIVE: CppAlignmentCondition.not_same_collective,
     }
     return mapping.get(alignment, CppAlignmentCondition.same_collective)
 
 
 def _convert_handlers(
-    handlers_dict, resource_name_to_id, limit_name_to_resource_ids, vibe_name_to_id, collective_name_to_id=None
+    handlers_dict,
+    resource_name_to_id,
+    limit_name_to_resource_ids,
+    vibe_name_to_id,
+    collective_name_to_id=None,
+    tag_name_to_id=None,
 ):
     """Convert Python Handler dict to C++ HandlerConfig list.
 
@@ -62,17 +69,20 @@ def _convert_handlers(
         limit_name_to_resource_ids: Dict mapping limit names to lists of resource IDs
         vibe_name_to_id: Dict mapping vibe names to IDs
         collective_name_to_id: Dict mapping collective names to IDs
+        tag_name_to_id: Dict mapping tag names to IDs
 
     Returns:
         List of CppHandlerConfig objects
     """
     if collective_name_to_id is None:
         collective_name_to_id = {}
+    if tag_name_to_id is None:
+        tag_name_to_id = {}
     cpp_handlers = []
 
     for handler_name, handler in handlers_dict.items():
         cpp_handler = CppHandlerConfig(handler_name)
-        cpp_handler.radius = handler.radius
+        cpp_handler.range = handler.radius
 
         # Convert filters
         for filter_config in handler.filters:
@@ -80,6 +90,7 @@ def _convert_handlers(
 
             if filter_type == "alignment":
                 cpp_filter = CppAlignmentFilterConfig()
+                cpp_filter.entity = convert_entity_ref(filter_config.target)
                 cpp_filter.condition = _convert_alignment_condition(filter_config.alignment)
                 cpp_handler.add_alignment_filter(cpp_filter)
 
@@ -100,36 +111,68 @@ def _convert_handlers(
                     cpp_filter.vibe_id = vibe_name_to_id[filter_config.vibe]
                     cpp_handler.add_vibe_filter(cpp_filter)
 
-            elif filter_type == "object_type":
-                # Object type filter uses tag name to filter by object type
-                # We need to look up the tag ID from the tag name
-                tag_name = filter_config.tag
-                # Tags are stored by name, look up in tags list (if available)
-                # For now, we'll pass the tag string hash as an ID
-                # This will need to be reconciled with actual tag IDs at runtime
-                cpp_filter = CppObjectTypeFilterConfig()
+            elif filter_type == "tag":
+                # Tag filter uses name:value format to filter by tag
+                tag_name = f"{filter_config.name}:{filter_config.value}"
+                cpp_filter = CppTagFilterConfig()
                 cpp_filter.entity = convert_entity_ref(filter_config.target)
-                # Use hash of tag name as ID (this is a placeholder - actual implementation
-                # should use proper tag name to ID mapping)
-                cpp_filter.tag_id = hash(tag_name) % (2**31)
-                cpp_handler.add_object_type_filter(cpp_filter)
+                # Look up proper tag ID, fall back to hash if not found
+                if tag_name in tag_name_to_id:
+                    cpp_filter.tag_id = tag_name_to_id[tag_name]
+                else:
+                    cpp_filter.tag_id = hash(tag_name) % (2**31)
+                cpp_handler.add_tag_filter(cpp_filter)
 
-            elif filter_type == "collective":
-                # Collective filter checks if target belongs to a specific collective
-                collective_name = filter_config.collective
-                if collective_name in collective_name_to_id:
-                    cpp_filter = CppCollectiveFilterConfig()
-                    cpp_filter.entity = convert_entity_ref(filter_config.target)
-                    cpp_filter.collective_id = collective_name_to_id[collective_name]
-                    cpp_handler.add_collective_filter(cpp_filter)
-
-            elif filter_type == "near_collective":
-                # Near collective filter checks if target is NOT aligned to collective but near it
-                cpp_filter = CppNearCollectiveFilterConfig()
+            elif filter_type == "near":
+                # Near filter checks if target is near objects matching inner filters
+                cpp_filter = CppNearFilterConfig()
                 cpp_filter.entity = convert_entity_ref(filter_config.target)
-                cpp_filter.collective = filter_config.collective
-                cpp_filter.radius = filter_config.radius
-                cpp_handler.add_near_collective_filter(cpp_filter)
+                # Convert target_tag to tag ID
+                if filter_config.target_tag and filter_config.target_tag in tag_name_to_id:
+                    cpp_filter.target_tag = tag_name_to_id[filter_config.target_tag]
+                else:
+                    cpp_filter.target_tag = hash(filter_config.target_tag) % (2**31) if filter_config.target_tag else 0
+                cpp_filter.range = filter_config.range
+                # Add inner filters
+                for inner_filter in filter_config.inner_filters:
+                    inner_type = getattr(inner_filter, "filter_type", None)
+                    if inner_type == "alignment":
+                        inner_cpp = CppAlignmentFilterConfig()
+                        inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                        inner_cpp.condition = _convert_alignment_condition(inner_filter.alignment)
+                        cpp_filter.add_alignment_filter(inner_cpp)
+                    elif inner_type == "resource":
+                        for resource_name, min_amount in inner_filter.resources.items():
+                            if resource_name in resource_name_to_id:
+                                inner_cpp = CppResourceFilterConfig()
+                                inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                                inner_cpp.resource_id = resource_name_to_id[resource_name]
+                                inner_cpp.min_amount = min_amount
+                                cpp_filter.add_resource_filter(inner_cpp)
+                    elif inner_type == "vibe":
+                        if inner_filter.vibe in vibe_name_to_id:
+                            inner_cpp = CppVibeFilterConfig()
+                            inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                            inner_cpp.vibe_id = vibe_name_to_id[inner_filter.vibe]
+                            cpp_filter.add_vibe_filter(inner_cpp)
+                    elif inner_type == "tag":
+                        tag_name = f"{inner_filter.name}:{inner_filter.value}"
+                        inner_cpp = CppTagFilterConfig()
+                        inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                        # Look up proper tag ID, fall back to hash if not found
+                        if tag_name in tag_name_to_id:
+                            inner_cpp.tag_id = tag_name_to_id[tag_name]
+                        else:
+                            inner_cpp.tag_id = hash(tag_name) % (2**31)
+                        cpp_filter.add_tag_filter(inner_cpp)
+                    elif inner_type == "collective":
+                        collective_name = inner_filter.collective
+                        if collective_name in collective_name_to_id:
+                            inner_cpp = CppCollectiveFilterConfig()
+                            inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                            inner_cpp.collective_id = collective_name_to_id[collective_name]
+                            cpp_filter.add_collective_filter(inner_cpp)
+                cpp_handler.add_near_filter(cpp_filter)
 
         # Convert mutations using shared utility
         convert_mutations(
@@ -138,6 +181,7 @@ def _convert_handlers(
             resource_name_to_id,
             limit_name_to_resource_ids,
             context=f"handler '{handler_name}'",
+            tag_name_to_id=tag_name_to_id,
         )
 
         cpp_handlers.append(cpp_handler)
@@ -145,24 +189,93 @@ def _convert_handlers(
     return cpp_handlers
 
 
-def _convert_aoes_to_handlers(aoes, resource_name_to_id):
-    """Convert Python AOEEffectConfig list to C++ HandlerConfig list.
+def _convert_handlers_to_aoe_configs(
+    aoe_handlers,
+    resource_name_to_id,
+    limit_name_to_resource_ids,
+    vibe_name_to_id,
+    collective_name_to_id,
+    tag_name_to_id,
+):
+    """Convert aoe_handlers dict (dict[str, Handler]) to C++ AOEConfig list.
 
-    Converts the simplified AOEEffectConfig format (with resource_deltas and filters)
-    into the full Handler format that the C++ AOE system uses.
+    Legacy path for backwards compatibility. Handlers used as AOE default to mobile=False.
 
     Args:
-        aoes: List of AOEEffectConfig from Python
+        aoe_handlers: Dict mapping handler name to Handler config
         resource_name_to_id: Dict mapping resource names to IDs
+        limit_name_to_resource_ids: Dict mapping limit names to lists of resource IDs
+        vibe_name_to_id: Dict mapping vibe names to IDs
+        collective_name_to_id: Dict mapping collective names to IDs
+        tag_name_to_id: Dict mapping tag names to IDs
 
     Returns:
-        List of CppHandlerConfig objects
+        List of CppAOEConfig objects
     """
-    cpp_handlers = []
+    # Convert Handler dict to AOEConfig format then use the standard converter
+    from mettagrid.config.handler_config import AOEConfig
 
-    for idx, aoe in enumerate(aoes):
-        cpp_handler = CppHandlerConfig(f"aoe_{idx}")
-        cpp_handler.radius = aoe.range
+    aoe_configs = []
+    for handler in aoe_handlers.values():
+        aoe_config = AOEConfig(
+            target_tag="type:agent",  # Legacy handlers implicitly targeted agents
+            range=handler.radius,  # Legacy uses 'radius', new uses 'range'
+            mobile=False,  # Legacy handlers are always fixed AOE
+            filters=handler.filters,
+            mutations=handler.mutations,
+        )
+        aoe_configs.append(aoe_config)
+
+    return _convert_aoes_to_aoe_configs(
+        aoe_configs,
+        resource_name_to_id,
+        limit_name_to_resource_ids,
+        vibe_name_to_id,
+        tag_name_to_id,
+        collective_name_to_id,
+    )
+
+
+def _convert_aoes_to_aoe_configs(
+    aoes,
+    resource_name_to_id,
+    limit_name_to_resource_ids,
+    vibe_name_to_id=None,
+    tag_name_to_id=None,
+    collective_name_to_id=None,
+):
+    """Convert Python AOEConfig list to C++ AOEConfig list.
+
+    Args:
+        aoes: List of AOEConfig from Python
+        resource_name_to_id: Dict mapping resource names to IDs
+        limit_name_to_resource_ids: Dict mapping limit names to lists of resource IDs
+        vibe_name_to_id: Dict mapping vibe names to IDs
+        tag_name_to_id: Dict mapping tag names to IDs
+        collective_name_to_id: Dict mapping collective names to IDs
+
+    Returns:
+        List of CppAOEConfig objects
+    """
+    if vibe_name_to_id is None:
+        vibe_name_to_id = {}
+    if tag_name_to_id is None:
+        tag_name_to_id = {}
+    if collective_name_to_id is None:
+        collective_name_to_id = {}
+
+    cpp_aoe_configs = []
+
+    for aoe in aoes:
+        cpp_aoe = CppAOEConfig()
+        # Convert target_tag to tag ID
+        if aoe.target_tag and aoe.target_tag in tag_name_to_id:
+            cpp_aoe.target_tag = tag_name_to_id[aoe.target_tag]
+        else:
+            cpp_aoe.target_tag = hash(aoe.target_tag) % (2**31) if aoe.target_tag else 0
+        cpp_aoe.range = aoe.range
+        cpp_aoe.mobile = aoe.mobile
+        cpp_aoe.effect_self = aoe.effect_self
 
         # Convert filters
         for filter_config in aoe.filters:
@@ -170,21 +283,257 @@ def _convert_aoes_to_handlers(aoes, resource_name_to_id):
 
             if filter_type == "alignment":
                 cpp_filter = CppAlignmentFilterConfig()
+                cpp_filter.entity = convert_entity_ref(filter_config.target)
                 cpp_filter.condition = _convert_alignment_condition(filter_config.alignment)
-                cpp_handler.add_alignment_filter(cpp_filter)
+                cpp_aoe.add_alignment_filter(cpp_filter)
 
-        # Convert resource_deltas to mutations
-        for resource_name, delta in aoe.resource_deltas.items():
-            if resource_name in resource_name_to_id:
-                mutation = CppResourceDeltaMutationConfig()
-                mutation.entity = CppEntityRef.target  # AOE affects target
-                mutation.resource_id = resource_name_to_id[resource_name]
-                mutation.delta = delta
-                cpp_handler.add_resource_delta_mutation(mutation)
+            elif filter_type == "resource":
+                for resource_name, min_amount in filter_config.resources.items():
+                    if resource_name in resource_name_to_id:
+                        cpp_filter = CppResourceFilterConfig()
+                        cpp_filter.entity = convert_entity_ref(filter_config.target)
+                        cpp_filter.resource_id = resource_name_to_id[resource_name]
+                        cpp_filter.min_amount = min_amount
+                        cpp_aoe.add_resource_filter(cpp_filter)
 
-        cpp_handlers.append(cpp_handler)
+            elif filter_type == "vibe":
+                if filter_config.vibe in vibe_name_to_id:
+                    cpp_filter = CppVibeFilterConfig()
+                    cpp_filter.entity = convert_entity_ref(filter_config.target)
+                    cpp_filter.vibe_id = vibe_name_to_id[filter_config.vibe]
+                    cpp_aoe.add_vibe_filter(cpp_filter)
 
-    return cpp_handlers
+            elif filter_type == "tag":
+                tag_name = f"{filter_config.name}:{filter_config.value}"
+                cpp_filter = CppTagFilterConfig()
+                cpp_filter.entity = convert_entity_ref(filter_config.target)
+                if tag_name in tag_name_to_id:
+                    cpp_filter.tag_id = tag_name_to_id[tag_name]
+                else:
+                    cpp_filter.tag_id = hash(tag_name) % (2**31)
+                cpp_aoe.add_tag_filter(cpp_filter)
+
+            elif filter_type == "near":
+                cpp_filter = CppNearFilterConfig()
+                cpp_filter.entity = convert_entity_ref(filter_config.target)
+                # Convert target_tag to tag ID
+                if filter_config.target_tag and filter_config.target_tag in tag_name_to_id:
+                    cpp_filter.target_tag = tag_name_to_id[filter_config.target_tag]
+                else:
+                    cpp_filter.target_tag = hash(filter_config.target_tag) % (2**31) if filter_config.target_tag else 0
+                cpp_filter.range = filter_config.range
+                for inner_filter in filter_config.inner_filters:
+                    inner_type = getattr(inner_filter, "filter_type", None)
+                    if inner_type == "alignment":
+                        inner_cpp = CppAlignmentFilterConfig()
+                        inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                        inner_cpp.condition = _convert_alignment_condition(inner_filter.alignment)
+                        cpp_filter.add_alignment_filter(inner_cpp)
+                    elif inner_type == "resource":
+                        for resource_name, min_amount in inner_filter.resources.items():
+                            if resource_name in resource_name_to_id:
+                                inner_cpp = CppResourceFilterConfig()
+                                inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                                inner_cpp.resource_id = resource_name_to_id[resource_name]
+                                inner_cpp.min_amount = min_amount
+                                cpp_filter.add_resource_filter(inner_cpp)
+                    elif inner_type == "vibe":
+                        if inner_filter.vibe in vibe_name_to_id:
+                            inner_cpp = CppVibeFilterConfig()
+                            inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                            inner_cpp.vibe_id = vibe_name_to_id[inner_filter.vibe]
+                            cpp_filter.add_vibe_filter(inner_cpp)
+                    elif inner_type == "tag":
+                        tag_name = f"{inner_filter.name}:{inner_filter.value}"
+                        inner_cpp = CppTagFilterConfig()
+                        inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                        if tag_name in tag_name_to_id:
+                            inner_cpp.tag_id = tag_name_to_id[tag_name]
+                        else:
+                            inner_cpp.tag_id = hash(tag_name) % (2**31)
+                        cpp_filter.add_tag_filter(inner_cpp)
+                    elif inner_type == "collective":
+                        collective_name = inner_filter.collective
+                        if collective_name in collective_name_to_id:
+                            inner_cpp = CppCollectiveFilterConfig()
+                            inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                            inner_cpp.collective_id = collective_name_to_id[collective_name]
+                            cpp_filter.add_collective_filter(inner_cpp)
+                cpp_aoe.add_near_filter(cpp_filter)
+
+        # Convert mutations
+        convert_mutations(
+            aoe.mutations,
+            cpp_aoe,
+            resource_name_to_id,
+            limit_name_to_resource_ids,
+            context="AOEConfig",
+            tag_name_to_id=tag_name_to_id,
+        )
+
+        cpp_aoe_configs.append(cpp_aoe)
+
+    return cpp_aoe_configs
+
+
+def _convert_events(
+    events_dict,
+    resource_name_to_id,
+    limit_name_to_resource_ids,
+    vibe_name_to_id,
+    collective_name_to_id=None,
+    tag_name_to_id=None,
+):
+    """Convert Python Event dict to C++ EventConfig dict.
+
+    Args:
+        events_dict: Dict mapping event name to EventConfig
+        resource_name_to_id: Dict mapping resource names to IDs
+        limit_name_to_resource_ids: Dict mapping limit names to lists of resource IDs
+        vibe_name_to_id: Dict mapping vibe names to IDs
+        collective_name_to_id: Dict mapping collective names to IDs
+        tag_name_to_id: Dict mapping tag names to IDs
+
+    Returns:
+        Dict mapping event name to CppEventConfig objects
+    """
+    if collective_name_to_id is None:
+        collective_name_to_id = {}
+    if tag_name_to_id is None:
+        tag_name_to_id = {}
+
+    cpp_events = {}
+
+    for event_name, event in events_dict.items():
+        cpp_event = CppEventConfig(event_name)
+        # Convert target_tag to tag ID (-1 means no target_tag filter)
+        if event.target_tag:
+            if event.target_tag not in tag_name_to_id:
+                raise ValueError(
+                    f"Unknown target_tag '{event.target_tag}' in event '{event_name}'. "
+                    f"Available: {sorted(tag_name_to_id.keys())}"
+                )
+            cpp_event.target_tag = tag_name_to_id[event.target_tag]
+        else:
+            cpp_event.target_tag = -1
+        cpp_event.timesteps = list(event.timesteps)
+        # Set max_targets (0 = unlimited if None)
+        cpp_event.max_targets = event.max_targets if event.max_targets is not None else 0
+
+        # Convert filters (same as handlers)
+        for filter_config in event.filters:
+            filter_type = getattr(filter_config, "filter_type", None)
+
+            if filter_type == "alignment":
+                cpp_filter = CppAlignmentFilterConfig()
+                cpp_filter.entity = convert_entity_ref(filter_config.target)
+                cpp_filter.condition = _convert_alignment_condition(filter_config.alignment)
+                cpp_event.add_alignment_filter(cpp_filter)
+
+            elif filter_type == "tag":
+                tag_name = f"{filter_config.name}:{filter_config.value}"
+                cpp_filter = CppTagFilterConfig()
+                cpp_filter.entity = convert_entity_ref(filter_config.target)
+                if tag_name in tag_name_to_id:
+                    cpp_filter.tag_id = tag_name_to_id[tag_name]
+                else:
+                    cpp_filter.tag_id = hash(tag_name) & 0x7FFFFFFF
+                cpp_event.add_tag_filter(cpp_filter)
+
+            elif filter_type == "resource":
+                for resource_name, min_amount in filter_config.resources.items():
+                    if resource_name in resource_name_to_id:
+                        cpp_filter = CppResourceFilterConfig()
+                        cpp_filter.entity = convert_entity_ref(filter_config.target)
+                        cpp_filter.resource_id = resource_name_to_id[resource_name]
+                        cpp_filter.min_amount = min_amount
+                        cpp_event.add_resource_filter(cpp_filter)
+
+            elif filter_type == "vibe":
+                if filter_config.vibe in vibe_name_to_id:
+                    cpp_filter = CppVibeFilterConfig()
+                    cpp_filter.entity = convert_entity_ref(filter_config.target)
+                    cpp_filter.vibe_id = vibe_name_to_id[filter_config.vibe]
+                    cpp_event.add_vibe_filter(cpp_filter)
+
+            elif filter_type == "object_type":
+                tag_name = filter_config.tag
+                if tag_name in tag_name_to_id:
+                    cpp_filter = CppObjectTypeFilterConfig()
+                    cpp_filter.entity = convert_entity_ref(filter_config.target)
+                    cpp_filter.tag_id = tag_name_to_id[tag_name]
+                    cpp_event.add_object_type_filter(cpp_filter)
+
+            elif filter_type == "collective":
+                collective_name = filter_config.collective
+                if collective_name in collective_name_to_id:
+                    cpp_filter = CppCollectiveFilterConfig()
+                    cpp_filter.entity = convert_entity_ref(filter_config.target)
+                    cpp_filter.collective_id = collective_name_to_id[collective_name]
+                    cpp_event.add_collective_filter(cpp_filter)
+
+            elif filter_type == "near":
+                cpp_filter = CppNearFilterConfig()
+                cpp_filter.entity = convert_entity_ref(filter_config.target)
+                # Convert target_tag to tag ID
+                if filter_config.target_tag and filter_config.target_tag in tag_name_to_id:
+                    cpp_filter.target_tag = tag_name_to_id[filter_config.target_tag]
+                else:
+                    cpp_filter.target_tag = hash(filter_config.target_tag) % (2**31) if filter_config.target_tag else 0
+                cpp_filter.range = filter_config.range
+                # Add inner filters
+                for inner_filter in filter_config.inner_filters:
+                    inner_type = getattr(inner_filter, "filter_type", None)
+                    if inner_type == "alignment":
+                        inner_cpp = CppAlignmentFilterConfig()
+                        inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                        inner_cpp.condition = _convert_alignment_condition(inner_filter.alignment)
+                        cpp_filter.add_alignment_filter(inner_cpp)
+                    elif inner_type == "resource":
+                        for resource_name, min_amount in inner_filter.resources.items():
+                            if resource_name in resource_name_to_id:
+                                inner_cpp = CppResourceFilterConfig()
+                                inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                                inner_cpp.resource_id = resource_name_to_id[resource_name]
+                                inner_cpp.min_amount = min_amount
+                                cpp_filter.add_resource_filter(inner_cpp)
+                    elif inner_type == "vibe":
+                        if inner_filter.vibe in vibe_name_to_id:
+                            inner_cpp = CppVibeFilterConfig()
+                            inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                            inner_cpp.vibe_id = vibe_name_to_id[inner_filter.vibe]
+                            cpp_filter.add_vibe_filter(inner_cpp)
+                    elif inner_type == "tag":
+                        tag_name = f"{inner_filter.name}:{inner_filter.value}"
+                        inner_cpp = CppTagFilterConfig()
+                        inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                        if tag_name in tag_name_to_id:
+                            inner_cpp.tag_id = tag_name_to_id[tag_name]
+                        else:
+                            inner_cpp.tag_id = hash(tag_name) % (2**31)
+                        cpp_filter.add_tag_filter(inner_cpp)
+                    elif inner_type == "collective":
+                        collective_name = inner_filter.collective
+                        if collective_name in collective_name_to_id:
+                            inner_cpp = CppCollectiveFilterConfig()
+                            inner_cpp.entity = convert_entity_ref(inner_filter.target)
+                            inner_cpp.collective_id = collective_name_to_id[collective_name]
+                            cpp_filter.add_collective_filter(inner_cpp)
+                cpp_event.add_near_filter(cpp_filter)
+
+        # Convert mutations using shared utility
+        convert_mutations(
+            event.mutations,
+            cpp_event,
+            resource_name_to_id,
+            limit_name_to_resource_ids,
+            context=f"event '{event_name}'",
+            tag_name_to_id=tag_name_to_id,
+        )
+
+        cpp_events[event_name] = cpp_event
+
+    return cpp_events
 
 
 def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
@@ -219,8 +568,7 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
     supported_vibes = game_config.actions.change_vibe.vibes
     vibe_name_to_id = {vibe.name: i for i, vibe in enumerate(supported_vibes)}
 
-    # Set up collective mappings for CollectiveFilter
-    # Collectives are created in order, so the ID is just the index
+    # Set up collective mappings (collectives are created in order, ID is the index)
     collective_names_sorted = sorted(game_config.collectives.keys())
     collective_name_to_id = {name: i for i, name in enumerate(collective_names_sorted)}
 
@@ -251,13 +599,17 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
 
     # Build tag mappings - collect all unique tags from all objects
     # Note: This must happen AFTER default agents are created, so their tags are included
+    # This must match the logic in IdMap.tag_names() exactly to ensure consistent tag IDs
     all_tags = set()
     for obj_config in game_config.objects.values():
         all_tags.update(obj_config.tags)
 
-    # Also collect tags from agents
+    # Also collect tags from agents (both the list and the default agent config)
     for agent_config in game_config.agents:
         all_tags.update(agent_config.tags)
+
+    # Include tags from default agent config to match IdMap.tag_names()
+    all_tags.update(game_config.agent.tags)
 
     tag_id_offset = 0  # Start tag IDs at 0
     sorted_tags = sorted(all_tags)
@@ -382,7 +734,7 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
             group_id=team_id,
             group_name=group_name,
             freeze_duration=agent_props["freeze_duration"],
-            initial_vibe=agent_props["initial_vibe"],
+            initial_vibe=agent_props["vibe"],
             inventory_config=inventory_config,
             stat_rewards=stat_rewards,
             stat_reward_max=stat_reward_max,
@@ -391,6 +743,20 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
             diversity_tracked_resources=diversity_tracked_resources,
         )
         cpp_agent_config.tag_ids = tag_ids
+        # Set collective name if specified
+        if first_agent.collective:
+            cpp_agent_config.collective_name = first_agent.collective
+
+        # Convert agent AOEs (mobile AOEs for agents)
+        if first_agent.aoes:
+            cpp_agent_config.aoe_configs = _convert_aoes_to_aoe_configs(
+                first_agent.aoes,
+                resource_name_to_id,
+                limit_name_to_resource_ids,
+                vibe_name_to_id,
+                tag_name_to_id,
+                collective_name_to_id,
+            )
 
         objects_cpp_params["agent." + group_name] = cpp_agent_config
 
@@ -505,6 +871,9 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
         # Set common GridObjectConfig fields generically
         if cpp_config is not None:
             cpp_config.tag_ids = tag_ids
+            # Set collective name if specified
+            if object_config.collective:
+                cpp_config.collective_name = object_config.collective
 
             # Convert the three handler types
             if object_config.on_use_handlers:
@@ -514,6 +883,7 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
                     limit_name_to_resource_ids,
                     vibe_name_to_id,
                     collective_name_to_id,
+                    tag_name_to_id,
                 )
             if object_config.on_update_handlers:
                 cpp_config.on_update_handlers = _convert_handlers(
@@ -522,24 +892,37 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
                     limit_name_to_resource_ids,
                     vibe_name_to_id,
                     collective_name_to_id,
+                    tag_name_to_id,
                 )
+            # Convert aoe_handlers (legacy Handler dict) to AOEConfig list
+            aoe_configs_list = []
             if object_config.aoe_handlers:
-                cpp_config.aoe_handlers = _convert_handlers(
-                    object_config.aoe_handlers,
-                    resource_name_to_id,
-                    limit_name_to_resource_ids,
-                    vibe_name_to_id,
-                    collective_name_to_id,
+                aoe_configs_list.extend(
+                    _convert_handlers_to_aoe_configs(
+                        object_config.aoe_handlers,
+                        resource_name_to_id,
+                        limit_name_to_resource_ids,
+                        vibe_name_to_id,
+                        collective_name_to_id,
+                        tag_name_to_id,
+                    )
                 )
 
-            # Convert aoes (AOEEffectConfig) to AOE handlers
+            # Convert aoes (AOEConfig list) to C++ AOEConfig list
             if object_config.aoes:
-                aoe_handlers_from_aoes = _convert_aoes_to_handlers(object_config.aoes, resource_name_to_id)
-                # Append to existing aoe_handlers if any
-                if cpp_config.aoe_handlers:
-                    cpp_config.aoe_handlers.extend(aoe_handlers_from_aoes)
-                else:
-                    cpp_config.aoe_handlers = aoe_handlers_from_aoes
+                aoe_configs_list.extend(
+                    _convert_aoes_to_aoe_configs(
+                        object_config.aoes,
+                        resource_name_to_id,
+                        limit_name_to_resource_ids,
+                        vibe_name_to_id,
+                        tag_name_to_id,
+                        collective_name_to_id,
+                    )
+                )
+
+            if aoe_configs_list:
+                cpp_config.aoe_configs = aoe_configs_list
 
             # Key by map_name so map grid (which uses map_name) resolves directly.
             objects_cpp_params[object_config.map_name or object_type] = cpp_config
@@ -552,8 +935,21 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
         del game_cpp_params["params"]
     if "map_builder" in game_cpp_params:
         del game_cpp_params["map_builder"]
+    # Events are converted separately, delete from model_dump output
     if "events" in game_cpp_params:
         del game_cpp_params["events"]
+
+    # Convert events from Python to C++
+    if game_config.events:
+        events_cpp = _convert_events(
+            game_config.events,
+            resource_name_to_id,
+            limit_name_to_resource_ids,
+            vibe_name_to_id,
+            collective_name_to_id,
+            tag_name_to_id,
+        )
+        game_cpp_params["events"] = events_cpp
 
     # Extract obs config to top level for C++ compatibility
     if "obs" in game_cpp_params:

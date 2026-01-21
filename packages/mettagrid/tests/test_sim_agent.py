@@ -342,7 +342,7 @@ class TestAgentInitialVibe:
             actions=ActionsConfig(noop=NoopActionConfig(), move=MoveActionConfig()),
             objects={"wall": WallConfig()},
             agent=AgentConfig(
-                initial_vibe=2,
+                vibe=2,
                 inventory=InventoryConfig(default_limit=10),
             ),
         )

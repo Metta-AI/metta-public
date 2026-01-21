@@ -5,8 +5,6 @@ These tests verify that:
 2. AlignmentFilter correctly gates handler execution based on collective alignment
 """
 
-import pytest
-
 from mettagrid.config.filter_config import VibeFilter
 from mettagrid.config.handler_config import (
     AlignmentCondition,
@@ -186,7 +184,6 @@ class TestVibeFilterOnAOE:
 class TestAlignmentFilterOnAOE:
     """Test alignment filter on AOE handlers."""
 
-    @pytest.mark.skip(reason="AOE alignment filter requires collective setup that may not work on aoe_handlers yet")
     def test_aoe_alignment_filter_same_collective(self):
         """AOE with same_collective filter should only affect aligned agents."""
         cfg = MettaGridConfig.EmptyRoom(num_agents=1, with_walls=True).with_ascii_map(
@@ -296,7 +293,6 @@ class TestAlignmentFilterOnAOE:
         energy = sim.agent(0).inventory.get("energy", 0)
         assert energy == 0, f"Agent in different collective should NOT receive AOE effect, got energy={energy}"
 
-    @pytest.mark.skip(reason="AOE alignment filter requires collective setup that may not work on aoe_handlers yet")
     def test_aoe_alignment_filter_different_collective_damages(self):
         """AOE with different_collective filter should affect agents in different collective."""
         cfg = MettaGridConfig.EmptyRoom(num_agents=1, with_walls=True).with_ascii_map(

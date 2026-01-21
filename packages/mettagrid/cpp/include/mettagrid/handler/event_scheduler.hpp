@@ -2,15 +2,22 @@
 #define PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_EVENT_SCHEDULER_HPP_
 
 #include <algorithm>
-#include <functional>
 #include <map>
 #include <memory>
+#include <random>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "core/tag_index.hpp"
 #include "handler/event.hpp"
+#include "handler/filters/filter.hpp"
 #include "handler/handler_config.hpp"
+#include "objects/collective.hpp"
+
+// Forward declaration
+class Collective;
 
 namespace mettagrid {
 
@@ -24,21 +31,28 @@ namespace mettagrid {
  *
  * Usage:
  *   1. Create scheduler with map of EventConfigs
- *   2. Each timestep, call process_timestep() with a function to get targets
- *   3. Events are applied directly to matching targets
+ *   2. Each timestep, call process_timestep() with the TagIndex
+ *   3. Events are applied directly to targets matching their target_tag
  */
 class EventScheduler {
 public:
-  explicit EventScheduler(const std::map<std::string, EventConfig>& event_configs);
+  // Constructor that takes events, collectives map, and RNG for random target selection
+  EventScheduler(const std::map<std::string, EventConfig>& event_configs,
+                 const std::unordered_map<std::string, Collective*>& collectives_by_name,
+                 std::mt19937* rng);
 
   // Process all events scheduled for this timestep
-  // For each event that fires, calls get_targets() to get the list of targets,
-  // then applies the event to each target that passes its filters.
+  // For each event that fires, uses TagIndex to efficiently get candidate targets
+  // based on the event's target_tag, then applies the event to each target that
+  // passes its filters. All events must have target_tag set.
   // Returns the number of events that fired.
-  int process_timestep(int timestep, const std::function<std::vector<HasInventory*>()>& get_targets);
+  int process_timestep(int timestep, TagIndex& tag_index);
 
   // Get event by name (for stats logging, etc.)
   Event* get_event(const std::string& name);
+
+  // Resolve collective references in all events
+  void resolve_collectives(const std::unordered_map<std::string, Collective*>& collectives_by_name);
 
   // Check if there are any events scheduled
   bool has_events() const {
@@ -59,6 +73,9 @@ private:
 
   // Index of next event in schedule
   size_t _next_idx = 0;
+
+  // Random number generator for random target selection
+  std::mt19937* _rng{nullptr};
 };
 
 }  // namespace mettagrid

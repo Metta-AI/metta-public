@@ -3,6 +3,7 @@
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
 
+#include "core/tag_index.hpp"
 #include "handler/handler_bindings.hpp"
 #include "actions/attack.hpp"
 #include "actions/change_vibe.hpp"
@@ -191,6 +192,11 @@ py::dict MettaGrid::grid_objects(int min_row, int max_row, int min_col, int max_
       obj_dict["vibe_transfers"] = vibe_transfers_dict;
     }
 
+    // Add tag mutation methods (capture obj pointer)
+    obj_dict["has_tag"] = py::cpp_function([obj](int tag_id) { return obj->has_tag(tag_id); });
+    obj_dict["add_tag"] = py::cpp_function([obj](int tag_id) { obj->add_tag(tag_id); });
+    obj_dict["remove_tag"] = py::cpp_function([obj](int tag_id) { obj->remove_tag(tag_id); });
+
     objects[py::int_(obj_id)] = obj_dict;
   }
 
@@ -218,7 +224,6 @@ py::dict MettaGrid::get_episode_stats() {
   // {
   //   "game": dict[str, float],  // Global game statistics
   //   "agent": list[dict[str, float]],  // Per-agent statistics
-  //   "collective": dict[str, dict[str, float]],  // Per-collective statistics (name -> stats)
   // }
 
   py::dict stats;
@@ -229,12 +234,6 @@ py::dict MettaGrid::get_episode_stats() {
     agent_stats.append(py::cast(agent->stats.to_dict()));
   }
   stats["agent"] = agent_stats;
-
-  py::dict collective_stats;
-  for (const auto& collective : _collectives) {
-    collective_stats[py::str(collective->name)] = py::cast(collective->stats.to_dict());
-  }
-  stats["collective"] = collective_stats;
 
   return stats;
 }
@@ -343,7 +342,8 @@ PYBIND11_MODULE(mettagrid_c, m) {
       .def_readonly("object_type_names", &MettaGrid::object_type_names)
       .def_readonly("resource_names", &MettaGrid::resource_names)
       .def("set_inventory", &MettaGrid::set_inventory, py::arg("agent_id"), py::arg("inventory"))
-      .def("get_collective_inventories", &MettaGrid::get_collective_inventories);
+      .def("get_collective_inventories", &MettaGrid::get_collective_inventories)
+      .def("tag_index", &MettaGrid::tag_index, py::return_value_policy::reference);
 
   // Expose this so we can cast python WallConfig / AgentConfig to a common GridConfig cpp object.
   py::class_<GridObjectConfig, std::shared_ptr<GridObjectConfig>>(m, "GridObjectConfig")
@@ -356,9 +356,10 @@ PYBIND11_MODULE(mettagrid_c, m) {
       .def_readwrite("name", &GridObjectConfig::name)
       .def_readwrite("tag_ids", &GridObjectConfig::tag_ids)
       .def_readwrite("initial_vibe", &GridObjectConfig::initial_vibe)
+      .def_readwrite("collective_name", &GridObjectConfig::collective_name)
       .def_readwrite("on_use_handlers", &GridObjectConfig::on_use_handlers)
       .def_readwrite("on_update_handlers", &GridObjectConfig::on_update_handlers)
-      .def_readwrite("aoe_handlers", &GridObjectConfig::aoe_handlers);
+      .def_readwrite("aoe_configs", &GridObjectConfig::aoe_configs);
 
   bind_wall_config(m);
 
@@ -387,6 +388,11 @@ PYBIND11_MODULE(mettagrid_c, m) {
 
   // Handler bindings
   bind_handler_config(m);
+
+  // TagIndex binding
+  py::class_<mettagrid::TagIndex>(m, "TagIndex")
+      .def(py::init<>())
+      .def("count_objects_with_tag", &mettagrid::TagIndex::count_objects_with_tag);
 
   // Export data types from types.hpp
   m.attr("dtype_observations") = dtype_observations();

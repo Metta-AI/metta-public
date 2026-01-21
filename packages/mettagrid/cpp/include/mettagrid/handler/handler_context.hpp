@@ -2,6 +2,7 @@
 #define PACKAGES_METTAGRID_CPP_INCLUDE_METTAGRID_HANDLER_HANDLER_CONTEXT_HPP_
 
 #include "core/grid_object.hpp"
+#include "core/tag_index.hpp"
 #include "handler/handler_config.hpp"
 #include "objects/collective.hpp"
 #include "objects/has_inventory.hpp"
@@ -23,13 +24,18 @@ public:
   HasInventory* actor = nullptr;
   HasInventory* target = nullptr;
   StatsTracker* game_stats = nullptr;  // Optional: game-level stats tracker
+  TagIndex* tag_index = nullptr;       // Optional: tag index for proximity lookups
 
   // Flag to prevent infinite recursion when on_update handlers trigger more mutations
   bool skip_on_update_trigger = false;
 
   HandlerContext() = default;
-  HandlerContext(HasInventory* act, HasInventory* tgt, bool skip_update = false, StatsTracker* stats = nullptr)
-      : actor(act), target(tgt), game_stats(stats), skip_on_update_trigger(skip_update) {}
+  HandlerContext(HasInventory* act,
+                 HasInventory* tgt,
+                 bool skip_update = false,
+                 StatsTracker* stats = nullptr,
+                 TagIndex* tags = nullptr)
+      : actor(act), target(tgt), game_stats(stats), tag_index(tags), skip_on_update_trigger(skip_update) {}
 
   // Resolve an EntityRef to the corresponding HasInventory*
   HasInventory* resolve(EntityRef ref) const {

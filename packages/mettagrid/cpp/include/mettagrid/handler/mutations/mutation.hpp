@@ -95,39 +95,17 @@ public:
       return;
     }
 
-    Collective* old_collective = target_obj->getCollective();
-    bool changed = false;
-
     switch (_config.align_to) {
       case AlignTo::actor_collective: {
         Collective* actor_coll = ctx.actor_collective();
-        if (actor_coll != nullptr && old_collective != actor_coll) {
+        if (actor_coll != nullptr) {
           target_obj->setCollective(actor_coll);
-          changed = true;
         }
         break;
       }
       case AlignTo::none:
-        if (old_collective != nullptr) {
-          target_obj->clearCollective();
-          changed = true;
-        }
+        target_obj->clearCollective();
         break;
-    }
-
-    if (!changed || target_obj->type_name != "junction") {
-      return;
-    }
-
-    Agent* actor = dynamic_cast<Agent*>(ctx.actor);
-    if (actor == nullptr) {
-      return;
-    }
-
-    if (_config.align_to == AlignTo::actor_collective) {
-      actor->stats.incr("junction.aligned_by_agent");
-    } else {
-      actor->stats.incr("junction.scrambled_by_agent");
     }
   }
 
@@ -290,6 +268,42 @@ public:
 
 private:
   AttackMutationConfig _config;
+};
+
+/**
+ * AddTagMutation: Add a tag to an entity
+ */
+class AddTagMutation : public Mutation {
+public:
+  explicit AddTagMutation(const AddTagMutationConfig& config) : _config(config) {}
+
+  void apply(HandlerContext& ctx) override {
+    GridObject* obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
+    if (obj != nullptr) {
+      obj->add_tag(_config.tag_id);
+    }
+  }
+
+private:
+  AddTagMutationConfig _config;
+};
+
+/**
+ * RemoveTagMutation: Remove a tag from an entity
+ */
+class RemoveTagMutation : public Mutation {
+public:
+  explicit RemoveTagMutation(const RemoveTagMutationConfig& config) : _config(config) {}
+
+  void apply(HandlerContext& ctx) override {
+    GridObject* obj = dynamic_cast<GridObject*>(ctx.resolve(_config.entity));
+    if (obj != nullptr) {
+      obj->remove_tag(_config.tag_id);
+    }
+  }
+
+private:
+  RemoveTagMutationConfig _config;
 };
 
 }  // namespace mettagrid

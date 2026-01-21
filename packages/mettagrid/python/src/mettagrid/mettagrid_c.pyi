@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import NotRequired, Optional, TypeAlias, TypedDict
+from typing import Optional, TypeAlias, TypedDict
 
 import numpy as np
 
@@ -30,6 +30,13 @@ class AlignTo(Enum):
     actor_collective = ...
     none = ...
 
+class StatsTarget(Enum):
+    """Stats mutation target."""
+
+    game = ...
+    agent = ...
+    collective = ...
+
 # Handler filter configs
 
 class VibeFilterConfig:
@@ -55,11 +62,44 @@ class ResourceFilterConfig:
 class AlignmentFilterConfig:
     def __init__(
         self,
+        entity: EntityRef = ...,
         condition: AlignmentCondition = ...,
     ) -> None: ...
+    entity: EntityRef
     condition: AlignmentCondition
 
-# Handler mutation configs
+class TagFilterConfig:
+    def __init__(
+        self,
+        entity: EntityRef = ...,
+        tag_id: int = 0,
+    ) -> None: ...
+    entity: EntityRef
+    tag_id: int
+
+class NearFilterConfig:
+    def __init__(
+        self,
+        entity: EntityRef = ...,
+        radius: int = 1,
+    ) -> None: ...
+    entity: EntityRef
+    radius: int
+
+    def add_vibe_filter(self, filter: VibeFilterConfig) -> None: ...
+    def add_resource_filter(self, filter: ResourceFilterConfig) -> None: ...
+    def add_alignment_filter(self, filter: AlignmentFilterConfig) -> None: ...
+    def add_tag_filter(self, filter: TagFilterConfig) -> None: ...
+
+class AlignToCollectiveMutationConfig:
+    def __init__(
+        self,
+        collective_name: str = "",
+        collective_tag_id: int = -1,
+    ) -> None: ...
+    collective_name: str
+    collective_tag_id: int
+
 
 class ResourceDeltaMutationConfig:
     def __init__(
@@ -108,6 +148,37 @@ class ClearInventoryMutationConfig:
     entity: EntityRef
     resource_ids: list[int]
 
+class AddTagMutationConfig:
+    def __init__(
+        self,
+        entity: EntityRef = ...,
+        tag_id: int = -1,
+    ) -> None: ...
+    entity: EntityRef
+    tag_id: int
+
+class RemoveTagMutationConfig:
+    def __init__(
+        self,
+        entity: EntityRef = ...,
+        tag_id: int = -1,
+    ) -> None: ...
+    entity: EntityRef
+    tag_id: int
+
+class AttackMutationConfig:
+    def __init__(self) -> None: ...
+    weapon_resource: int
+    armor_resource: int
+    health_resource: int
+    damage_multiplier: float
+
+class StatsMutationConfig:
+    def __init__(self) -> None: ...
+    stat_name: str
+    delta: float
+    target: StatsTarget
+
 # Handler config
 
 class HandlerConfig:
@@ -120,7 +191,50 @@ class HandlerConfig:
     def add_alignment_filter(self, filter: AlignmentFilterConfig) -> None: ...
     def add_resource_filter(self, filter: ResourceFilterConfig) -> None: ...
     def add_vibe_filter(self, filter: VibeFilterConfig) -> None: ...
+    def add_tag_filter(self, filter: TagFilterConfig) -> None: ...
+    def add_near_filter(self, filter: NearFilterConfig) -> None: ...
     def add_resource_delta_mutation(self, mutation: ResourceDeltaMutationConfig) -> None: ...
+    def add_alignment_mutation(self, mutation: AlignmentMutationConfig) -> None: ...
+    def add_align_to_collective_mutation(self, mutation: AlignToCollectiveMutationConfig) -> None: ...
+
+class EventConfig:
+    def __init__(self, name: str = "") -> None: ...
+    name: str
+    timesteps: list[int]
+    filters: list
+    mutations: list
+    max_targets: int
+
+    def add_alignment_filter(self, filter: AlignmentFilterConfig) -> None: ...
+    def add_resource_filter(self, filter: ResourceFilterConfig) -> None: ...
+    def add_vibe_filter(self, filter: VibeFilterConfig) -> None: ...
+    def add_tag_filter(self, filter: TagFilterConfig) -> None: ...
+    def add_near_filter(self, filter: NearFilterConfig) -> None: ...
+    def add_resource_delta_mutation(self, mutation: ResourceDeltaMutationConfig) -> None: ...
+    def add_alignment_mutation(self, mutation: AlignmentMutationConfig) -> None: ...
+    def add_align_to_collective_mutation(self, mutation: AlignToCollectiveMutationConfig) -> None: ...
+
+class AOEConfig:
+    def __init__(self) -> None: ...
+    range: int
+    mobile: bool
+    effect_self: bool
+    filters: list
+    mutations: list
+
+    def add_alignment_filter(self, filter: AlignmentFilterConfig) -> None: ...
+    def add_resource_filter(self, filter: ResourceFilterConfig) -> None: ...
+    def add_vibe_filter(self, filter: VibeFilterConfig) -> None: ...
+    def add_tag_filter(self, filter: TagFilterConfig) -> None: ...
+    def add_near_filter(self, filter: NearFilterConfig) -> None: ...
+    def add_resource_delta_mutation(self, mutation: ResourceDeltaMutationConfig) -> None: ...
+    def add_resource_transfer_mutation(self, mutation: ResourceTransferMutationConfig) -> None: ...
+    def add_alignment_mutation(self, mutation: AlignmentMutationConfig) -> None: ...
+    def add_freeze_mutation(self, mutation: FreezeMutationConfig) -> None: ...
+    def add_clear_inventory_mutation(self, mutation: ClearInventoryMutationConfig) -> None: ...
+    def add_attack_mutation(self, mutation: AttackMutationConfig) -> None: ...
+    def add_align_to_collective_mutation(self, mutation: AlignToCollectiveMutationConfig) -> None: ...
+    def add_stats_mutation(self, mutation: StatsMutationConfig) -> None: ...
 
 # Data types exported from C++
 dtype_observations: np.dtype
@@ -134,7 +248,6 @@ dtype_success: np.dtype
 class EpisodeStats(TypedDict):
     game: StatsDict
     agent: list[StatsDict]
-    collective: NotRequired[dict[str, StatsDict]]
 
 class PackedCoordinate:
     """Packed coordinate encoding utilities."""
@@ -184,7 +297,7 @@ class GridObjectConfig:
     initial_vibe: int
     on_use_handlers: list[HandlerConfig]
     on_update_handlers: list[HandlerConfig]
-    aoe_handlers: list[HandlerConfig]
+    aoe_configs: list[AOEConfig]
 
 class LimitDef:
     def __init__(
@@ -431,6 +544,12 @@ class GameConfig:
     clipper: Optional[ClipperConfig]
     token_value_base: int
 
+class TagIndex:
+    """Index for fast lookup of grid objects by tag."""
+
+    def __init__(self) -> None: ...
+    def count_objects_with_tag(self, tag_id: int) -> int: ...
+
 class MettaGrid:
     obs_width: int
     obs_height: int
@@ -470,3 +589,4 @@ class MettaGrid:
     def action_success(self) -> list[bool]: ...
     def set_inventory(self, agent_id: int, inventory: dict[int, int]) -> None: ...
     def get_collective_inventories(self) -> dict[str, dict[str, int]]: ...
+    def tag_index(self) -> TagIndex: ...

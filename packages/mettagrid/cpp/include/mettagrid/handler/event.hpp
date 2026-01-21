@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "handler/filters/filter.hpp"
@@ -36,12 +37,37 @@ public:
     return _name;
   }
 
+  // Get max targets (0 = unlimited)
+  int max_targets() const {
+    return _max_targets;
+  }
+
+  // Get target tag ID for initial candidate selection (-1 = not set)
+  int target_tag() const {
+    return _target_tag;
+  }
+
+  // Resolve collective references in mutations using the provided name->pointer mapping
+  void resolve_collectives(const std::unordered_map<std::string, Collective*>& collectives_by_name);
+
   // Try to apply this event to the given target (no actor for events)
   // Returns true if all filters passed and mutations were applied
-  bool try_apply(HasInventory* target);
+  // tag_index is optional but needed for NearFilter proximity checks
+  bool try_apply(HasInventory* target, TagIndex* tag_index = nullptr);
 
   // Check if all filters pass without applying mutations
-  bool check_filters(HasInventory* target) const;
+  // tag_index is optional but needed for NearFilter proximity checks
+  bool check_filters(HasInventory* target, TagIndex* tag_index = nullptr) const;
+
+  // Accessor for EventScheduler pre-filtering
+  const std::vector<std::unique_ptr<Filter>>& get_filters() const {
+    return _filters;
+  }
+
+  // Accessor for mutations (needed for resolving collective pointers)
+  std::vector<std::unique_ptr<Mutation>>& get_mutations() {
+    return _mutations;
+  }
 
 private:
   // Create a filter from its config
@@ -51,8 +77,11 @@ private:
   static std::unique_ptr<Mutation> create_mutation(const MutationConfig& config);
 
   std::string _name;
+  int _target_tag = -1;  // Tag ID for initial candidate selection (-1 = not set)
+  int _max_targets = 0;  // 0 = unlimited
   std::vector<std::unique_ptr<Filter>> _filters;
   std::vector<std::unique_ptr<Mutation>> _mutations;
+  std::vector<MutationConfig> _mutation_configs;  // Store configs for collective resolution
 };
 
 }  // namespace mettagrid

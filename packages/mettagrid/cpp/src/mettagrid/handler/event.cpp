@@ -1,10 +1,17 @@
 #include "handler/event.hpp"
 
+#include <cassert>
+#include <iostream>
+
 #include "core/grid_object.hpp"
 
 namespace mettagrid {
 
-Event::Event(const EventConfig& config) : _name(config.name) {
+Event::Event(const EventConfig& config)
+    : _name(config.name),
+      _target_tag(config.target_tag),
+      _max_targets(config.max_targets),
+      _mutation_configs(config.mutations) {
   // Create filters from config
   for (const auto& filter_config : config.filters) {
     auto filter = create_filter(filter_config);
@@ -22,11 +29,29 @@ Event::Event(const EventConfig& config) : _name(config.name) {
   }
 }
 
-bool Event::try_apply(HasInventory* target) {
-  // For events, there's no actor - the target is the only entity
-  HandlerContext ctx(nullptr, target);
+void Event::resolve_collectives(const std::unordered_map<std::string, Collective*>& collectives_by_name) {
+  // Resolve collective references in AlignToCollectiveMutation instances
+  for (size_t i = 0; i < _mutations.size(); i++) {
+    // Check if this mutation is an AlignToCollectiveMutation by checking the config type
+    if (i < _mutation_configs.size()) {
+      if (auto* cfg = std::get_if<AlignToCollectiveMutationConfig>(&_mutation_configs[i])) {
+        auto it = collectives_by_name.find(cfg->collective_name);
+        if (it != collectives_by_name.end()) {
+          // Cast mutation to AlignToCollectiveMutation and set the collective pointer
+          if (auto* align_mut = dynamic_cast<AlignToCollectiveMutation*>(_mutations[i].get())) {
+            align_mut->set_collective(it->second);
+          }
+        }
+      }
+    }
+  }
+}
 
-  if (!check_filters(target)) {
+bool Event::try_apply(HasInventory* target, TagIndex* tag_index) {
+  // For events, there's no actor - the target is the only entity
+  HandlerContext ctx(nullptr, target, false, nullptr, tag_index);
+
+  if (!check_filters(target, tag_index)) {
     return false;
   }
 
@@ -45,9 +70,9 @@ bool Event::try_apply(HasInventory* target) {
   return true;
 }
 
-bool Event::check_filters(HasInventory* target) const {
+bool Event::check_filters(HasInventory* target, TagIndex* tag_index) const {
   // For events, there's no actor - the target is the only entity
-  HandlerContext ctx(nullptr, target);
+  HandlerContext ctx(nullptr, target, false, nullptr, tag_index);
 
   for (const auto& filter : _filters) {
     if (!filter->passes(ctx)) {
@@ -56,6 +81,28 @@ bool Event::check_filters(HasInventory* target) const {
   }
 
   return true;
+}
+
+// Helper to create a filter from InnerFilterConfig
+std::unique_ptr<Filter> create_inner_filter(const InnerFilterConfig& config) {
+  return std::visit(
+      [](auto&& cfg) -> std::unique_ptr<Filter> {
+        using T = std::decay_t<decltype(cfg)>;
+        if constexpr (std::is_same_v<T, VibeFilterConfig>) {
+          return std::make_unique<VibeFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, ResourceFilterConfig>) {
+          return std::make_unique<ResourceFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, AlignmentFilterConfig>) {
+          return std::make_unique<AlignmentFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, TagFilterConfig>) {
+          return std::make_unique<TagFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, CollectiveFilterConfig>) {
+          return std::make_unique<CollectiveFilter>(cfg);
+        } else {
+          return nullptr;
+        }
+      },
+      config);
 }
 
 // By using a visitor pattern here, we can keep the configs and the creation of the filters/mutations separate.
@@ -72,12 +119,27 @@ std::unique_ptr<Filter> Event::create_filter(const FilterConfig& config) {
         } else if constexpr (std::is_same_v<T, TagFilterConfig>) {
           return std::make_unique<TagFilter>(cfg);
         } else if constexpr (std::is_same_v<T, ObjectTypeFilterConfig>) {
+          // ObjectTypeFilter is used for TagIndex pre-selection in EventScheduler,
+          // not for runtime filtering. Return the filter for TagIndex lookup but
+          // it won't be applied during check_filters().
           return std::make_unique<ObjectTypeFilter>(cfg);
         } else if constexpr (std::is_same_v<T, CollectiveFilterConfig>) {
           return std::make_unique<CollectiveFilter>(cfg);
-        } else if constexpr (std::is_same_v<T, NearCollectiveFilterConfig>) {
-          return std::make_unique<NearCollectiveFilter>(cfg);
+        } else if constexpr (std::is_same_v<T, NearFilterConfig>) {
+          auto filter = std::make_unique<NearFilter>(cfg);
+          // Create inner filters from config
+          std::vector<std::unique_ptr<Filter>> inner_filters;
+          for (const auto& inner_cfg : cfg.inner_filters) {
+            auto inner_filter = create_inner_filter(inner_cfg);
+            if (inner_filter) {
+              inner_filters.push_back(std::move(inner_filter));
+            }
+          }
+          filter->set_inner_filters(std::move(inner_filters));
+          return filter;
         } else {
+          // All filter types should be handled - fail loudly if we hit this
+          static_assert(sizeof(T) == 0, "Unhandled filter type in Event::create_filter");
           return nullptr;
         }
       },
@@ -104,6 +166,10 @@ std::unique_ptr<Mutation> Event::create_mutation(const MutationConfig& config) {
           return std::make_unique<AlignToCollectiveMutation>(cfg);
         } else if constexpr (std::is_same_v<T, StatsMutationConfig>) {
           return std::make_unique<StatsMutation>(cfg);
+        } else if constexpr (std::is_same_v<T, AddTagMutationConfig>) {
+          return std::make_unique<AddTagMutation>(cfg);
+        } else if constexpr (std::is_same_v<T, RemoveTagMutationConfig>) {
+          return std::make_unique<RemoveTagMutation>(cfg);
         } else {
           return nullptr;
         }
