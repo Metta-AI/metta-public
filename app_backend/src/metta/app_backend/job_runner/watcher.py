@@ -247,7 +247,7 @@ def _classify_error(error: str) -> str:
     error_lower = error.lower()
     if "timeout" in error_lower or "deadline" in error_lower:
         return "timeout"
-    if "oom" in error_lower or "out of memory" in error_lower or "killed" in error_lower:
+    if "oom" in error_lower or "out of memory" in error_lower or "oomkilled" in error_lower:
         return "oom"
     if any(
         marker in error_lower
