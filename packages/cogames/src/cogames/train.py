@@ -7,6 +7,7 @@ import platform
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
+import tempfile
 
 import psutil
 import torch
@@ -24,7 +25,7 @@ from mettagrid.policy.loader import (
 )
 from mettagrid.policy.policy import PolicySpec
 from mettagrid.policy.policy_env_interface import PolicyEnvInterface
-from mettagrid.policy.submission import POLICY_SPEC_FILENAME
+from mettagrid.policy.submission import POLICY_SPEC_FILENAME, SubmissionPolicySpec
 from mettagrid.simulator import Simulator
 from mettagrid.util.stats_writer import NoopStatsWriter
 from pufferlib import pufferl
@@ -356,46 +357,61 @@ def train(
             )
             console.print("=" * 80, style="bold green")
 
-        checkpoints = sorted(
-            {path.parent for path in checkpoints_path.rglob(POLICY_SPEC_FILENAME)},
-            key=lambda path: path.stat().st_mtime,
-        )
+        run_dir = checkpoints_path / trainer.logger.run_id
+        checkpoints = sorted(run_dir.glob("model_*.pt"), key=lambda path: path.stat().st_mtime)
 
-        if checkpoints and not training_diverged:
+        if checkpoints:
             final_checkpoint = checkpoints[-1]
-            console.print()
-            console.print(f"Final checkpoint: [cyan]{final_checkpoint}[/cyan]")
-            if trainer.epoch < checkpoint_interval:
-                console.print(
-                    "This checkpoint has initialized weights but does not reflect training. \n"
-                    "Training was cut off before the first meaningful checkpoint would have been saved"
-                    f" (epoch {checkpoint_interval}).",
-                    style="yellow",
-                )
+            spec = SubmissionPolicySpec(
+                class_path=policy_class_path,
+                data_path=final_checkpoint.name,
+            )
+            with tempfile.NamedTemporaryFile(
+                dir=run_dir,
+                prefix=f".{POLICY_SPEC_FILENAME}.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp:
+                tmp_path = Path(tmp.name)
+                tmp.write(spec.model_dump_json().encode("utf-8"))
+            tmp_path.replace(run_dir / POLICY_SPEC_FILENAME)
 
-            # Show shorthand version if available
-            policy_shorthand = get_policy_class_shorthand(policy_class_path)
 
-            # Build the command with game name if provided
-            policy_class_arg = policy_shorthand if policy_shorthand else policy_class_path
-            policy_arg = f"class={policy_class_arg},data={final_checkpoint}"
 
-            first_mission = missions_arg[0] if missions_arg else "training_facility_1"
-            all_missions = " ".join(f"-m {m}" for m in (missions_arg or ["training_facility_1"]))
+            if not training_diverged:
+                console.print()
+                console.print(f"Final checkpoint: [cyan]{final_checkpoint}[/cyan]")
+                if trainer.epoch < checkpoint_interval:
+                    console.print(
+                        "This checkpoint has initialized weights but does not reflect training. \n"
+                        "Training was cut off before the first meaningful checkpoint would have been saved"
+                        f" (epoch {checkpoint_interval}).",
+                        style="yellow",
+                    )
 
-            console.print()
-            console.print("To continue training this policy:", style="bold")
-            console.print(f"  [yellow]cogames train {all_missions} -p {policy_arg}[/yellow]")
-            console.print()
-            console.print("To play with this policy:", style="bold")
-            console.print(f"  [yellow]cogames play -m {first_mission} -p {policy_arg}[/yellow]")
-            console.print()
-            console.print("To evaluate this policy:", style="bold")
-            console.print(f"  [yellow]cogames eval -m {first_mission} -p {policy_arg}[/yellow]")
-        elif checkpoints and training_diverged:
-            console.print()
-            console.print(f"[yellow]Found {len(checkpoints)} checkpoint(s). The most recent may be corrupted.[/yellow]")
-            console.print("[yellow]Try using an earlier checkpoint or retraining.[/yellow]")
+                # Show shorthand version if available
+                policy_shorthand = get_policy_class_shorthand(policy_class_path)
+
+                # Build the command with game name if provided
+                policy_class_arg = policy_shorthand if policy_shorthand else policy_class_path
+                policy_arg = f"class={policy_class_arg},data={final_checkpoint}"
+
+                first_mission = missions_arg[0] if missions_arg else "training_facility_1"
+                all_missions = " ".join(f"-m {m}" for m in (missions_arg or ["training_facility_1"]))
+
+                console.print()
+                console.print("To continue training this policy:", style="bold")
+                console.print(f"  [yellow]cogames train {all_missions} -p {policy_arg}[/yellow]")
+                console.print()
+                console.print("To play with this policy:", style="bold")
+                console.print(f"  [yellow]cogames play -m {first_mission} -p {policy_arg}[/yellow]")
+                console.print()
+                console.print("To evaluate this policy:", style="bold")
+                console.print(f"  [yellow]cogames eval -m {first_mission} -p {policy_arg}[/yellow]")
+            else:
+                console.print()
+                console.print(f"[yellow]Found {len(checkpoints)} checkpoint(s). The most recent may be corrupted.[/yellow]")
+                console.print("[yellow]Try using an earlier checkpoint or retraining.[/yellow]")
         else:
             console.print()
             console.print(f"[yellow]No checkpoint files found. Check {checkpoints_path} for saved models.[/yellow]")
