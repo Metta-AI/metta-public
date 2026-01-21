@@ -11,7 +11,6 @@ dependencies = [
   "altair>=5.5.0",
   "anywidget>=0.9.18",
   "asana>=5.2.2",
-  "alo",
   "bidict>=0.23.1",
   "boto3>=1.38.32",
   "codebot",
@@ -87,6 +86,7 @@ license = { text = "MIT" }
 
 [project.optional-dependencies]
 tribal-village = ["tribal-village"]
+mamba = ["mamba-ssm"]
 
 [dependency-groups]
 testing = [
@@ -148,7 +148,6 @@ members = [
   "agent",
   "app_backend",
   "common",
-  "packages/alo",
   "packages/codebot",
   "packages/cogames",
   "packages/cortex",
@@ -160,7 +159,6 @@ members = [
 ]
 
 [tool.uv.sources]
-alo = { workspace = true }
 codebot = { workspace = true }
 cogames = { workspace = true }
 cortexcore = { workspace = true }

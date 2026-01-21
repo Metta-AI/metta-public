@@ -10,7 +10,6 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "alo",
     "codebot",
     "cogames",
     "cortexcore",
@@ -177,23 +176,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/6b/45/6f4555f2039f364c3ce31399529dcf48dd60726ff3715ad67f547d87dfd2/alembic-1.17.0.tar.gz", hash = "sha256:4652a0b3e19616b57d652b82bfa5e38bf5dbea0813eed971612671cb9e90c0fe", size = 1975526, upload-time = "2025-10-11T18:40:13.585Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/44/1f/38e29b06bfed7818ebba1f84904afdc8153ef7b6c7e0d8f3bc6643f5989c/alembic-1.17.0-py3-none-any.whl", hash = "sha256:80523bc437d41b35c5db7e525ad9d908f79de65c27d6a5a5eab6df348a352d99", size = 247449, upload-time = "2025-10-11T18:40:16.288Z" },
-]
-
-[[package]]
-name = "alo"
-version = "0.1.0"
-source = { editable = "packages/alo" }
-dependencies = [
-    { name = "mettagrid" },
-    { name = "numpy" },
-    { name = "pydantic" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "mettagrid", editable = "packages/mettagrid" },
-    { name = "numpy", specifier = "==2.3.3" },
-    { name = "pydantic", specifier = ">=2.11.5" },
 ]
 
 [[package]]
@@ -620,7 +602,6 @@ requires-dist = [
 name = "cogames"
 source = { editable = "packages/cogames" }
 dependencies = [
-    { name = "alo" },
     { name = "einops" },
     { name = "fastapi" },
     { name = "heavyball" },
@@ -638,7 +619,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "alo", editable = "packages/alo" },
     { name = "einops", specifier = ">=0.8.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "heavyball", specifier = ">=2.0.0" },
@@ -2118,6 +2098,21 @@ wheels = [
 ]
 
 [[package]]
+name = "mamba-ssm"
+version = "2.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "einops" },
+    { name = "ninja" },
+    { name = "packaging" },
+    { name = "setuptools" },
+    { name = "torch" },
+    { name = "transformers" },
+    { name = "triton" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/54/69/a87f06d9dba78c041adb81f2228e978aab179477c64f1a210c0fe0d63e8d/mamba_ssm-2.3.0.tar.gz", hash = "sha256:8294e12125f76021e4e190f4137e84a84935920eeda5d0037a6917524456b303", size = 121116, upload-time = "2026-01-12T17:07:22.152Z" }
+
+[[package]]
 name = "marimo"
 version = "0.15.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2264,7 +2259,6 @@ name = "metta"
 version = "0.1"
 source = { editable = "." }
 dependencies = [
-    { name = "alo" },
     { name = "altair" },
     { name = "anywidget" },
     { name = "asana" },
@@ -2337,6 +2331,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+mamba = [
+    { name = "mamba-ssm" },
+]
 tribal-village = [
     { name = "tribal-village" },
 ]
@@ -2398,7 +2395,6 @@ testing = [
 
 [package.metadata]
 requires-dist = [
-    { name = "alo", editable = "packages/alo" },
     { name = "altair", specifier = ">=5.5.0" },
     { name = "anywidget", specifier = ">=0.9.18" },
     { name = "asana", specifier = ">=5.2.2" },
@@ -2423,6 +2419,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "imageio", specifier = ">=2.37.0" },
     { name = "jmespath", specifier = ">=1.0.1" },
+    { name = "mamba-ssm", marker = "extra == 'mamba'" },
     { name = "matplotlib", specifier = ">=3.10.3" },
     { name = "metta-agent", editable = "agent" },
     { name = "metta-app-backend", editable = "app_backend" },
@@ -2470,7 +2467,7 @@ requires-dist = [
     { name = "wandb", specifier = ">=0.23.0" },
     { name = "wandb-core", specifier = ">=0.17.0b11" },
 ]
-provides-extras = ["tribal-village"]
+provides-extras = ["tribal-village", "mamba"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2534,6 +2531,11 @@ dependencies = [
     { name = "pufferlib-core" },
 ]
 
+[package.optional-dependencies]
+mamba = [
+    { name = "mamba-ssm" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "pyright" },
@@ -2547,8 +2549,10 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "einops", specifier = ">=0.7.0" },
+    { name = "mamba-ssm", marker = "extra == 'mamba'" },
     { name = "pufferlib-core", editable = "packages/pufferlib-core" },
 ]
+provides-extras = ["mamba"]
 
 [package.metadata.requires-dev]
 dev = [
