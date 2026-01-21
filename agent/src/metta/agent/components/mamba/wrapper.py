@@ -128,12 +128,11 @@ def _init_weights(
 
 class PositionalEncoding1D(nn.Module):
     def __init__(self, max_length: int, embed_dim: int, device=None, dtype=None):
-        factory_kwargs = {"device": device, "dtype": dtype, "norm_type": None}
         super().__init__()
         self.max_length = max_length
         self.embed_dim = embed_dim
 
-        self.pos_emb = nn.Embedding(self.max_length, embed_dim, **factory_kwargs)
+        self.pos_emb = nn.Embedding(num_embeddings=self.max_length, embedding_dim=embed_dim, device=device, dtype=dtype)
 
     def forward(self, feat):
         pos_emb = self.pos_emb(torch.arange(self.max_length, device=feat.device))
@@ -172,7 +171,6 @@ class MixerModel(nn.Module):
         device=None,
         dtype=None,
     ) -> None:
-        factory_kwargs = {"device": device, "dtype": dtype, "elementwise_affine": None}
         super().__init__()
         self.residual_in_fp32 = residual_in_fp32
 
@@ -183,8 +181,8 @@ class MixerModel(nn.Module):
 
         norm_cls = RMSNorm if rms_norm and RMSNorm is not None else nn.LayerNorm
         self.stem = nn.Sequential(
-            nn.Linear(stoch_dim + action_dim, d_model, bias=True, **factory_kwargs),
-            norm_cls(d_model, eps=norm_epsilon, **factory_kwargs),
+            nn.Linear(stoch_dim + action_dim, d_model, bias=True, device=device, dtype=dtype),
+            norm_cls(d_model, eps=norm_epsilon, device=device, dtype=dtype),
             nn.SiLU(),
         )
 
@@ -216,14 +214,15 @@ class MixerModel(nn.Module):
                     residual_in_fp32=residual_in_fp32,
                     fused_add_norm=fused_add_norm,
                     layer_idx=i,
-                    **factory_kwargs,
+                    device=device,
+                    dtype=dtype,
                 )
                 for i in range(n_layer)
             ]
         )
 
         norm_final = nn.LayerNorm if not rms_norm or RMSNorm is None else RMSNorm
-        self.norm_f = norm_final(d_model, eps=norm_epsilon, **factory_kwargs)
+        self.norm_f = norm_final(d_model, eps=norm_epsilon, device=device, dtype=dtype)
 
         self.apply(
             partial(

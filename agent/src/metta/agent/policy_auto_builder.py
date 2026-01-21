@@ -71,10 +71,9 @@ class PolicyAutoBuilder(Policy):
             if hasattr(value, "initialize_to_environment"):
                 logs.append(value.initialize_to_environment(policy_env_info, device))
         if hasattr(self, "action_probs"):
-            if hasattr(self.action_probs, "initialize_to_environment") and isinstance(
-                self.action_probs.initialize_to_environment, torch.nn.Module
-            ):
-                self.action_probs.initialize_to_environment(policy_env_info, device)
+            if hasattr(self.action_probs, "initialize_to_environment"):
+                if callable(self.action_probs.initialize_to_environment):
+                    self.action_probs.initialize_to_environment(policy_env_info, device)
 
         for log in logs:
             if log is not None:

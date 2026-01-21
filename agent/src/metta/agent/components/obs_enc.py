@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import Literal, Optional, cast
 
 import einops
 import torch
@@ -126,7 +126,7 @@ class ObsLatentAttn(nn.Module):
         self.k_proj = nn.Linear(self._feat_dim, self._qk_dim, bias=False)
         self.v_proj = nn.Linear(self._feat_dim, self._v_dim, bias=False)
 
-        self.layers = list[nn.ModuleDict]([])
+        self.layers = nn.ModuleList([])
         for _ in range(self._num_layers):
             self.layers.append(
                 nn.ModuleDict(
@@ -175,7 +175,11 @@ class ObsLatentAttn(nn.Module):
             mask_value = -torch.finfo(k_p.dtype).max
             attn_bias = einops.rearrange(key_mask, "b m -> b 1 1 m").to(k_p.dtype) * mask_value
 
-        for layer in self.layers:
+        for raw_layer in self.layers:
+            # Pyright cannot infer that the ModuleList is a list of ModuleDict
+            # and instead interprets it as a list of Module
+            layer = cast(nn.ModuleDict, raw_layer)
+
             # Attention block
             queries_res = queries
             queries_norm = layer["norm1"](queries)

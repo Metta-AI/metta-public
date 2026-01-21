@@ -54,11 +54,11 @@ class HRMBlock(nn.Module):
 class HRMReasoningModule(nn.Module):
     """Reasoning module with input injection, matching official implementation."""
 
-    layers: list[nn.Module]
+    layers: nn.ModuleList
 
     def __init__(self, layers: list[HRMBlock]):
         super().__init__()
-        self.layers = list(layers)
+        self.layers = nn.ModuleList(layers)
 
     def forward(self, hidden_states: torch.Tensor, input_injection: torch.Tensor) -> torch.Tensor:
         # Input injection (add input to hidden state)
