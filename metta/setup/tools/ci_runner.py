@@ -196,6 +196,7 @@ _CHECK_PYRIGHT_PACKAGES = [
     "common",
     "metta/gridworks",
     "agent",
+    "metta/rl",
 ]
 
 
