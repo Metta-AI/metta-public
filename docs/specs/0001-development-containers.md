@@ -51,7 +51,7 @@ multiple failure modes that can leave developers stuck with a broken environment
       restart kub (web site, tourney) Training
 - [ ] run - Run component-specific commands used by git hooks and filter repo support git hooks
 - [ ] configure - Configure Metta settings githooks
-- [ ] meeta help - change 
+- [ ] meeta help - change
 
 #### Lower priority
 
