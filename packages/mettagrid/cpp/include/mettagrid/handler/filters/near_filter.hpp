@@ -48,11 +48,27 @@ public:
       return false;
     }
 
-    // Find objects with the tag and check if any are within radius
+    // Find objects with the tag and check if any are within radius AND pass inner filters
     const auto& candidates = _tag_index->get_objects_with_tag(_config.inner_tag_id);
     for (GridObject* candidate : candidates) {
       if (is_within_radius(grid_obj, candidate)) {
-        return true;
+        // If no inner filters, proximity alone is sufficient
+        if (_inner_filters.empty()) {
+          return true;
+        }
+
+        // Create context with candidate as target and check all inner filters
+        HandlerContext inner_ctx(ctx.actor, candidate, ctx.game_stats, ctx.skip_on_update_trigger);
+        bool passes_all_filters = true;
+        for (const auto& filter : _inner_filters) {
+          if (!filter->passes(inner_ctx)) {
+            passes_all_filters = false;
+            break;
+          }
+        }
+        if (passes_all_filters) {
+          return true;
+        }
       }
     }
     return false;

@@ -238,13 +238,19 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
     all_tags = set()
     for obj_config in game_config.objects.values():
         all_tags.update(obj_config.tags)
-        # Collect tags from handler filters
+        # Collect tags from handler filters and mutations
         for handler_dict in [obj_config.on_use_handlers, obj_config.on_update_handlers, obj_config.aoe_handlers]:
             if handler_dict:
                 for handler in handler_dict.values():
                     for filter_config in handler.filters:
-                        if getattr(filter_config, "filter_type", None) == "tag":
-                            all_tags.add(filter_config.tag)
+                        if getattr(filter_config, "filter_type", None) == "tag" and hasattr(filter_config, "tag"):
+                            all_tags.add(filter_config.tag)  # type: ignore[union-attr]
+                    # Also collect tags from mutations (AddTagMutation, RemoveTagMutation)
+                    for mutation in handler.mutations:
+                        if getattr(mutation, "mutation_type", None) in ("add_tag", "remove_tag") and hasattr(
+                            mutation, "tag"
+                        ):
+                            all_tags.add(mutation.tag)  # type: ignore[union-attr]
 
     # Collect tags from agents (created from default config if list was empty)
     for agent_config in game_config.agents:
@@ -543,6 +549,8 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
         del game_cpp_params["params"]
     if "map_builder" in game_cpp_params:
         del game_cpp_params["map_builder"]
+    if "tags" in game_cpp_params:
+        del game_cpp_params["tags"]
 
     # Extract obs config to top level for C++ compatibility
     if "obs" in game_cpp_params:

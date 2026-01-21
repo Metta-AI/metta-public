@@ -91,8 +91,19 @@ class IdMap:
         return result
 
     def tag_names(self) -> list[str]:
-        """Get all tag names in alphabetical order from all grid objects."""
-        return sorted(set(tag for obj in self._all_grid_objects() for tag in obj.tags))
+        """Get all tag names in alphabetical order.
+
+        Collects tags from:
+        - GameConfig.tags (explicit tags)
+        - Object tags (obj.tags)
+
+        Note: All tag references in filters/mutations must refer to one of these,
+        or obj.tags, or the implicit type:object_type tag.
+        """
+        all_tags = set(self._config.tags)
+        for obj in self._all_grid_objects():
+            all_tags.update(obj.tags)
+        return sorted(all_tags)
 
     def _compute_features(self) -> list[ObservationFeatureSpec]:
         """Compute observation features from the game configuration."""

@@ -548,8 +548,9 @@ void MettaGrid::_step() {
   }
 
   // Apply AOE effects to all agents at their current location
+  // Pass game stats tracker so StatsMutation can log to game-level stats
   for (auto* agent : _agents) {
-    _aoe_grid->apply_effects_at(agent->location, *agent);
+    _aoe_grid->apply_effects_at(agent->location, *agent, _stats.get());
   }
 
   // Update held stats for all collectives (tracks how long objects are aligned)
