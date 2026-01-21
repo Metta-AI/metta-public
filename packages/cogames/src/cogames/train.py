@@ -4,10 +4,10 @@ import logging
 import math
 import multiprocessing
 import platform
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
-import tempfile
 
 import psutil
 import torch
@@ -376,8 +376,6 @@ def train(
                 tmp.write(spec.model_dump_json().encode("utf-8"))
             tmp_path.replace(run_dir / POLICY_SPEC_FILENAME)
 
-
-
             if not training_diverged:
                 console.print()
                 console.print(f"Final checkpoint: [cyan]{final_checkpoint}[/cyan]")
@@ -410,7 +408,9 @@ def train(
                 console.print(f"  [yellow]cogames eval -m {first_mission} -p {policy_arg}[/yellow]")
             else:
                 console.print()
-                console.print(f"[yellow]Found {len(checkpoints)} checkpoint(s). The most recent may be corrupted.[/yellow]")
+                console.print(
+                    f"[yellow]Found {len(checkpoints)} checkpoint(s). The most recent may be corrupted.[/yellow]"
+                )
                 console.print("[yellow]Try using an earlier checkpoint or retraining.[/yellow]")
         else:
             console.print()
