@@ -15,6 +15,15 @@ Steps:
 - git diff $base
 Output: prioritized, actionable findings + risks + unintended change callouts (if any).
 
+### /branch-hygiene
+Purpose: audit the branch vs origin/main for unintended changes, redundant code, or missing tests.
+Inputs: base_branch=origin/main (default), focus_paths (optional).
+Steps:
+- git fetch origin (if needed)
+- base=$(git merge-base HEAD origin/main)
+- git diff $base and review for unintended or overly defensive changes
+Output: cleanup recommendations + risky changes + test suggestions.
+
 ### /pr-summary
 Purpose: generate a PR title + description from branch diff vs main.
 Inputs: base_branch=main (default), audience=tech (optional).
@@ -69,6 +78,14 @@ Output: error summary + suggested fixes.
 Notes:
 - If the command is a recipe run (./tools/run.py), include a reasonable timeout and summarize outcomes or failures.
 
+### /run-recipe
+Purpose: run ./tools/run.py recipes (train/play/evaluate) and summarize outcomes or failures.
+Inputs: recipe command (required), timeout (optional).
+Steps:
+- run `uv run ./tools/run.py <recipe>.<mode> <args...>` with a reasonable timeout
+- summarize results or failures with file/line pointers when relevant
+Output: run outcome + errors + next-step commands.
+
 ### /cogames-command
 Purpose: craft or adjust cogames commands (train/play/eval) for missions/variants/policies.
 Inputs: goal + partial command or policy/run id.
@@ -108,6 +125,22 @@ Steps:
 - inline/remove redundant code and comments
 - keep diff minimal
 Output: concise changes + rationale.
+
+### /simplify-diff
+Purpose: make an existing change more concise without altering behavior.
+Inputs: file path or snippet (required).
+Steps:
+- inline helpers or remove redundant logic
+- avoid unrelated edits
+Output: minimal diff + rationale.
+
+### /fix-traceback
+Purpose: analyze an error/traceback and implement the minimal fix with a root-cause summary.
+Inputs: traceback or log output (required).
+Steps:
+- identify the first actionable frame
+- implement the smallest fix
+Output: root cause + fix summary + verify command.
 
 ### /address-review
 Purpose: apply review comments (including comment-on-lines) and respond to each.

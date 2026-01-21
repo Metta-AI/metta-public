@@ -100,6 +100,53 @@ Source notes:
 - Intent: Address code review comments or change requests and respond to each one.
 - Template: "Here are review comments. Please address each comment in code and respond to each one with what you changed: <COMMENTS>"
 
+## Metta (Linux, /home/relh/Code/metta)
+
+Notes:
+- Logs scanned: ~/.codex/sessions/2025 and ~/.codex/sessions/2026
+- Workspace filter: /home/relh/Code/metta (and related /home/relh/Code/*/metta workspaces)
+- Prompts observed: included in combined totals in richard.md; per-workspace counts are not broken out here.
+
+### /review-main
+- Intent: Review the merge diff vs origin/main and return prioritized, actionable findings.
+- Template: "Review the code changes vs origin/main using the merge base and list prioritized findings."
+
+### /branch-hygiene
+- Intent: Audit the branch for unintended changes or simplification opportunities.
+- Template: "Audit this branch vs origin/main and call out any unintended changes or cleanup opportunities."
+
+### /run-recipe
+- Intent: Run ./tools/run.py recipes (train/play/evaluate) with timeouts and summarize results.
+- Template: "Run ./tools/run.py <recipe>.<mode> with these args, capture failures, and summarize results."
+
+### /debug-command
+- Intent: Run a command (metta/uv/cogames) and debug until it succeeds.
+- Template: "Run this command and debug until it works. If it fails, identify the root cause and fix it: <COMMAND>"
+
+### /fix-traceback
+- Intent: Analyze a traceback or error log and implement the smallest fix.
+- Template: "Identify the root cause in this traceback and implement the minimal fix: <TRACEBACK_OR_LOG>"
+
+### /simplify-diff
+- Intent: Make a change more concise while preserving behavior.
+- Template: "Make this more concise without changing behavior; keep the diff minimal: <FILE_OR_SNIPPET>"
+
+### /cogames-command
+- Intent: Craft or adjust cogames commands (train/play/eval) for missions/variants/policies.
+- Template: "Adjust this cogames command to meet the goal and explain key flags: <COMMAND_AND_GOAL>"
+
+### /lint-fix
+- Intent: Run metta lint --fix and address remaining lint errors.
+- Template: "Run metta lint --fix, fix remaining lint issues, and summarize changes."
+
+### /check-ci
+- Intent: Check CI status with gh/gt and summarize failures (optionally fix).
+- Template: "Check CI for this PR/branch with gh/gt and summarize failures. Fix if needed."
+
+### /graphite-stack
+- Intent: Split changes into a Graphite stack with titles/descriptions.
+- Template: "Split this branch into a Graphite stack and draft PR titles/descriptions."
+
 ## Workspace Metta (/Users/relh/Code/workspace/metta)
 
 Notes:
