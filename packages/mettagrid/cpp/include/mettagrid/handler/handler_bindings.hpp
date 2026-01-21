@@ -34,6 +34,12 @@ inline void bind_handler_config(py::module& m) {
       .value("on_update", HandlerType::on_update)
       .value("aoe", HandlerType::aoe);
 
+  // StatsTarget enum
+  py::enum_<StatsTarget>(m, "StatsTarget")
+      .value("game", StatsTarget::game)
+      .value("agent", StatsTarget::agent)
+      .value("collective", StatsTarget::collective);
+
   // Filter configs
   py::class_<VibeFilterConfig>(m, "VibeFilterConfig")
       .def(py::init<>())
@@ -53,7 +59,13 @@ inline void bind_handler_config(py::module& m) {
   py::class_<TagFilterConfig>(m, "TagFilterConfig")
       .def(py::init<>())
       .def_readwrite("entity", &TagFilterConfig::entity)
-      .def_readwrite("required_tag_ids", &TagFilterConfig::required_tag_ids);
+      .def_readwrite("tag_id", &TagFilterConfig::tag_id);
+
+  py::class_<NearFilterConfig>(m, "NearFilterConfig")
+      .def(py::init<>())
+      .def_readwrite("entity", &NearFilterConfig::entity)
+      .def_readwrite("radius", &NearFilterConfig::radius)
+      .def_readwrite("inner_tag_id", &NearFilterConfig::inner_tag_id);
 
   // Mutation configs
   py::class_<ResourceDeltaMutationConfig>(m, "ResourceDeltaMutationConfig")
@@ -89,6 +101,22 @@ inline void bind_handler_config(py::module& m) {
       .def_readwrite("health_resource", &AttackMutationConfig::health_resource)
       .def_readwrite("damage_multiplier", &AttackMutationConfig::damage_multiplier);
 
+  py::class_<StatsMutationConfig>(m, "StatsMutationConfig")
+      .def(py::init<>())
+      .def_readwrite("stat_name", &StatsMutationConfig::stat_name)
+      .def_readwrite("delta", &StatsMutationConfig::delta)
+      .def_readwrite("target", &StatsMutationConfig::target);
+
+  py::class_<AddTagMutationConfig>(m, "AddTagMutationConfig")
+      .def(py::init<>())
+      .def_readwrite("entity", &AddTagMutationConfig::entity)
+      .def_readwrite("tag_id", &AddTagMutationConfig::tag_id);
+
+  py::class_<RemoveTagMutationConfig>(m, "RemoveTagMutationConfig")
+      .def(py::init<>())
+      .def_readwrite("entity", &RemoveTagMutationConfig::entity)
+      .def_readwrite("tag_id", &RemoveTagMutationConfig::tag_id);
+
   // HandlerConfig with methods to add filters and mutations
   py::class_<HandlerConfig, std::shared_ptr<HandlerConfig>>(m, "HandlerConfig")
       .def(py::init<>())
@@ -111,6 +139,10 @@ inline void bind_handler_config(py::module& m) {
       .def(
           "add_tag_filter",
           [](HandlerConfig& self, const TagFilterConfig& cfg) { self.filters.push_back(cfg); },
+          py::arg("filter"))
+      .def(
+          "add_near_filter",
+          [](HandlerConfig& self, const NearFilterConfig& cfg) { self.filters.push_back(cfg); },
           py::arg("filter"))
       // Add mutation methods - each type wraps into the variant
       .def(
@@ -136,6 +168,18 @@ inline void bind_handler_config(py::module& m) {
       .def(
           "add_attack_mutation",
           [](HandlerConfig& self, const AttackMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_stats_mutation",
+          [](HandlerConfig& self, const StatsMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_add_tag_mutation",
+          [](HandlerConfig& self, const AddTagMutationConfig& cfg) { self.mutations.push_back(cfg); },
+          py::arg("mutation"))
+      .def(
+          "add_remove_tag_mutation",
+          [](HandlerConfig& self, const RemoveTagMutationConfig& cfg) { self.mutations.push_back(cfg); },
           py::arg("mutation"));
 }
 

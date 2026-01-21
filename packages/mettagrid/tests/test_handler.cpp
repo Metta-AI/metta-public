@@ -5,11 +5,18 @@
 #include <vector>
 
 #include "core/grid_object.hpp"
+#include "handler/filters/alignment_filter.hpp"
 #include "handler/filters/filter.hpp"
+#include "handler/filters/resource_filter.hpp"
+#include "handler/filters/tag_filter.hpp"
+#include "handler/filters/vibe_filter.hpp"
 #include "handler/handler.hpp"
 #include "handler/handler_config.hpp"
 #include "handler/handler_context.hpp"
+#include "handler/mutations/alignment_mutation.hpp"
+#include "handler/mutations/attack_mutation.hpp"
 #include "handler/mutations/mutation.hpp"
+#include "handler/mutations/resource_mutation.hpp"
 #include "objects/collective.hpp"
 #include "objects/collective_config.hpp"
 #include "objects/inventory_config.hpp"
@@ -228,7 +235,7 @@ void test_tag_filter_matches() {
 
   TagFilterConfig config;
   config.entity = EntityRef::target;
-  config.required_tag_ids.push_back(42);
+  config.tag_id = 42;
 
   TagFilter filter(config);
   assert(filter.passes(ctx) == true);
@@ -248,7 +255,7 @@ void test_tag_filter_no_match() {
 
   TagFilterConfig config;
   config.entity = EntityRef::target;
-  config.required_tag_ids.push_back(42);  // Target doesn't have tag 42
+  config.tag_id = 42;  // Target doesn't have tag 42
 
   TagFilter filter(config);
   assert(filter.passes(ctx) == false);
@@ -256,22 +263,23 @@ void test_tag_filter_no_match() {
   std::cout << "✓ TagFilter no match test passed" << std::endl;
 }
 
-void test_tag_filter_empty_required() {
-  std::cout << "Testing TagFilter empty required tags..." << std::endl;
+void test_tag_filter_on_actor() {
+  std::cout << "Testing TagFilter on actor..." << std::endl;
 
   TestActivationObject actor("actor");
   TestActivationObject target("target");
+  actor.tag_ids.push_back(99);
 
   HandlerContext ctx(&actor, &target);
 
   TagFilterConfig config;
-  config.entity = EntityRef::target;
-  // No required tags - should pass
+  config.entity = EntityRef::actor;
+  config.tag_id = 99;
 
   TagFilter filter(config);
   assert(filter.passes(ctx) == true);
 
-  std::cout << "✓ TagFilter empty required tags test passed" << std::endl;
+  std::cout << "✓ TagFilter on actor test passed" << std::endl;
 }
 
 // ============================================================================
@@ -660,7 +668,7 @@ int main() {
   test_alignment_filter_unaligned();
   test_tag_filter_matches();
   test_tag_filter_no_match();
-  test_tag_filter_empty_required();
+  test_tag_filter_on_actor();
 
   // Mutation tests
   test_resource_delta_mutation_add();

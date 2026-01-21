@@ -1,21 +1,30 @@
 """Shared mutation conversion utilities for Python-to-C++ config conversion."""
 
 from mettagrid.config.mutation_config import (
+    AddTagMutation,
+    AlignmentEntityTarget,
     AlignmentMutation,
     AlignTo,
     ClearInventoryMutation,
     EntityTarget,
     FreezeMutation,
+    RemoveTagMutation,
     ResourceDeltaMutation,
     ResourceTransferMutation,
+    StatsMutation,
+    StatsTarget,
 )
+from mettagrid.mettagrid_c import AddTagMutationConfig as CppAddTagMutationConfig
 from mettagrid.mettagrid_c import AlignmentMutationConfig as CppAlignmentMutationConfig
 from mettagrid.mettagrid_c import AlignTo as CppAlignTo
 from mettagrid.mettagrid_c import ClearInventoryMutationConfig as CppClearInventoryMutationConfig
 from mettagrid.mettagrid_c import EntityRef as CppEntityRef
 from mettagrid.mettagrid_c import FreezeMutationConfig as CppFreezeMutationConfig
+from mettagrid.mettagrid_c import RemoveTagMutationConfig as CppRemoveTagMutationConfig
 from mettagrid.mettagrid_c import ResourceDeltaMutationConfig as CppResourceDeltaMutationConfig
 from mettagrid.mettagrid_c import ResourceTransferMutationConfig as CppResourceTransferMutationConfig
+from mettagrid.mettagrid_c import StatsMutationConfig as CppStatsMutationConfig
+from mettagrid.mettagrid_c import StatsTarget as CppStatsTarget
 
 # Mapping from Python EntityTarget enum to C++ EntityRef enum
 _ENTITY_TARGET_TO_CPP: dict[EntityTarget, CppEntityRef] = {
@@ -29,6 +38,19 @@ _ENTITY_TARGET_TO_CPP: dict[EntityTarget, CppEntityRef] = {
 _ALIGN_TO_CPP: dict[AlignTo, CppAlignTo] = {
     AlignTo.ACTOR_COLLECTIVE: CppAlignTo.actor_collective,
     AlignTo.NONE: CppAlignTo.none,
+}
+
+# Mapping from Python StatsTarget enum to C++ StatsTarget enum
+_STATS_TARGET_TO_CPP: dict[StatsTarget, CppStatsTarget] = {
+    StatsTarget.GAME: CppStatsTarget.game,
+    StatsTarget.AGENT: CppStatsTarget.agent,
+    StatsTarget.COLLECTIVE: CppStatsTarget.collective,
+}
+
+# Mapping from Python AlignmentEntityTarget enum to C++ EntityRef enum
+_ALIGNMENT_ENTITY_TARGET_TO_CPP: dict[AlignmentEntityTarget, CppEntityRef] = {
+    AlignmentEntityTarget.ACTOR: CppEntityRef.actor,
+    AlignmentEntityTarget.TARGET: CppEntityRef.target,
 }
 
 
@@ -61,6 +83,7 @@ def convert_mutations(
     target_obj,
     resource_name_to_id: dict[str, int],
     limit_name_to_resource_ids: dict[str, list[int]],
+    tag_name_to_id: dict[str, int],
     context: str = "",
 ) -> None:
     """Convert Python mutations and add them to a C++ config object.
@@ -70,6 +93,7 @@ def convert_mutations(
         target_obj: C++ config object with add_*_mutation methods (e.g., CppHandlerConfig)
         resource_name_to_id: Dict mapping resource names to IDs
         limit_name_to_resource_ids: Dict mapping limit names to lists of resource IDs
+        tag_name_to_id: Dict mapping tag names to IDs
         context: Description for error messages (e.g., "handler 'foo'")
     """
     for mutation in mutations:
@@ -116,3 +140,24 @@ def convert_mutations(
                 )
             cpp_mutation.resource_ids = limit_name_to_resource_ids[limit_name]
             target_obj.add_clear_inventory_mutation(cpp_mutation)
+
+        elif isinstance(mutation, StatsMutation):
+            cpp_mutation = CppStatsMutationConfig()
+            cpp_mutation.stat_name = mutation.stat
+            cpp_mutation.delta = mutation.delta
+            cpp_mutation.target = _STATS_TARGET_TO_CPP.get(mutation.target, CppStatsTarget.collective)
+            target_obj.add_stats_mutation(cpp_mutation)
+
+        elif isinstance(mutation, AddTagMutation):
+            if mutation.tag in tag_name_to_id:
+                cpp_mutation = CppAddTagMutationConfig()
+                cpp_mutation.entity = _ALIGNMENT_ENTITY_TARGET_TO_CPP.get(mutation.target, CppEntityRef.target)
+                cpp_mutation.tag_id = tag_name_to_id[mutation.tag]
+                target_obj.add_add_tag_mutation(cpp_mutation)
+
+        elif isinstance(mutation, RemoveTagMutation):
+            if mutation.tag in tag_name_to_id:
+                cpp_mutation = CppRemoveTagMutationConfig()
+                cpp_mutation.entity = _ALIGNMENT_ENTITY_TARGET_TO_CPP.get(mutation.target, CppEntityRef.target)
+                cpp_mutation.tag_id = tag_name_to_id[mutation.tag]
+                target_obj.add_remove_tag_mutation(cpp_mutation)

@@ -28,9 +28,11 @@ from mettagrid.mettagrid_c import HandlerConfig as CppHandlerConfig
 from mettagrid.mettagrid_c import InventoryConfig as CppInventoryConfig
 from mettagrid.mettagrid_c import LimitDef as CppLimitDef
 from mettagrid.mettagrid_c import MoveActionConfig as CppMoveActionConfig
+from mettagrid.mettagrid_c import NearFilterConfig as CppNearFilterConfig
 from mettagrid.mettagrid_c import Protocol as CppProtocol
 from mettagrid.mettagrid_c import ResourceDeltaMutationConfig as CppResourceDeltaMutationConfig
 from mettagrid.mettagrid_c import ResourceFilterConfig as CppResourceFilterConfig
+from mettagrid.mettagrid_c import TagFilterConfig as CppTagFilterConfig
 from mettagrid.mettagrid_c import TransferActionConfig as CppTransferActionConfig
 from mettagrid.mettagrid_c import VibeFilterConfig as CppVibeFilterConfig
 from mettagrid.mettagrid_c import VibeTransferEffect as CppVibeTransferEffect
@@ -48,7 +50,7 @@ def _convert_alignment_condition(alignment) -> CppAlignmentCondition:
     return mapping.get(alignment, CppAlignmentCondition.same_collective)
 
 
-def _convert_handlers(handlers_dict, resource_name_to_id, limit_name_to_resource_ids, vibe_name_to_id):
+def _convert_handlers(handlers_dict, resource_name_to_id, limit_name_to_resource_ids, vibe_name_to_id, tag_name_to_id):
     """Convert Python Handler dict to C++ HandlerConfig list.
 
     Args:
@@ -56,6 +58,7 @@ def _convert_handlers(handlers_dict, resource_name_to_id, limit_name_to_resource
         resource_name_to_id: Dict mapping resource names to IDs
         limit_name_to_resource_ids: Dict mapping limit names to lists of resource IDs
         vibe_name_to_id: Dict mapping vibe names to IDs
+        tag_name_to_id: Dict mapping tag names to IDs
 
     Returns:
         List of CppHandlerConfig objects
@@ -92,12 +95,36 @@ def _convert_handlers(handlers_dict, resource_name_to_id, limit_name_to_resource
                     cpp_filter.vibe_id = vibe_name_to_id[filter_config.vibe]
                     cpp_handler.add_vibe_filter(cpp_filter)
 
+            elif filter_type == "tag":
+                if filter_config.tag in tag_name_to_id:
+                    cpp_filter = CppTagFilterConfig()
+                    cpp_filter.entity = convert_entity_ref(filter_config.target)
+                    cpp_filter.tag_id = tag_name_to_id[filter_config.tag]
+                    cpp_handler.add_tag_filter(cpp_filter)
+
+            elif filter_type == "near":
+                # NearFilter requires a tag in inner_filters for C++ conversion
+                # Extract the tag from the first TagFilter in inner_filters
+                inner_tag_id = -1
+                for inner_filter in filter_config.inner_filters:
+                    inner_type = getattr(inner_filter, "filter_type", None)
+                    if inner_type == "tag" and inner_filter.tag in tag_name_to_id:
+                        inner_tag_id = tag_name_to_id[inner_filter.tag]
+                        break
+                if inner_tag_id >= 0:
+                    cpp_filter = CppNearFilterConfig()
+                    cpp_filter.entity = convert_entity_ref(filter_config.target)
+                    cpp_filter.radius = filter_config.radius
+                    cpp_filter.inner_tag_id = inner_tag_id
+                    cpp_handler.add_near_filter(cpp_filter)
+
         # Convert mutations using shared utility
         convert_mutations(
             handler.mutations,
             cpp_handler,
             resource_name_to_id,
             limit_name_to_resource_ids,
+            tag_name_to_id,
             context=f"handler '{handler_name}'",
         )
 
@@ -211,6 +238,13 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
     all_tags = set()
     for obj_config in game_config.objects.values():
         all_tags.update(obj_config.tags)
+        # Collect tags from handler filters
+        for handler_dict in [obj_config.on_use_handlers, obj_config.on_update_handlers, obj_config.aoe_handlers]:
+            if handler_dict:
+                for handler in handler_dict.values():
+                    for filter_config in handler.filters:
+                        if getattr(filter_config, "filter_type", None) == "tag":
+                            all_tags.add(filter_config.tag)
 
     # Collect tags from agents (created from default config if list was empty)
     for agent_config in game_config.agents:
@@ -466,15 +500,27 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
             # Convert the three handler types
             if object_config.on_use_handlers:
                 cpp_config.on_use_handlers = _convert_handlers(
-                    object_config.on_use_handlers, resource_name_to_id, limit_name_to_resource_ids, vibe_name_to_id
+                    object_config.on_use_handlers,
+                    resource_name_to_id,
+                    limit_name_to_resource_ids,
+                    vibe_name_to_id,
+                    tag_name_to_id,
                 )
             if object_config.on_update_handlers:
                 cpp_config.on_update_handlers = _convert_handlers(
-                    object_config.on_update_handlers, resource_name_to_id, limit_name_to_resource_ids, vibe_name_to_id
+                    object_config.on_update_handlers,
+                    resource_name_to_id,
+                    limit_name_to_resource_ids,
+                    vibe_name_to_id,
+                    tag_name_to_id,
                 )
             if object_config.aoe_handlers:
                 cpp_config.aoe_handlers = _convert_handlers(
-                    object_config.aoe_handlers, resource_name_to_id, limit_name_to_resource_ids, vibe_name_to_id
+                    object_config.aoe_handlers,
+                    resource_name_to_id,
+                    limit_name_to_resource_ids,
+                    vibe_name_to_id,
+                    tag_name_to_id,
                 )
 
             # Convert aoes (AOEEffectConfig) to AOE handlers
