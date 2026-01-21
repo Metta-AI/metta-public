@@ -206,16 +206,17 @@ def frontend(
     env = _base_env()
 
     if backend == "local":
-        env["VITE_API_URL"] = LOCAL_BACKEND_URL
+        env["OBSERVATORY_API_URL"] = LOCAL_BACKEND_URL
+        env["DEV_AUTH_TOKEN"] = LOCAL_MACHINE_TOKEN
         info(f"Connecting to local backend at {LOCAL_BACKEND_URL}")
     else:
-        env["VITE_API_URL"] = PROD_STATS_SERVER_URI
-        if token := get_machine_token(env["VITE_API_URL"]):
-            env["VITE_AUTH_TOKEN"] = token
+        env["OBSERVATORY_API_URL"] = PROD_STATS_SERVER_URI
+        if token := get_machine_token(env["OBSERVATORY_API_URL"]):
+            env["DEV_AUTH_TOKEN"] = token
         info("Connecting to prod backend")
 
     info("Starting Observatory frontend")
-    info(f"API URL: {env.get('VITE_API_URL')}")
+    info(f"API URL: {env.get('OBSERVATORY_API_URL')}")
 
     subprocess.run(["pnpm", "run", "dev"], env=env, check=True, cwd=repo_root / "observatory")
 

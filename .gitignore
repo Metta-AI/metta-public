@@ -12,6 +12,7 @@ resources
 .vscode/PythonImportHelper-v2-Completion.json
 .idea/
 .task
+*.local.code-workspace
 
 # OS-specific
 **/.DS_Store
@@ -49,6 +50,7 @@ build-coverage/
 # Node.js / Frontend
 node_modules/
 .next/
+next-env.d.ts
 .pnpm/
 .vite/
 dist/
@@ -104,9 +106,6 @@ recipes/experiment/scratchpad/
 # Cursor MCP configuration (may contain credentials)
 .cursor-mcp/
 
-# TODO - remove after troubleshooting stability and re-add to keys in .github/workflows/checks.yml
-mettagrid/MODULE.bazel.lock
-
 # Stable Release System
 devops/stable/state/
 devops/stable/release-notes/
@@ -139,3 +138,9 @@ terraform.tfstate
 tools/dev/python_imports/*.json
 tools/dev/python_imports/*.txt
 .import_linter_cache/
+
+# In-repo worktrees
+.worktrees/
+
+# Claude memory directories
+.memory/

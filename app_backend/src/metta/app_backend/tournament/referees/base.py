@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from uuid import UUID
 
+from metta_alo.scoring import Scorer, WeightedScorer
 from pydantic import BaseModel
 from sqlmodel import select
 
@@ -33,19 +34,9 @@ class ScoredMatchData(BaseModel):
     episode_tags: dict[str, str] = {}
 
 
-class ScorerInterface(ABC):
-    @abstractmethod
-    def compute_scores(
-        self,
-        policy_version_ids: list[UUID],
-        matches: list[ScoredMatchData],
-    ) -> dict[UUID, float]:
-        pass
-
-
 class RefereeBase(ABC):
-    scorer: ScorerInterface
     description: str = ""
+    scorer: Scorer = WeightedScorer()
 
     @abstractmethod
     def get_matches_to_schedule(

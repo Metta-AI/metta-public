@@ -9,6 +9,7 @@
 # - Packages not listed here won't be scanned, so contracts can't check their imports
 # - The "metta" parent namespace is NOT listed to avoid "shared descendants" errors
 root_packages =
+    metta_alo
     metta.tools
     metta.gridworks
     metta.setup
@@ -64,11 +65,11 @@ forbidden_modules =
     tribal_village
 
 
-[importlinter:contract:mettagrid-independence]
-name = mettagrid cannot import from metta or cogames
+[importlinter:contract:cogames-alo-independence]
+name = metta_alo cannot import from metta or cogames (only mettagrid)
 type = forbidden
 source_modules =
-    mettagrid
+    metta_alo
 forbidden_modules =
     metta
     cogames
@@ -78,8 +79,23 @@ forbidden_modules =
     tribal_village
 
 
+[importlinter:contract:mettagrid-independence]
+name = mettagrid cannot import from metta or cogames
+type = forbidden
+source_modules =
+    mettagrid
+forbidden_modules =
+    metta
+    cogames
+    metta_alo
+    cortex
+    gitta
+    codebot
+    tribal_village
+
+
 [importlinter:contract:app-backend-independence]
-name = app_backend can only import metta.common
+name = app_backend can import metta.common or metta_alo
 type = forbidden
 source_modules =
     metta.app_backend

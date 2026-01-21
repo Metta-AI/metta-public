@@ -15,7 +15,6 @@
 #include "objects/collective.hpp"
 #include "objects/protocol.hpp"
 #include "objects/wall.hpp"
-#include "systems/clipper_config.hpp"
 #include "systems/packed_coordinate.hpp"
 #include "systems/stats_tracker.hpp"
 
@@ -88,9 +87,10 @@ py::dict MettaGrid::grid_objects(int min_row, int max_row, int min_col, int max_
       obj_dict["inventory"] = inventory_dict;
     }
 
-    // Add collective_id for alignable objects
+    // Add collective_id/name for alignable objects
     Collective* collective = obj->getCollective();
     if (collective != nullptr) {
+      obj_dict["collective_name"] = collective->name;
       // Find the index of this collective in _collectives
       for (size_t i = 0; i < _collectives.size(); i++) {
         if (_collectives[i].get() == collective) {
@@ -124,8 +124,6 @@ py::dict MettaGrid::grid_objects(int min_row, int max_row, int min_col, int max_
     if (auto* assembler = dynamic_cast<Assembler*>(obj)) {
       obj_dict["cooldown_remaining"] = assembler->cooldown_remaining();
       obj_dict["cooldown_duration"] = assembler->cooldown_duration;
-      obj_dict["is_clipped"] = assembler->is_clipped;
-      obj_dict["is_clip_immune"] = assembler->clip_immune;
       obj_dict["uses_count"] = assembler->uses_count;
       obj_dict["max_uses"] = assembler->max_uses;
       obj_dict["allow_partial_usage"] = assembler->allow_partial_usage;
@@ -152,7 +150,7 @@ py::dict MettaGrid::grid_objects(int min_row, int max_row, int min_col, int max_
 
       // Add all protocols information
       const std::unordered_map<GroupVibe, vector<std::shared_ptr<Protocol>>>& active_protocols =
-          assembler->is_clipped ? assembler->unclip_protocols : assembler->protocols;
+          assembler->protocols;
       py::list protocols_list;
 
       for (const auto& [vibe, protocols] : active_protocols) {
@@ -220,6 +218,7 @@ py::dict MettaGrid::get_episode_stats() {
   // {
   //   "game": dict[str, float],  // Global game statistics
   //   "agent": list[dict[str, float]],  // Per-agent statistics
+  //   "collective": dict[str, dict[str, float]],  // Per-collective statistics (name -> stats)
   // }
 
   py::dict stats;
@@ -230,6 +229,12 @@ py::dict MettaGrid::get_episode_stats() {
     agent_stats.append(py::cast(agent->stats.to_dict()));
   }
   stats["agent"] = agent_stats;
+
+  py::dict collective_stats;
+  for (const auto& collective : _collectives) {
+    collective_stats[py::str(collective->name)] = py::cast(collective->stats.to_dict());
+  }
+  stats["collective"] = collective_stats;
 
   return stats;
 }
@@ -378,7 +383,6 @@ PYBIND11_MODULE(mettagrid_c, m) {
   bind_change_vibe_action_config(m);
   bind_move_action_config(m);
   bind_global_obs_config(m);
-  bind_clipper_config(m);
   bind_game_config(m);
 
   // Handler bindings

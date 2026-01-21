@@ -11,7 +11,12 @@ from metta.tools.stub import StubTool
 from metta.tools.sweep import SweepTool
 from metta.tools.train import TrainTool
 from mettagrid.config import vibes
-from recipes.experiment.cogs_v_clips import get_cvc_sweep_search_space, make_training_env, train_single_mission
+from recipes.experiment.cogs_v_clips import (
+    _normalize_variant_names,
+    get_cvc_sweep_search_space,
+    make_training_env,
+    train_single_mission,
+)
 
 
 def train(
@@ -21,12 +26,23 @@ def train(
     eval_difficulty: str | None = "standard",
     policy_architecture: PolicyArchitecture | None = None,
     teacher: TeacherConfig | None = None,
+    use_default_teacher: bool = False,
 ) -> TrainTool:
     """Train on machina_1.open_world with sweep-tuned defaults and single-map eval."""
     if variants is None:
         variants = ["heart_chorus"]
     if eval_variants is None:
         eval_variants = variants
+
+    if teacher is None and use_default_teacher:
+        teacher = TeacherConfig(
+            mode="supervisor",
+            policy_uri="metta://policy/dinky:v15",
+            steps=5_500_000_000,
+            teacher_led_proportion=0.0,
+            anneal_start_step=2_500_000_000,
+            ppo_begin_step=0,
+        )
 
     tt = train_single_mission(
         mission="machina_1.open_world",
@@ -48,6 +64,7 @@ def train(
     # Explicitly keep full vibe/action definitions so saved checkpoints remain compatible.
     full_vibes = [v.name for v in vibes.VIBES]
     env_cfg = tt.training_env.curriculum.task_generator.env
+    env_cfg.game.max_steps = 10000
     env_cfg.game.vibe_names = full_vibes
     change_vibe = getattr(env_cfg.game.actions, "change_vibe", None)
     if change_vibe is not None:
@@ -55,7 +72,16 @@ def train(
     if env_cfg.game.agent.initial_vibe >= len(full_vibes):
         env_cfg.game.agent.initial_vibe = 0
 
-    eval_env = make_training_env(num_cogs=num_cogs, mission="machina_1.open_world", variants=eval_variants)
+    eval_variant_names = _normalize_variant_names(
+        initial=[eval_difficulty] if eval_difficulty else None,
+        variants=eval_variants,
+    )
+    eval_env = make_training_env(
+        num_cogs=num_cogs,
+        mission="machina_1.open_world",
+        variants=eval_variant_names or None,
+    )
+    eval_env.game.max_steps = 10000
     tt.evaluator.simulations = [
         SimulationConfig(
             suite="cogs_vs_clips",
@@ -75,6 +101,7 @@ def train_sweep(
     eval_difficulty: str | None = "standard",
     policy_architecture: PolicyArchitecture | None = None,
     teacher: TeacherConfig | None = None,
+    use_default_teacher: bool = False,
 ) -> TrainTool:
     """Sweep-friendly train with heart_chorus baked in."""
 
@@ -91,6 +118,7 @@ def train_sweep(
         eval_difficulty=eval_difficulty,
         policy_architecture=policy_architecture,
         teacher=teacher,
+        use_default_teacher=use_default_teacher,
     )
     # Sweep-friendly default (kept consistent with the shared CvC sweep search space).
     tt.trainer.total_timesteps = 1_000_000_000

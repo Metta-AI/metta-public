@@ -26,23 +26,23 @@ from cogames.cogs_vs_clips.stations import (
 )
 from mettagrid.base_config import Config
 from mettagrid.config import vibes
-from mettagrid.config.mettagrid_config import (
+from mettagrid.config.action_config import (
     ActionsConfig,
+    ChangeVibeActionConfig,
+    MoveActionConfig,
+    NoopActionConfig,
+    TransferActionConfig,
+    VibeTransfer,
+)
+from mettagrid.config.mettagrid_config import (
     AgentConfig,
     AgentRewards,
-    ChangeVibeActionConfig,
-    ClipperConfig,
     CollectiveConfig,
     GameConfig,
     GlobalObsConfig,
     InventoryConfig,
     MettaGridConfig,
-    MoveActionConfig,
-    NoopActionConfig,
-    ProtocolConfig,
     ResourceLimitsConfig,
-    TransferActionConfig,
-    VibeTransfer,
 )
 from mettagrid.config.vibes import Vibe
 from mettagrid.map_builder.map_builder import AnyMapBuilderConfig
@@ -136,7 +136,6 @@ class Mission(Config):
     wall: CvCWallConfig = Field(default_factory=CvCWallConfig)
     assembler: CvCAssemblerConfig = Field(default_factory=CvCAssemblerConfig)
 
-    clip_period: int = Field(default=0)
     cargo_capacity: int = Field(default=100)
     energy_capacity: int = Field(default=100)
     energy_regen_amount: int = Field(default=1)
@@ -199,13 +198,13 @@ class Mission(Config):
             agent=AgentConfig(
                 inventory=InventoryConfig(
                     limits={
-                        "heart": ResourceLimitsConfig(limit=self.heart_capacity, resources=["heart"]),
-                        "energy": ResourceLimitsConfig(limit=self.energy_capacity, resources=["energy"]),
+                        "heart": ResourceLimitsConfig(min=self.heart_capacity, resources=["heart"]),
+                        "energy": ResourceLimitsConfig(min=self.energy_capacity, resources=["energy"]),
                         "cargo": ResourceLimitsConfig(
-                            limit=self.cargo_capacity, resources=["carbon", "oxygen", "germanium", "silicon"]
+                            min=self.cargo_capacity, resources=["carbon", "oxygen", "germanium", "silicon"]
                         ),
                         "gear": ResourceLimitsConfig(
-                            limit=self.gear_capacity, resources=["scrambler", "modulator", "decoder", "resonator"]
+                            min=self.gear_capacity, resources=["scrambler", "modulator", "decoder", "resonator"]
                         ),
                     },
                     initial={"energy": self.energy_capacity},
@@ -218,27 +217,6 @@ class Mission(Config):
                 diversity_tracked_resources=["energy", "carbon", "oxygen", "germanium", "silicon", "heart"],
             ),
             inventory_regen_interval=self.inventory_regen_interval,
-            clipper=ClipperConfig(
-                unclipping_protocols=[
-                    ProtocolConfig(
-                        input_resources={"decoder": 1},
-                        cooldown=1,
-                    ),
-                    ProtocolConfig(
-                        input_resources={"modulator": 1},
-                        cooldown=1,
-                    ),
-                    ProtocolConfig(
-                        input_resources={"scrambler": 1},
-                        cooldown=1,
-                    ),
-                    ProtocolConfig(
-                        input_resources={"resonator": 1},
-                        cooldown=1,
-                    ),
-                ],
-                clip_period=self.clip_period,
-            ),
             objects={
                 "wall": self.wall.station_cfg(),
                 "assembler": self.assembler.station_cfg(),
@@ -274,20 +252,6 @@ class Mission(Config):
                         "vibe_transfers": {"default": {"silicon": 255}},
                     }
                 ),
-                # Clipped variants with unique map_names so they don't conflict with regular extractors
-                # These are used by maps that explicitly place clipped extractors
-                "clipped_carbon_extractor": self.carbon_extractor.model_copy(update={"start_clipped": True})
-                .station_cfg()
-                .model_copy(update={"map_name": "clipped_carbon_extractor"}),
-                "clipped_oxygen_extractor": self.oxygen_extractor.model_copy(update={"start_clipped": True})
-                .station_cfg()
-                .model_copy(update={"map_name": "clipped_oxygen_extractor"}),
-                "clipped_germanium_extractor": self.germanium_extractor.model_copy(update={"start_clipped": True})
-                .station_cfg()
-                .model_copy(update={"map_name": "clipped_germanium_extractor"}),
-                "clipped_silicon_extractor": self.silicon_extractor.model_copy(update={"start_clipped": True})
-                .station_cfg()
-                .model_copy(update={"map_name": "clipped_silicon_extractor"}),
             },
         )
 
@@ -371,41 +335,14 @@ class CogsGuardMission(Config):
                 noop=NoopActionConfig(),
                 change_vibe=ChangeVibeActionConfig(vibes=COGSGUARD_VIBES),
             ),
-            agent=AgentConfig(
-                collective="cogs",
-                inventory=InventoryConfig(
-                    limits={
-                        "gear": ResourceLimitsConfig(limit=self.cog.gear_limit, resources=gear),
-                        "hp": ResourceLimitsConfig(
-                            limit=self.cog.hp_limit, resources=["hp"], modifiers=self.cog.hp_modifiers
-                        ),
-                        "heart": ResourceLimitsConfig(limit=self.cog.heart_limit, resources=["heart"]),
-                        "energy": ResourceLimitsConfig(
-                            limit=self.cog.energy_limit, resources=["energy"], modifiers=self.cog.energy_modifiers
-                        ),
-                        "cargo": ResourceLimitsConfig(
-                            limit=self.cog.cargo_limit, resources=elements, modifiers=self.cog.cargo_modifiers
-                        ),
-                        "influence": ResourceLimitsConfig(
-                            limit=self.cog.influence_limit,
-                            resources=["influence"],
-                            modifiers=self.cog.influence_modifiers,
-                        ),
-                    },
-                    initial={"energy": self.cog.initial_energy, "hp": self.cog.initial_hp},
-                    regen_amounts={
-                        "default": {
-                            "energy": self.cog.energy_regen,
-                            "hp": self.cog.hp_regen,
-                            "influence": self.cog.influence_regen,
+            agent=self.cog.agent_config(gear=gear, elements=elements).model_copy(
+                update={
+                    "rewards": AgentRewards(
+                        collective_stats={
+                            "aligned.junction.held": 1.0 / self.max_steps,
                         },
-                    },
-                ),
-                rewards=AgentRewards(
-                    collective_stats={
-                        "aligned.junction.held": 1.0 / self.max_steps,
-                    },
-                ),
+                    ),
+                }
             ),
             inventory_regen_interval=self.inventory_regen_interval,
             objects={
@@ -420,8 +357,8 @@ class CogsGuardMission(Config):
                 "cogs": CollectiveConfig(
                     inventory=InventoryConfig(
                         limits={
-                            "resources": ResourceLimitsConfig(limit=10000, resources=elements),
-                            "hearts": ResourceLimitsConfig(limit=65535, resources=["heart"]),
+                            "resources": ResourceLimitsConfig(min=10000, resources=elements),
+                            "hearts": ResourceLimitsConfig(min=65535, resources=["heart"]),
                         },
                         initial={
                             "carbon": self.collective_initial_carbon,
