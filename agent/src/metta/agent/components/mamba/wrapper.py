@@ -62,25 +62,26 @@ def create_block(
     *,
     guard_triton: bool = True,
 ):
-    factory_kwargs = {"device": device, "dtype": dtype}
     if layer_idx not in attn_layer_idx:
         # Create a copy of the config to modify
         ssm_cfg = copy.deepcopy(ssm_cfg)
         ssm_layer = ssm_cfg.pop("layer", "Mamba2")
         if ssm_layer != "Mamba2":
             raise ValueError(f"Invalid ssm_layer: {ssm_layer}, only support Mamba2")
-        mixer_cls = partial(Mamba2, layer_idx=layer_idx, **ssm_cfg, **factory_kwargs)
+        mixer_cls = partial(Mamba2, layer_idx=layer_idx, device=device, dtype=dtype, **ssm_cfg)
     else:
-        mixer_cls = partial(MHA, layer_idx=layer_idx, **attn_cfg, **factory_kwargs)
+        mixer_cls = partial(MHA, layer_idx=layer_idx, device=device, dtype=dtype, **attn_cfg)
     if guard_triton and rms_norm and RMSNorm is None:
         raise RuntimeError(
             "MambaWrapperModel requires Triton RMSNorm kernels; install torchao/triton or disable rms_norm"
         )
-    norm_cls = partial(nn.LayerNorm if not rms_norm else RMSNorm, eps=norm_epsilon, **factory_kwargs)
+    norm_cls = partial(nn.LayerNorm if not rms_norm else RMSNorm, eps=norm_epsilon, device=device, dtype=dtype)
     if d_intermediate == 0:
         mlp_cls = nn.Identity
     else:
-        mlp_cls = partial(MLP, hidden_features=d_intermediate, out_features=d_model, **pff_cfg, **factory_kwargs)
+        mlp_cls = partial(
+            MLP, hidden_features=d_intermediate, out_features=d_model, device=device, dtype=dtype, **pff_cfg
+        )
     block = Block(
         d_model,
         mixer_cls,
@@ -176,8 +177,6 @@ class MixerModel(nn.Module):
 
         self.action_dim = action_dim
         self.feat_dim = d_model
-
-        # self.embedding = nn.Embedding(vocab_size, d_model, **factory_kwargs)
 
         norm_cls = RMSNorm if rms_norm and RMSNorm is not None else nn.LayerNorm
         self.stem = nn.Sequential(
@@ -293,7 +292,6 @@ class MambaWrapperModel(nn.Module, GenerationMixin):
         rms_norm = config.rms_norm
         residual_in_fp32 = config.residual_in_fp32
         fused_add_norm = config.fused_add_norm
-        factory_kwargs = {"device": device, "dtype": dtype, "norm_epsilon": None}
 
         super().__init__()
         self.backbone = MixerModel(
@@ -311,10 +309,9 @@ class MambaWrapperModel(nn.Module, GenerationMixin):
             initializer_cfg=initializer_cfg,
             fused_add_norm=fused_add_norm,
             residual_in_fp32=residual_in_fp32,
-            **factory_kwargs,
+            device=device,
+            dtype=dtype,
         )
-        # self.lm_head = nn.Linear(d_model, vocab_size, bias=False, **factory_kwargs)
-
         # Initialize weights and apply final processing
         self.apply(
             partial(

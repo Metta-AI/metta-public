@@ -23,8 +23,8 @@ logger = logging.getLogger(__name__)
 FlatKey = str
 
 
-def _td_flatten(col: Collection[Any]) -> Tuple[Iterable[Any], tuple]:
-    td = TensorDict.from_list(col)
+def _td_flatten(node: Collection[Any]) -> Tuple[Iterable[Any], tuple]:
+    td = cast(TensorDict, node)  # Satisfies Pyright
     keys = tuple(td.keys())
     children = [td.get(k) for k in keys]
     meta = (
