@@ -190,13 +190,13 @@ def _run_recipe_tests(*, verbose: bool = False, name_filter: str | None = None, 
 
 
 _CHECK_PYRIGHT_PACKAGES = [
-    "packages/cogames",
+    "agent",
     "app_backend",
-    "packages/mettagrid/python/src",  # mettagrid/tests is not type-safe yet
     "common",
     "metta/gridworks",
-    "agent",
     "metta/rl",
+    "packages/cogames",
+    "packages/mettagrid/python/src",  # mettagrid/tests is not type-safe yet
 ]
 
 
