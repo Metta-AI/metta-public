@@ -361,22 +361,22 @@ def train(
         checkpoints = sorted(run_dir.glob("model_*.pt"), key=lambda path: path.stat().st_mtime)
 
         if checkpoints:
-            final_checkpoint = checkpoints[-1]
-            spec = SubmissionPolicySpec(
-                class_path=policy_class_path,
-                data_path=final_checkpoint.name,
-            )
-            with tempfile.NamedTemporaryFile(
-                dir=run_dir,
-                prefix=f".{POLICY_SPEC_FILENAME}.",
-                suffix=".tmp",
-                delete=False,
-            ) as tmp:
-                tmp_path = Path(tmp.name)
-                tmp.write(spec.model_dump_json().encode("utf-8"))
-            tmp_path.replace(run_dir / POLICY_SPEC_FILENAME)
-
             if not training_diverged:
+                final_checkpoint = checkpoints[-1]
+                spec = SubmissionPolicySpec(
+                    class_path=policy_class_path,
+                    data_path=final_checkpoint.name,
+                )
+                with tempfile.NamedTemporaryFile(
+                    dir=run_dir,
+                    prefix=f".{POLICY_SPEC_FILENAME}.",
+                    suffix=".tmp",
+                    delete=False,
+                ) as tmp:
+                    tmp_path = Path(tmp.name)
+                    tmp.write(spec.model_dump_json().encode("utf-8"))
+                tmp_path.replace(run_dir / POLICY_SPEC_FILENAME)
+
                 console.print()
                 console.print(f"Final checkpoint: [cyan]{final_checkpoint}[/cyan]")
                 if trainer.epoch < checkpoint_interval:
