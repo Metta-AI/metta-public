@@ -9,26 +9,6 @@ from metta.rl.training.update_epochs_tuner import UpdateEpochAutoTunerConfig
 from mettagrid.base_config import Config
 
 
-# av remove these two once TI is working
-class RewardCenteringConfig(Config):
-    enabled: bool = True
-    beta: float = Field(default=1e-3, gt=0, le=1.0)
-    initial_reward_mean: float = 0.0
-
-
-class AdvantageConfig(Config):
-    vtrace_rho_clip: float = Field(default=1.0, gt=0)
-    vtrace_c_clip: float = Field(default=1.0, gt=0)
-
-    # Average-reward baseline: replace r with (r - r_bar) and update r_bar via EMA.
-    reward_centering: RewardCenteringConfig = Field(default_factory=RewardCenteringConfig)
-
-    gamma: float = Field(default=1.0, ge=0, le=1.0)
-    gae_lambda: float = Field(default=0.95, ge=0, le=1.0)
-
-    advantage_method: Literal["vtrace", "delta_lambda"] = "delta_lambda"
-
-
 class InitialPolicyConfig(Config):
     uri: str | None = None
     type: Literal["top", "latest", "specific"] = "top"
@@ -56,7 +36,6 @@ class TrainerConfig(Config):
     total_timesteps: int = Field(default=10_000_000_000, gt=0)
     policy_assets: dict[str, PolicyAssetConfig] = Field(default_factory=lambda: {"learner0": PolicyAssetConfig()})
     losses: LossesConfig = Field(default_factory=LossesConfig)
-    advantage: AdvantageConfig = Field(default_factory=AdvantageConfig)
 
     require_contiguous_env_ids: bool = False
     verbose: bool = True

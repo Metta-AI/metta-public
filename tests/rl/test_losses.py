@@ -158,7 +158,6 @@ def test_cmpo_config_initializes_world_model() -> None:
     trainer_cfg = SimpleNamespace(
         total_timesteps=1024,
         batch_size=64,
-        advantage=SimpleNamespace(gamma=0.99, gae_lambda=0.95, vtrace_rho_clip=1.0, vtrace_c_clip=1.0),
     )
 
     cmpo_loss = cfg.create(DummyPolicy(), trainer_cfg, env, torch.device("cpu"), "cmpo")

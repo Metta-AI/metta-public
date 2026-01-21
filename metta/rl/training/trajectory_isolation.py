@@ -226,15 +226,19 @@ class TrajectoryIsolationSliceRuntime:
 
     def _run_loss_rollout_preprocesses(self, *, slice_td: TensorDict, context: Any) -> None:
         """Run loss preprocessors for the per-slice TensorDict."""
+        context.current_slice_cfg = self.cfg
         for loss_key in self.cfg.losses:
             loss = context.losses[loss_key]
             loss.rollout_preprocess(slice_td, context)
+        context.current_slice_cfg = None
 
     def _run_loss_rollout_postprocesses(self, *, slice_td: TensorDict, context: Any) -> None:
         """Run loss postprocessors for the per-slice TensorDict."""
+        context.current_slice_cfg = self.cfg
         for loss_key in self.cfg.losses:
             loss = context.losses[loss_key]
             loss.rollout_postprocess(slice_td, context)
+        context.current_slice_cfg = None
 
 
 class TrajectoryIsolator(TrainerComponent):
@@ -314,6 +318,26 @@ class TrajectoryIsolator(TrainerComponent):
 
     def training_phase_policy_slice_counts(self) -> dict[str, dict[str, int]]:
         return self._training_phase_policy_slice_counts
+
+    def reward_centering_initial_means(self) -> torch.Tensor:
+        runtime_slices = self.slice_plan
+
+        total_agents = int(self.context.experience.total_agents)
+        device = self.context.device
+        means = torch.empty((total_agents,), device=device, dtype=torch.float32)
+        assigned = torch.zeros((total_agents,), device=device, dtype=torch.bool)
+
+        for runtime_slice in runtime_slices:
+            slice_mask = runtime_slice.env_mask
+            if slice_mask.numel() == 0 or not bool(slice_mask.any()):
+                continue
+            means[slice_mask] = float(runtime_slice.cfg.advantage.reward_centering.initial_reward_mean)
+            assigned |= slice_mask
+
+        if not bool(assigned.all()):
+            raise RuntimeError("Reward-centering defaults not assigned for all agents.")
+
+        return means
 
     def allocate_minibatch_segments_per_slice(
         self, slices: list[TrajectoryIsolationSliceRuntime], minibatch_segments: int

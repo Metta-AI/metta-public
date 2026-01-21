@@ -15,7 +15,6 @@ from metta.rl.training import ComponentContext, TrainingEnvironment
 
 
 class PPOCriticConfig(LossConfig):
-    policy: str = Field(default="learner0")
     vf_clip_coef: float = Field(default=0.1, ge=0)
     vf_coef: float = Field(default=0.49657103419303894, ge=0)
     # Value loss clipping toggle
@@ -49,7 +48,12 @@ class PPOCritic(Loss):
         cfg: "PPOCriticConfig",
     ):
         super().__init__(policy_assets, trainer_cfg, env, device, instance_name, cfg)
-        self.policy = policy_assets.get(cfg.policy)
+
+    @property
+    def policy(self):
+        """Get the primary policy from the current slice."""
+        primary_policy_name = self._context.current_slice_cfg.primary_policy
+        return self._context.policy_assets.get(primary_policy_name)
 
     def get_experience_spec(self) -> Composite:
         act_space = self.env.single_action_space
@@ -100,7 +104,9 @@ class PPOCritic(Loss):
             return
 
         minibatch = shared_loss_data["sampled_mb"]
-        advantage_cfg = context.config.advantage
+        if context.current_slice_cfg is None:
+            raise RuntimeError("PPOCritic requires a trajectory slice to select advantage config.")
+        advantage_cfg = context.current_slice_cfg.advantage
         if self.cfg.critic_update == "gtd_lambda":
             if "values" not in minibatch.keys():
                 raise RuntimeError("delta_lambda advantages require minibatch['values']")
@@ -184,13 +190,16 @@ class PPOCritic(Loss):
                         float((rho_trim > rho_clip).float().mean().item())
                     )
                     centered_rewards = minibatch["rewards"] - minibatch["reward_baseline"]
+                    if context.current_slice_cfg is None:
+                        raise RuntimeError("PPOCritic requires a trajectory slice to select advantage config.")
+                    advantage_cfg = context.current_slice_cfg.advantage
                     corrected = self._importance_sampled_delta_lambda(
                         values=new_values[teacher_mask],
                         rewards=centered_rewards[teacher_mask],
                         dones=minibatch["dones"][teacher_mask],
                         rho=rho.detach()[teacher_mask],
-                        gamma=float(context.config.advantage.gamma),
-                        gae_lambda=float(context.config.advantage.gae_lambda),
+                        gamma=float(advantage_cfg.gamma),
+                        gae_lambda=float(advantage_cfg.gae_lambda),
                     )
                     delta_lambda = delta_lambda.clone()
                     delta_lambda[teacher_mask] = corrected

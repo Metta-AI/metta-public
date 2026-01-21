@@ -88,6 +88,22 @@ class CoreTrainingLoop:
                     f"Trajectory isolation slice '{runtime_slice.name}' has no assigned rows for this epoch."
                 )
 
+    def _reward_centering_betas(self, *, agent_ids: torch.Tensor) -> torch.Tensor:
+        runtime_slices = self.trajectory_isolator.slice_plan
+        betas = torch.empty(agent_ids.shape, device=agent_ids.device, dtype=torch.float32)
+        assigned = torch.zeros(agent_ids.shape, device=agent_ids.device, dtype=torch.bool)
+        for runtime_slice in runtime_slices:
+            slice_mask = runtime_slice.env_mask[agent_ids]
+            if not bool(slice_mask.any()):
+                continue
+            betas[slice_mask] = float(runtime_slice.cfg.advantage.reward_centering.beta)
+            assigned |= slice_mask
+
+        if not bool(assigned.all()):
+            raise RuntimeError("Reward-centering beta not assigned for all agents.")
+
+        return betas
+
     def rollout_phase(
         self,
         env: TrainingEnvironment,
@@ -102,6 +118,7 @@ class CoreTrainingLoop:
         Returns:
             RolloutResult with collected info
         """
+        self._validate_trajectory_slices_for_epoch()
         raw_infos: list[dict[str, Any]] = []
         self.experience.reset_for_rollout()
 
@@ -170,10 +187,10 @@ class CoreTrainingLoop:
                 self.experience.store(data_td=td, env_id=training_env_id)
 
             avg_reward = context.state.avg_reward
-            beta = float(context.config.advantage.reward_centering.beta)
+            betas = self._reward_centering_betas(agent_ids=agent_ids)
             with torch.no_grad():
                 rewards_f32 = td["rewards"].to(dtype=torch.float32)
-                avg_reward[agent_ids] = baseline + beta * (rewards_f32 - baseline)
+                avg_reward[agent_ids] = baseline + betas * (rewards_f32 - baseline)
             context.state.avg_reward = avg_reward
 
             assert "actions" in td, "No loss performed inference - at least one loss must generate actions"
@@ -233,7 +250,6 @@ class CoreTrainingLoop:
         Returns:
             Dictionary of loss statistics
         """
-        self._validate_trajectory_slices_for_epoch()
         primary_policy_slices = self.trajectory_isolator.training_phase_primary_policy_slices()
         policy_specs = self.trajectory_isolator.training_phase_policy_specs()
         policy_slice_counts = self.trajectory_isolator.training_phase_policy_slice_counts()
@@ -330,6 +346,7 @@ class CoreTrainingLoop:
                     used_keys: set[str] = set()
                     total_loss = torch.tensor(0.0, dtype=torch.float32, device=self.device)
                     for (runtime_slice, mb_data), policy_split_td in zip(slice_mb_data, split_policy_tds, strict=True):
+                        context.current_slice_cfg = runtime_slice.cfg
                         mb_data["policy_td"] = policy_split_td
                         sampled_mb = mb_data["sampled_mb"]
                         if "act_log_prob" in sampled_mb.keys() and "act_log_prob" in policy_split_td.keys():
@@ -345,6 +362,7 @@ class CoreTrainingLoop:
                             loss_val, mb_data, loss_requests_stop = loss_obj.train(mb_data, context, mb_idx)
                             total_loss = total_loss + loss_val
                             stop_update_epoch_mb = stop_update_epoch_mb or loss_requests_stop
+                        context.current_slice_cfg = None
 
                     if stop_update_epoch_mb:
                         stop_update_epoch = True

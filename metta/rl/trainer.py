@@ -163,10 +163,9 @@ class Trainer:
         )
 
         self._state = TrainerState()
-        reward_centering = self._cfg.advantage.reward_centering
         self._state.avg_reward = torch.full(
             (parallel_agents,),
-            float(reward_centering.initial_reward_mean),
+            0.0,
             device=self._device,
             dtype=torch.float32,
         )
@@ -207,6 +206,7 @@ class Trainer:
 
         trajectory_isolator = TrajectoryIsolator(config=self._trajectory_isolation)
         self.register(trajectory_isolator)
+        self._state.avg_reward = trajectory_isolator.reward_centering_initial_means()
 
         self.core_loop = CoreTrainingLoop(
             experience=self._experience,

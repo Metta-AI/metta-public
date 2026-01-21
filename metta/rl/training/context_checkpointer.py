@@ -70,11 +70,21 @@ class ContextCheckpointer(TrainerComponent):
 
         total_agents = int(context.experience.total_agents)
         device = context.experience.device
-        default_avg_reward = context.config.advantage.reward_centering.initial_reward_mean
+        trajectory_isolator = getattr(context, "trajectory_isolator", None)
+        if trajectory_isolator is None:
+            raise RuntimeError("Trajectory isolator is required to restore reward-centering defaults.")
+        default_avg_reward = trajectory_isolator.reward_centering_initial_means()
         avg_reward = payload.get("avg_reward")
-        avg_reward = default_avg_reward if avg_reward is None else avg_reward
+        if avg_reward is None:
+            avg_reward = default_avg_reward
         avg_reward = torch.as_tensor(avg_reward).to(device=device, dtype=torch.float32)
-        context.state.avg_reward = torch.broadcast_to(avg_reward, (total_agents,)).clone()
+        if avg_reward.numel() == 1:
+            avg_reward = torch.broadcast_to(avg_reward, (total_agents,)).clone()
+        elif avg_reward.numel() != total_agents:
+            raise RuntimeError(f"Restored avg_reward has {avg_reward.numel()} entries; expected {total_agents}.")
+        else:
+            avg_reward = avg_reward.reshape((total_agents,)).clone()
+        context.state.avg_reward = avg_reward
 
         optimizer_state = payload.get("optimizer")
         context.state.optimizer_state = optimizer_state

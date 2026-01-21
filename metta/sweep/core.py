@@ -94,7 +94,7 @@ class SweepParameters:
     }
 
     PPO_GAE_LAMBDA = {
-        "trainer.advantage.gae_lambda": ParameterConfig(
+        "trajectory_isolation.slices.0.advantage.gae_lambda": ParameterConfig(
             min=0.8,
             max=0.99,
             distribution="uniform",

@@ -312,9 +312,12 @@ def make_curriculum(
 
 
 # uv run cogames submit \
-#   -p class=checkpoint,data=s3://softmax-public/policies/...:v1 \
+#   -p class=checkpoint,data=s3://softmax-public/policies/<run>/checkpoints/<policy>/<run>:v1.zip \
 #   -n your-policy-name-for-leaderboard \
 #   --skip-validation
+#
+# Cogames accepts one policy per submission. Pick a single policy checkpoint URI
+# (for multi-policy runs, choose the policy you want to upload).
 #
 # For now we need to run --skip-validation because cogames validation
 # doesn't assume the leaderboard runners get to run with the `metta` repo available,
@@ -682,7 +685,7 @@ def get_cvc_sweep_search_space() -> dict[str, ParameterSpec]:
             search_center=0.26,
         ),
         **SP.param(
-            "trainer.advantage.gae_lambda",
+            "trajectory_isolation.slices.0.advantage.gae_lambda",
             D.UNIFORM,
             min=0.8,
             max=0.995,
@@ -703,7 +706,7 @@ def get_cvc_sweep_search_space() -> dict[str, ParameterSpec]:
             search_center=0.025,
         ),
         **SP.param(
-            "trainer.advantage.gamma",
+            "trajectory_isolation.slices.0.advantage.gamma",
             D.UNIFORM,
             min=0.95,
             max=0.9995,

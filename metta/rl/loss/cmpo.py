@@ -286,7 +286,14 @@ class CMPO(Loss):
         if self._valid_action_mask is None:
             self._valid_action_mask = (log_pi > -1e8).any(dim=(0, 1))
         prior_log_probs = self._get_prior_log_probs(minibatch, policy_td)
-        q_values = self._compute_q_values(minibatch["env_obs"], valid_action_mask=self._valid_action_mask)  # [B, T, A]
+        if context.current_slice_cfg is None:
+            raise RuntimeError("CMPO requires a trajectory slice to select advantage config.")
+        gamma = float(context.current_slice_cfg.advantage.gamma)
+        q_values = self._compute_q_values(
+            minibatch["env_obs"],
+            valid_action_mask=self._valid_action_mask,
+            gamma=gamma,
+        )  # [B, T, A]
         pi_prior = prior_log_probs.exp()
         v_prior = (pi_prior * q_values).sum(dim=-1, keepdim=True)
         advantages = q_values - v_prior
@@ -342,7 +349,7 @@ class CMPO(Loss):
             prior_td = forward_policy_for_training(self.prior_model, minibatch, self.policy_experience_spec)
         return prior_td["full_log_probs"].reshape(B, TT, -1).detach()
 
-    def _compute_q_values(self, obs: Tensor, valid_action_mask: Tensor) -> Tensor:
+    def _compute_q_values(self, obs: Tensor, valid_action_mask: Tensor, *, gamma: float) -> Tensor:
         if self.prior_model is not None:
             value_model = self.prior_model
         else:
@@ -381,9 +388,7 @@ class CMPO(Loss):
                 next_obs = self._unflatten_obs(next_state)
                 next_values = self._value_from_obs(value_model, next_obs)
 
-            q_chunk = reward.view(end - start, num_actions) + (
-                self.trainer_cfg.advantage.gamma * next_values.view(end - start, num_actions)
-            )
+            q_chunk = reward.view(end - start, num_actions) + gamma * next_values.view(end - start, num_actions)
             q_values[start:end].index_copy_(1, valid_action_indices, q_chunk)
 
         return q_values.view(B, TT, self.action_dim)

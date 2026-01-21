@@ -15,10 +15,11 @@ from metta.cogworks.curriculum.curriculum import (
 )
 from metta.cogworks.curriculum.learning_progress_algorithm import LearningProgressConfig
 from metta.rl.loss.losses import LossesConfig
-from metta.rl.trainer_config import AdvantageConfig, OptimizerConfig, TorchProfilerConfig, TrainerConfig
+from metta.rl.trainer_config import OptimizerConfig, TorchProfilerConfig, TrainerConfig
 from metta.rl.training import EvaluatorConfig, TrainingEnvironmentConfig
 from metta.rl.training.scheduler import LossRunGate, SchedulerConfig, ScheduleRule
 from metta.rl.training.teacher import TeacherConfig, apply_teacher_phase
+from metta.rl.training.trajectory_isolation import default_trajectory_isolation_config
 from metta.sim.simulation_config import SimulationConfig
 from metta.sweep.core import Distribution as D
 from metta.sweep.core import SweepParameters as SP
@@ -39,7 +40,6 @@ def _trainer_and_env_overrides() -> tuple[dict[str, object], dict[str, object]]:
         "minibatch_size": 8192,
         "bptt_horizon": 256,
         "optimizer": OptimizerConfig(learning_rate=1e-4),
-        "advantage": AdvantageConfig(gae_lambda=0.95, gamma=0.999),
     }
 
     env_updates = {
@@ -162,11 +162,16 @@ def train(
     training_env = TrainingEnvironmentConfig(curriculum=curriculum)
     training_env = training_env.model_copy(update=env_updates)
 
+    trajectory_isolation = default_trajectory_isolation_config()
+    trajectory_isolation.slices[0].advantage.gae_lambda = 0.95
+    trajectory_isolation.slices[0].advantage.gamma = 0.999
+
     tt = TrainTool(
         trainer=trainer_cfg,
         training_env=training_env,
         evaluator=EvaluatorConfig(simulations=eval_simulations),
         policy_architecture=policy_architecture,
+        trajectory_isolation=trajectory_isolation,
         torch_profiler=TorchProfilerConfig(),
     )
     tt.losses = losses_config

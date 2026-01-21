@@ -110,6 +110,9 @@ class QuantilePPOCritic(Loss):
         indices = shared_loss_data["indices"][:, 0]
         # compute advantages on the first mb
         if mb_idx == 0:
+            if context.current_slice_cfg is None:
+                raise RuntimeError("QuantilePPOCritic requires a trajectory slice to select advantage config.")
+            advantage_cfg = context.current_slice_cfg.advantage
             # Calculate mean values for GAE
             values_quantiles = self.replay.buffer["values"]  # [T, B, N]
             values_mean = values_quantiles.mean(dim=-1)  # [T, B]
@@ -121,8 +124,8 @@ class QuantilePPOCritic(Loss):
                 self.replay.buffer["dones"],
                 torch.ones_like(values_mean),
                 torch.zeros_like(values_mean, device=self.device),
-                self.trainer_cfg.advantage.gamma,
-                self.trainer_cfg.advantage.gae_lambda,
+                advantage_cfg.gamma,
+                advantage_cfg.gae_lambda,
                 self.device,
                 1.0,  # v-trace is used in PPO actor instead. 1.0 means no v-trace
                 1.0,  # v-trace is used in PPO actor instead. 1.0 means no v-trace

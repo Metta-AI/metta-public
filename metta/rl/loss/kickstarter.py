@@ -17,8 +17,7 @@ if TYPE_CHECKING:
 
 
 class KickstarterConfig(LossConfig):
-    student: str = Field(default="learner0") # key in the policy_assets dict
-    teacher: str = Field(default="teacher0") # key in the policy_assets dict
+    teacher: str = Field(default="teacher0")  # key in the policy_assets dict
     action_loss_coef: float = Field(default=0.6, ge=0, le=1.0)
     value_loss_coef: float = Field(default=1.0, ge=0, le=1.0)
     temperature: float = Field(default=2.0, gt=0)
@@ -77,7 +76,8 @@ class Kickstarter(Loss):
 
     def run_rollout_postprocess(self, td: TensorDict, context: ComponentContext) -> None:
         teacher_td = td.get(self.cfg.teacher, None)
-        student_td = td.get(self.cfg.student, None)
+        primary_policy_name = context.current_slice_cfg.primary_policy
+        student_td = td.get(primary_policy_name, None)
         # move teacher's logits and values to the student's td, under the keys listed in our experience spec.
         # we only pass the student_td to the buffer for saving by key listed in the experience spec.
         student_td.set("teacher_logits", teacher_td.get("logits"))
