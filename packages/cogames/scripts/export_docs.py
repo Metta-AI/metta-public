@@ -408,14 +408,17 @@ def _get_stem_paths(cogames_root_path: Path) -> list[Path]:
     return stem_paths
 
 
-def _sync_nb_with_py(*, py_path: Path, nb_path: Path, should_rerun: bool, overwrite: bool) -> bool:
+def _sync_nb_with_py(
+    *, py_path: Path, nb_path: Path, should_rerun: bool, overwrite_py: bool, overwrite_nb: bool
+) -> bool:
     """Sync .py/.ipynb with each other based on mtime. Returns whether notebook was re-run.
 
     Args:
         py_path: Path to .py file
         nb_path: Path to .ipynb file
         should_rerun: Whether to re-run notebook after syncing py->nb
-        overwrite: If True, sync without prompting. If False, prompt user before overwriting.
+        overwrite_py: If True, allow nb→py sync without prompting
+        overwrite_nb: If True, allow py→nb sync without prompting
     """
 
     if py_path.exists() and nb_path.exists():
@@ -428,12 +431,14 @@ def _sync_nb_with_py(*, py_path: Path, nb_path: Path, should_rerun: bool, overwr
         if py_path.stat().st_mtime > nb_path.stat().st_mtime:
             source, target = py_path, nb_path
             sync_direction = "py_to_nb"
+            should_skip_prompt = overwrite_nb
         else:
             source, target = nb_path, py_path
             sync_direction = "nb_to_py"
+            should_skip_prompt = overwrite_py
 
-        # Prompt user unless --overwrite
-        if not overwrite:
+        # Prompt user unless appropriate --overwrite-* flag is set
+        if not should_skip_prompt:
             if not typer.confirm(f"Sync {source.name} → {target.name}?", default=False):
                 typer.echo(f"  Skipping {source.stem}")
                 return False
@@ -475,12 +480,20 @@ def _sync_nb_with_py(*, py_path: Path, nb_path: Path, should_rerun: bool, overwr
         raise typer.Exit(1)
 
 
-def sync_nb_with_py_and_convert_to_md(*, stem_path: Path, should_rerun: bool, overwrite: bool) -> None:
+def sync_nb_with_py_and_convert_to_md(
+    *, stem_path: Path, should_rerun: bool, overwrite_py: bool, overwrite_nb: bool
+) -> None:
     """Sync .py/.ipynb with each other based on mtime, then export to .md."""
     py_path = stem_path.with_suffix(".py")
     nb_path = stem_path.with_suffix(".ipynb")
 
-    did_rerun = _sync_nb_with_py(py_path=py_path, nb_path=nb_path, should_rerun=should_rerun, overwrite=overwrite)
+    did_rerun = _sync_nb_with_py(
+        py_path=py_path,
+        nb_path=nb_path,
+        should_rerun=should_rerun,
+        overwrite_py=overwrite_py,
+        overwrite_nb=overwrite_nb,
+    )
 
     typer.echo(f"  Exporting {nb_path.name} to markdown...")
     should_rerun_again = should_rerun and not did_rerun
@@ -650,7 +663,12 @@ def check(
 @app.command()
 def all(
     skip_rerun: Annotated[bool, typer.Option("--skip-rerun", help="Skip re-running notebooks")] = False,
-    overwrite: Annotated[bool, typer.Option("--overwrite", help="Sync without prompting (for CI/scripts)")] = False,
+    overwrite_py: Annotated[
+        bool, typer.Option("--overwrite-py", help="Allow overwriting .py without prompting")
+    ] = False,
+    overwrite_nb: Annotated[
+        bool, typer.Option("--overwrite-nb", help="Allow overwriting .ipynb without prompting")
+    ] = False,
     root: Annotated[Path | None, typer.Option("--root", hidden=True, help="Override root path (for testing)")] = None,
 ):
     """Resyncs README and tutorials/ .py/.ipynb files with each other and exports to markdown."""
@@ -663,7 +681,9 @@ def all(
     for stem_path in stem_paths:
         stem_path_relative = stem_path.relative_to(cogames_root_path)
         typer.echo(f"Processing {stem_path_relative}...")
-        sync_nb_with_py_and_convert_to_md(stem_path=stem_path, should_rerun=should_rerun, overwrite=overwrite)
+        sync_nb_with_py_and_convert_to_md(
+            stem_path=stem_path, should_rerun=should_rerun, overwrite_py=overwrite_py, overwrite_nb=overwrite_nb
+        )
 
     typer.echo(f"Done! Processed {len(stem_paths)} notebook(s)")
 

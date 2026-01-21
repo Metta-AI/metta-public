@@ -21,7 +21,7 @@ runner = CliRunner()
 
 
 def test_cli_all_syncs_newer_ipynb_to_py():
-    """Test all command syncs .ipynb to .py when .ipynb is newer (with --overwrite)."""
+    """Test all command syncs .ipynb to .py when .ipynb is newer (with --overwrite-py)."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
@@ -38,7 +38,8 @@ def test_cli_all_syncs_newer_ipynb_to_py():
         time.sleep(0.1)
         os.utime(nb_path, (time.time() + 100, time.time() + 100))
 
-        result = runner.invoke(app, ["all", "--skip-rerun", "--overwrite", "--root", str(tmp_path)])
+        # nb→py sync overwrites .py, so use --overwrite-py
+        result = runner.invoke(app, ["all", "--skip-rerun", "--overwrite-py", "--root", str(tmp_path)])
 
         assert result.exit_code == 0
         # .py should be updated with notebook content
@@ -48,7 +49,7 @@ def test_cli_all_syncs_newer_ipynb_to_py():
 
 
 def test_cli_all_syncs_newer_py_to_ipynb():
-    """Test all command syncs .py to .ipynb when .py is newer (with --overwrite)."""
+    """Test all command syncs .py to .ipynb when .py is newer (with --overwrite-nb)."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
@@ -81,7 +82,8 @@ py_file_code()
         time.sleep(0.1)
         os.utime(py_path, (time.time() + 100, time.time() + 100))
 
-        result = runner.invoke(app, ["all", "--skip-rerun", "--overwrite", "--root", str(tmp_path)])
+        # py→nb sync overwrites .ipynb, so use --overwrite-nb
+        result = runner.invoke(app, ["all", "--skip-rerun", "--overwrite-nb", "--root", str(tmp_path)])
 
         assert result.exit_code == 0
         # .ipynb should be updated with .py content
@@ -254,8 +256,8 @@ py_code()
         assert "different_nb_code" in nb_result.cells[0].source
 
 
-def test_cli_all_overwrite_flag_skips_prompt():
-    """Test all command syncs without prompting when --overwrite is used."""
+def test_cli_all_overwrite_nb_flag_skips_prompt():
+    """Test all command syncs py→nb without prompting when --overwrite-nb is used."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
@@ -288,8 +290,8 @@ new_py_code()
         time.sleep(0.1)
         os.utime(py_path, (time.time() + 100, time.time() + 100))
 
-        # Run with --overwrite - should sync without prompting
-        result = runner.invoke(app, ["all", "--skip-rerun", "--overwrite", "--root", str(tmp_path)])
+        # Run with --overwrite-nb - should sync without prompting (py→nb overwrites .ipynb)
+        result = runner.invoke(app, ["all", "--skip-rerun", "--overwrite-nb", "--root", str(tmp_path)])
 
         assert result.exit_code == 0
         # Should NOT have prompted
@@ -297,6 +299,92 @@ new_py_code()
         # .ipynb should be updated
         nb_result = nbformat.read(nb_path, as_version=4)
         assert "new_py_code" in nb_result.cells[0].source
+
+
+def test_cli_all_overwrite_py_flag_skips_prompt():
+    """Test all command syncs nb→py without prompting when --overwrite-py is used."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        # Create .py (older)
+        py_content = """\
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %%
+old_py_code()
+"""
+        py_path = tmp_path / "README.py"
+        py_path.write_text(py_content)
+
+        # Create different .ipynb (newer)
+        nb = create_notebook(cells=[new_code_cell("new_nb_code()")])
+        nb_path = tmp_path / "README.ipynb"
+        nbformat.write(nb, nb_path)
+
+        # Make .ipynb newer
+        time.sleep(0.1)
+        os.utime(nb_path, (time.time() + 100, time.time() + 100))
+
+        # Run with --overwrite-py - should sync without prompting (nb→py overwrites .py)
+        result = runner.invoke(app, ["all", "--skip-rerun", "--overwrite-py", "--root", str(tmp_path)])
+
+        assert result.exit_code == 0
+        # Should NOT have prompted
+        assert "Sync README.ipynb → README.py?" not in result.output
+        # .py should be updated
+        assert "new_nb_code" in py_path.read_text()
+
+
+def test_cli_all_wrong_overwrite_flag_still_prompts():
+    """Test that using the wrong overwrite flag still prompts for sync."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+
+        # Create .py (newer)
+        py_content = """\
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %%
+py_code()
+"""
+        py_path = tmp_path / "README.py"
+        py_path.write_text(py_content)
+
+        # Create different .ipynb (older)
+        nb = create_notebook(cells=[new_code_cell("nb_code()")])
+        nb_path = tmp_path / "README.ipynb"
+        nbformat.write(nb, nb_path)
+
+        # Make .py newer (py→nb sync would overwrite .ipynb)
+        time.sleep(0.1)
+        os.utime(py_path, (time.time() + 100, time.time() + 100))
+
+        # Run with --overwrite-py (wrong flag for py→nb sync), should still prompt
+        result = runner.invoke(app, ["all", "--skip-rerun", "--overwrite-py", "--root", str(tmp_path)], input="y\n")
+
+        assert result.exit_code == 0
+        # Should have prompted because we used --overwrite-py but py→nb needs --overwrite-nb
+        assert "Sync README.py → README.ipynb?" in result.output
 
 
 def test_cli_all_touches_source_after_sync():
@@ -338,8 +426,8 @@ source_code()
         os.utime(nb_path, (time.time(), time.time()))
         nb_mtime_before = nb_path.stat().st_mtime
 
-        # Run with --overwrite
-        result = runner.invoke(app, ["all", "--skip-rerun", "--overwrite", "--root", str(tmp_path)])
+        # Run with --overwrite-py (nb→py sync overwrites .py)
+        result = runner.invoke(app, ["all", "--skip-rerun", "--overwrite-py", "--root", str(tmp_path)])
 
         assert result.exit_code == 0
         # .ipynb (source) should have been touched (mtime updated)
