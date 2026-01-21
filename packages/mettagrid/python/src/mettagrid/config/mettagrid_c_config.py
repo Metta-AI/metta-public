@@ -496,6 +496,8 @@ def convert_to_cpp_game_config(mettagrid_config: dict | GameConfig):
         del game_cpp_params["params"]
     if "map_builder" in game_cpp_params:
         del game_cpp_params["map_builder"]
+    if "events" in game_cpp_params:
+        del game_cpp_params["events"]
 
     # Extract obs config to top level for C++ compatibility
     if "obs" in game_cpp_params:

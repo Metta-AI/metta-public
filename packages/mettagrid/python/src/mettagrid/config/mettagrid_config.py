@@ -25,6 +25,7 @@ from mettagrid.config.action_config import (  # noqa: F401 - re-exported for bac
     TransferActionConfig,
     VibeTransfer,
 )
+from mettagrid.config.event_config import EventConfig
 from mettagrid.config.handler_config import (
     AOEEffectConfig,
     Handler,
@@ -385,6 +386,12 @@ class GameConfig(Config):
     )
 
     reward_estimates: Optional[dict[str, float]] = Field(default=None)
+
+    # Events - timestep-based effects applied to filtered objects
+    events: dict[str, EventConfig] = Field(
+        default_factory=dict,
+        description="Events that fire at specific timesteps, applying mutations to filtered objects.",
+    )
 
     @model_validator(mode="after")
     def _compute_feature_ids(self) -> "GameConfig":
