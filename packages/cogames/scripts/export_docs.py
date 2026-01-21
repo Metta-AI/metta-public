@@ -408,36 +408,66 @@ def _get_stem_paths(cogames_root_path: Path) -> list[Path]:
     return stem_paths
 
 
-def _sync_nb_with_py(*, py_path: Path, nb_path: Path, should_rerun: bool) -> bool:
-    """Sync .py/.ipynb with each other based on mtime. Returns whether notebook was re-run."""
+def _sync_nb_with_py(*, py_path: Path, nb_path: Path, should_rerun: bool, overwrite: bool) -> bool:
+    """Sync .py/.ipynb with each other based on mtime. Returns whether notebook was re-run.
+
+    Args:
+        py_path: Path to .py file
+        nb_path: Path to .ipynb file
+        should_rerun: Whether to re-run notebook after syncing py->nb
+        overwrite: If True, sync without prompting. If False, prompt user before overwriting.
+    """
 
     if py_path.exists() and nb_path.exists():
+        # Check if content is already equal (no sync needed)
+        if _py_nb_content_equal(py_path=py_path, nb_path=nb_path):
+            typer.echo(f"  {py_path.name} and {nb_path.name} are already in sync")
+            return False
+
+        # Determine which file is newer (source)
         if py_path.stat().st_mtime > nb_path.stat().st_mtime:
+            source, target = py_path, nb_path
+            sync_direction = "py_to_nb"
+        else:
+            source, target = nb_path, py_path
+            sync_direction = "nb_to_py"
+
+        # Prompt user unless --overwrite
+        if not overwrite:
+            if not typer.confirm(f"Sync {source.name} → {target.name}?", default=False):
+                typer.echo(f"  Skipping {source.stem}")
+                return False
+
+        # Perform sync
+        if sync_direction == "py_to_nb":
             typer.echo(f"  {py_path.name} is newer, syncing to .ipynb...")
             sync_py_to_nb(py_path=py_path, nb_path=nb_path, should_rerun=should_rerun)
             typer.echo(f"  Synced {py_path.name} → {nb_path.name}")
+            # Touch source so it stays "newer"
+            py_path.touch()
             return should_rerun
-
-        elif nb_path.stat().st_mtime > py_path.stat().st_mtime:
+        else:
             typer.echo(f"  {nb_path.name} is newer, syncing to .py...")
             sync_nb_to_py(nb_path=nb_path, py_path=py_path)
             typer.echo(f"  Synced {nb_path.name} → {py_path.name}")
-            return False
-
-        else:
-            typer.echo(f"  {py_path.name} and {nb_path.name} are the same age, no sync needed")
+            # Touch source so it stays "newer"
+            nb_path.touch()
             return False
 
     elif py_path.exists():
         typer.echo(f"  Only {py_path.name} exists, creating .ipynb...")
         sync_py_to_nb(py_path=py_path, nb_path=nb_path, should_rerun=should_rerun)
         typer.echo(f"  Created {nb_path.name}")
+        # Touch the original file (not the created one)
+        py_path.touch()
         return should_rerun
 
     elif nb_path.exists():
         typer.echo(f"  Only {nb_path.name} exists, creating .py...")
         sync_nb_to_py(nb_path=nb_path, py_path=py_path)
         typer.echo(f"  Created {py_path.name}")
+        # Touch the original file (not the created one)
+        nb_path.touch()
         return False
 
     else:
@@ -445,12 +475,12 @@ def _sync_nb_with_py(*, py_path: Path, nb_path: Path, should_rerun: bool) -> boo
         raise typer.Exit(1)
 
 
-def sync_nb_with_py_and_convert_to_md(*, stem_path: Path, should_rerun: bool) -> None:
+def sync_nb_with_py_and_convert_to_md(*, stem_path: Path, should_rerun: bool, overwrite: bool) -> None:
     """Sync .py/.ipynb with each other based on mtime, then export to .md."""
     py_path = stem_path.with_suffix(".py")
     nb_path = stem_path.with_suffix(".ipynb")
 
-    did_rerun = _sync_nb_with_py(py_path=py_path, nb_path=nb_path, should_rerun=should_rerun)
+    did_rerun = _sync_nb_with_py(py_path=py_path, nb_path=nb_path, should_rerun=should_rerun, overwrite=overwrite)
 
     typer.echo(f"  Exporting {nb_path.name} to markdown...")
     should_rerun_again = should_rerun and not did_rerun
@@ -461,6 +491,19 @@ def sync_nb_with_py_and_convert_to_md(*, stem_path: Path, should_rerun: bool) ->
 def _files_equal(path1: str | Path, path2: str | Path, /) -> bool:
     """Check if two files have identical content."""
     return Path(path1).read_bytes() == Path(path2).read_bytes()
+
+
+def _py_nb_content_equal(*, py_path: Path, nb_path: Path) -> bool:
+    """Check if .py and .ipynb have equivalent content (ignoring outputs)."""
+    with tempfile.NamedTemporaryFile(suffix=".py", delete=False) as tmp:
+        tmp_py = Path(tmp.name)
+    try:
+        # Convert current .ipynb to .py and compare with existing .py
+        nb = jupytext.read(nb_path)
+        jupytext.write(nb, tmp_py, fmt="py:percent")
+        return _files_equal(py_path, tmp_py)
+    finally:
+        tmp_py.unlink(missing_ok=True)
 
 
 def _check_stem_in_sync(*, stem_path: Path, should_rerun: bool) -> list[str]:
@@ -607,6 +650,7 @@ def check(
 @app.command()
 def all(
     skip_rerun: Annotated[bool, typer.Option("--skip-rerun", help="Skip re-running notebooks")] = False,
+    overwrite: Annotated[bool, typer.Option("--overwrite", help="Sync without prompting (for CI/scripts)")] = False,
     root: Annotated[Path | None, typer.Option("--root", hidden=True, help="Override root path (for testing)")] = None,
 ):
     """Resyncs README and tutorials/ .py/.ipynb files with each other and exports to markdown."""
@@ -619,7 +663,7 @@ def all(
     for stem_path in stem_paths:
         stem_path_relative = stem_path.relative_to(cogames_root_path)
         typer.echo(f"Processing {stem_path_relative}...")
-        sync_nb_with_py_and_convert_to_md(stem_path=stem_path, should_rerun=should_rerun)
+        sync_nb_with_py_and_convert_to_md(stem_path=stem_path, should_rerun=should_rerun, overwrite=overwrite)
 
     typer.echo(f"Done! Processed {len(stem_paths)} notebook(s)")
 
