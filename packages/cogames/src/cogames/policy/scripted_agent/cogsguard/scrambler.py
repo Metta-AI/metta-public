@@ -299,7 +299,7 @@ class ScramblerAgentPolicyImpl(CogsguardAgentPolicyImpl):
         from cogames.policy.scripted_agent.types import CellType
 
         if is_traversable(s, next_r, next_c, CellType):  # type: ignore[arg-type]
-            return self._actions.move.Move(direction)  # type: ignore[arg-type]
+            return self._move(direction)
 
         # Fall back to regular exploration if blocked
         return self._explore(s)
