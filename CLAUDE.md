@@ -74,6 +74,19 @@ files written using older schemas or services that haven't been redeployed.
 
 See `common/src/metta/common/tool/README.md` for details.
 
-## Git Hub Integration
+## Git / Graphite
 
-Use graphite ("gt") to create PRs. Name the branch $user-short-issue-name (5 words or less)
+This repo uses Graphite stacks. Before committing:
+
+1. Run `gt log short` to see if you're in a stack
+2. If changes belong to a **different branch** in the stack, ask which one, then:
+   ```bash
+   git stash
+   gt checkout <target-branch>
+   git stash pop
+   gt modify -a -m "description"
+   ```
+3. If changes belong to the **current branch**, just use `gt modify -a`
+4. If starting **new work**, use `gt create -a -m "description"`
+
+When creating new branches, name them `$user/short-issue-name` (5 words or less).
