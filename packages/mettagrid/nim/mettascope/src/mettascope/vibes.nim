@@ -14,13 +14,13 @@ proc getVibes(): seq[string] =
 proc drawVibes*(panel: Panel, frameId: string, contentPos: Vec2, contentSize: Vec2) =
   let m = 12.0f
   frame(frameId, contentPos, contentSize):
-    let buttonWidth = 32.0f + sk.padding
+    let buttonSize = 32.0f + 16.0f  # image size + padding (8*2)
     let startX = sk.at.x
     for i, vibe in getVibes():
       # Check if we need to wrap to the next line.
-      if sk.at.x + buttonWidth > sk.pos.x + sk.size.x - m:
+      if sk.at.x + buttonSize > sk.pos.x + sk.size.x - m:
         sk.at.x = startX
-        sk.at.y += 32 + m
+        sk.at.y += buttonSize
       let vibeName = vibe.split("/")[1]
       iconButton(vibe, vibeName):
         if selection == nil or not selection.isAgent:
