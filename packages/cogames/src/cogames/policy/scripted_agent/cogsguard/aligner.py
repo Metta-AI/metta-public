@@ -49,19 +49,23 @@ class AlignerAgentPolicyImpl(CogsguardAgentPolicyImpl):
                 f"heart={s.heart} energy={s.energy} gear={s.aligner} chargers_known={num_chargers} worked={num_worked}"
             )
 
-        # === Resource check: need both gear AND heart to align ===
+        # === Resource check: need gear, heart, and influence to align ===
         has_gear = s.aligner >= 1
         has_heart = s.heart >= 1
+        has_influence = s.influence >= 1
 
         # If we don't have gear, try to get it
         if not has_gear:
             return self._handle_no_gear(s)
 
-        # If we have gear but no heart, go get hearts
-        if not has_heart:
+        # If we have gear but are missing resources, go get them
+        if not has_heart or not has_influence:
             if DEBUG and s.step_count % 10 == 0:
-                print(f"[A{s.agent_id}] ALIGNER: Have gear but no heart, getting resources first")
-            return self._get_resources(s, need_influence=False, need_heart=True)
+                print(
+                    f"[A{s.agent_id}] ALIGNER: Have gear but missing resources "
+                    f"(heart={has_heart}, influence={has_influence}), getting them first"
+                )
+            return self._get_resources(s, need_influence=not has_influence, need_heart=not has_heart)
 
         # Check if last action succeeded (for retry logic)
         # Actions can fail due to insufficient energy - agents auto-regen so just retry

@@ -835,20 +835,25 @@ class CogsguardAgentPolicyImpl(StatefulPolicyImpl[CogsguardAgentState]):
 
         next_pos = path[0]
 
-        # Advance cached path
-        if s.cached_path:
-            s.cached_path = s.cached_path[1:]
-            if not s.cached_path:
-                s.cached_path = None
-                s.cached_path_target = None
-
         # Convert to action
         dr = next_pos[0] - s.row
         dc = next_pos[1] - s.col
 
         # Check agent collision
         if (next_pos[0], next_pos[1]) in s.agent_occupancy:
-            return self._try_random_direction(s) or self._noop()
+            action = self._try_random_direction(s)
+            if action:
+                s.cached_path = None
+                s.cached_path_target = None
+                return action
+            return self._noop()
+
+        # Advance cached path only after taking a step
+        if s.cached_path:
+            s.cached_path = s.cached_path[1:]
+            if not s.cached_path:
+                s.cached_path = None
+                s.cached_path_target = None
 
         if dr == -1 and dc == 0:
             return self._move("north")
