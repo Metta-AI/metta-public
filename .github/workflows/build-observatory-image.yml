@@ -2,25 +2,17 @@ name: "Build Observatory Frontend Docker Image"
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - "observatory/**"
+    branches: [main]
   pull_request:
     types: [opened, synchronize, closed]
-    paths:
-      - "observatory/**"
   workflow_dispatch: {}
 
 jobs:
   build-and-deploy:
-    permissions:
-      id-token: write
-      contents: read
-      pull-requests: write
-
     uses: ./.github/workflows/_build-and-deploy.yml
     with:
+      code_paths: |
+        - 'observatory/**'
       image_name: metta-app-frontend
       dockerfile: observatory/Dockerfile
       namespace: observatory

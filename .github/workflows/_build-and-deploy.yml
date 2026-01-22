@@ -1,5 +1,5 @@
-name: Build Image and Deploy with Helm
 # Reusable workflow to build and deploy a Docker image to EKS using Helm
+name: Build Image and Deploy with Helm
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
@@ -8,6 +8,10 @@ concurrency:
 on:
   workflow_call:
     inputs:
+      code_paths:
+        description: "Comma-separated list of code paths to check for changes. Dockerfile and chart paths are automatically added."
+        required: true
+        type: string
       image_name:
         required: true
         type: string
@@ -46,7 +50,35 @@ on:
         default: ""
 
 jobs:
+  filter:
+    name: "Filter for relevant changes"
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    outputs:
+      docker_changes: ${{ steps.filter.outputs.docker_changes }}
+      paths_changes: ${{ steps.filter.outputs.paths_changes }}
+      chart_changes: ${{ steps.filter.outputs.chart_changes }}
+    steps:
+      - name: Check for file changes
+        id: filter
+        uses: dorny/paths-filter@v3.0.2
+        with:
+          filters: |
+            dockerfile:
+              - '${{ inputs.dockerfile }}'
+            chart:
+              - '${{ inputs.chart }}/**'
+            paths:
+            ${{ inputs.code_paths }}
+
   build-and-deploy:
+    name: "Build and Deploy ${{ inputs.image_name }}"
+    needs: filter
+    if: |
+      needs.filter.outputs.docker_changes == 'true' ||
+      needs.filter.outputs.paths_changes == 'true' ||
+      needs.filter.outputs.chart_changes == 'true' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.action == 'closed')
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 20
 
