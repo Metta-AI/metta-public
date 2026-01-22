@@ -56,7 +56,7 @@ jobs:
     name: "Filter for relevant changes"
     runs-on: blacksmith-2vcpu-ubuntu-2404
     outputs:
-      run: ${{ steps.filter.outputs.dockerfile || steps.filter.outputs.chart || steps.filter.outputs.paths || github.event_name == 'workflow_dispatch' }}
+      run: ${{ steps.filter.outputs.dockerfile == 'true' || steps.filter.outputs.chart == 'true' || steps.filter.outputs.paths == 'true' || github.event_name == 'workflow_dispatch' }}
     steps:
       - name: Check for file changes
         id: filter
@@ -73,7 +73,7 @@ jobs:
 
       - name: Debug output
         run: |
-          echo "Output: ${{ steps.filter.outputs.dockerfile || steps.filter.outputs.chart || steps.filter.outputs.paths || github.event_name == 'workflow_dispatch' }}"
+          echo "Output: ${{ steps.filter.outputs.dockerfile == 'true' || steps.filter.outputs.chart == 'true' || steps.filter.outputs.paths == 'true' || github.event_name == 'workflow_dispatch' }}"
           echo "Dockerfile: ${{ steps.filter.outputs.dockerfile }}"
           echo "Chart: ${{ steps.filter.outputs.chart }}"
           echo "Paths: ${{ steps.filter.outputs.paths }}"
