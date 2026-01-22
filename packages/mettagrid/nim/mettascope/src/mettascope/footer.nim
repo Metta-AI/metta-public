@@ -15,10 +15,10 @@ proc drawFooter*(pos, size: Vec2) =
 
     sk.at = pos + vec2(16, 16)
     group(vec2(0, 0), LeftToRight):
-      clickableIcon("ui/rewindToStart", step == 0, "Rewind to start"):
+      clickableIcon("ui/rewindToStart", step != 0, "Rewind to start"):
         step = 0
         stepFloat = step.float32
-      clickableIcon("ui/stepBack", false, "Step back"):
+      clickableIcon("ui/stepBack", step > 0, "Step back"):
         step -= 1
         step = clamp(step, 0, replay.maxSteps - 1)
         stepFloat = step.float32
@@ -26,15 +26,15 @@ proc drawFooter*(pos, size: Vec2) =
         clickableIcon("ui/pause", true, "Pause"):
           play = false
       else:
-        clickableIcon("ui/play", false, "Play"):
+        clickableIcon("ui/play", true, "Play"):
           play = true
-      clickableIcon("ui/stepForward", false, "Step forward"):
+      clickableIcon("ui/stepForward", step < replay.maxSteps - 1, "Step forward"):
         step += 1
         if step > replay.maxSteps - 1:
           requestPython = true
         step = clamp(step, 0, replay.maxSteps - 1)
         stepFloat = step.float32
-      clickableIcon("ui/rewindToEnd", step == replay.maxSteps - 1, "Fast-forward to end"):
+      clickableIcon("ui/rewindToEnd", step != replay.maxSteps - 1, "Fast-forward to end"):
         step = replay.maxSteps - 1
         stepFloat = step.float32
 

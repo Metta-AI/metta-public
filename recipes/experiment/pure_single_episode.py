@@ -1,10 +1,12 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import uuid
 
-from alo.rollout import PureSingleEpisodeJob
+from metta_alo.rollout import PureSingleEpisodeJob
+
 from cogames.cogs_vs_clips.missions import Machina1OpenWorldSharedRewardsMission
 from metta.app_backend.clients.base_client import get_machine_token
 from metta.app_backend.clients.stats_client import StatsClient
@@ -21,22 +23,55 @@ class PureSingleEpisodeTool(Tool):
                 json.dumps({"job": self.job.model_dump(), "device": "cpu", "allow_network": True}).encode("utf-8")
             )
             temp_file.flush()
-            subprocess.run(["python", "-m", "alo.rollout", temp_file.name], check=True)
+            subprocess.run([sys.executable, "-m", "metta_alo.rollout", temp_file.name], check=True)
         return 0
 
 
-def run_example(policy_uri: str, results_uri: str, replay_uri: str) -> PureSingleEpisodeTool:
+def run_example(
+    policy_uris: list[str] | str,
+    results_uri: str,
+    replay_uri: str,
+    assignments: list[int] | None = None,
+) -> PureSingleEpisodeTool:
     """
     ./tools/run.py recipes.experiment.pure_single_episode.run_example \
-        policy_uri=metta://policy/relh.machina1_bc_dinky_sliced.hc.1209.12-neginf:v3 \
+        policy_uris=metta://policy/dinky:v15 \
+        results_uri=file://./results.json \
+        replay_uri=file://./replay.json.z
+
+    # Multiple policies with round-robin assignment:
+    ./tools/run.py recipes.experiment.pure_single_episode.run_example \
+        policy_uris='["metta://policy/dinky:v15", "metta://policy/other:v1"]' \
+        results_uri=file://./results.json \
+        replay_uri=file://./replay.json.z
+
+    # Explicit assignments (agent 0,1 use policy 0; agent 2,3 use policy 1):
+    ./tools/run.py recipes.experiment.pure_single_episode.run_example \
+        policy_uris='["metta://policy/a:v1", "metta://policy/b:v1"]' \
+        assignments='[0, 0, 1, 1]' \
         results_uri=file://./results.json \
         replay_uri=file://./replay.json.z
     """
-    env = Machina1OpenWorldSharedRewardsMission.model_copy(deep=True).make_env()
+    # Normalize single policy to list
+    if isinstance(policy_uris, str):
+        policy_uris = [policy_uris]
+
+    # Determine num_agents: from assignments if provided, else one per policy
+    if assignments is not None:
+        num_agents = len(assignments)
+    else:
+        num_agents = len(policy_uris)
+        assignments = list(range(num_agents))  # agent i uses policy i
+
+    # Set num_cogs before make_env so SharedRewardsVariant uses the correct agent count
+    mission = Machina1OpenWorldSharedRewardsMission.model_copy(deep=True)
+    mission.num_cogs = num_agents
+    env = mission.make_env()
+
     return PureSingleEpisodeTool(
         job=PureSingleEpisodeJob(
-            policy_uris=[policy_uri],
-            assignments=[0] * env.game.num_agents,
+            policy_uris=policy_uris,
+            assignments=assignments,
             env=env,
             results_uri=results_uri,
             replay_uri=replay_uri,
@@ -57,7 +92,7 @@ class SingleEpisodeTool(Tool):
         env = os.environ.copy()
         env["BACKEND_URL"] = self.stats_server_uri
         env["MACHINE_TOKEN"] = machine_token or ""
-        subprocess.run(["python", "-m", "metta.sim.single_episode_runner", str(self.job_id)], check=True, env=env)
+        subprocess.run([sys.executable, "-m", "metta.sim.single_episode_runner", str(self.job_id)], check=True, env=env)
         return 0
 
 
