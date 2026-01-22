@@ -27,6 +27,7 @@ def train(
     policy_architecture: PolicyArchitecture | None = None,
     teacher: TeacherConfig | None = None,
     use_default_teacher: bool = False,
+    enable_profiler: bool = False,
 ) -> TrainTool:
     """Train on machina_1.open_world with sweep-tuned defaults and single-map eval."""
     if variants is None:
@@ -55,11 +56,12 @@ def train(
     )
     tt.policy_architecture = policy_architecture or ViTDefaultConfig()
 
-    # Enable torch profiler for perf investigations.
-    tt.torch_profiler.interval_epochs = 1
-    tt.torch_profiler.first_profile_epoch = 1
-    tt.torch_profiler.profile_dir = "file://./train_dir/torch_profiles"
-    tt.torch_profiler.max_profile_epochs = 5
+    if enable_profiler:
+        # Enable torch profiler for perf investigations.
+        tt.torch_profiler.interval_epochs = 1
+        tt.torch_profiler.first_profile_epoch = 1
+        tt.torch_profiler.profile_dir = "file://./train_dir/torch_profiles"
+        tt.torch_profiler.max_profile_epochs = 5
 
     # Explicitly keep full vibe/action definitions so saved checkpoints remain compatible.
     full_vibes = [v.name for v in vibes.VIBES]
@@ -102,6 +104,7 @@ def train_sweep(
     policy_architecture: PolicyArchitecture | None = None,
     teacher: TeacherConfig | None = None,
     use_default_teacher: bool = False,
+    enable_profiler: bool = False,
 ) -> TrainTool:
     """Sweep-friendly train with heart_chorus baked in."""
 
@@ -119,6 +122,7 @@ def train_sweep(
         policy_architecture=policy_architecture,
         teacher=teacher,
         use_default_teacher=use_default_teacher,
+        enable_profiler=enable_profiler,
     )
     # Sweep-friendly default (kept consistent with the shared CvC sweep search space).
     tt.trainer.total_timesteps = 1_000_000_000
