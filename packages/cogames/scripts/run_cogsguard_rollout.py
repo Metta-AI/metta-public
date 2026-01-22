@@ -45,6 +45,8 @@ def run_rollout(
 
     assembler_seen = False
     assembler_missing = 0
+    charger_alignment_checks = 0
+    charger_alignment_mismatches = 0
     neutral_charger_checks = 0
     neutral_charger_mismatches = 0
 
@@ -69,13 +71,26 @@ def run_rollout(
                 if not _is_charger_tag(obj_name, obj_tags):
                     continue
 
-                if obj_state.clipped > 0 or _has_alignment_tag(obj_name, obj_tags):
-                    continue
+                expected_alignment = None
+                if _has_alignment_tag(obj_name, obj_tags):
+                    if any("cogs" in tag for tag in obj_tags):
+                        expected_alignment = "cogs"
+                    elif any("clips" in tag for tag in obj_tags):
+                        expected_alignment = "clips"
+                elif obj_state.clipped > 0:
+                    expected_alignment = "clips"
 
-                neutral_charger_checks += 1
                 struct = state.structures.get(pos)
                 if struct is None or struct.structure_type != StructureType.CHARGER:
                     continue
+
+                if expected_alignment is not None:
+                    charger_alignment_checks += 1
+                    if struct.alignment != expected_alignment:
+                        charger_alignment_mismatches += 1
+                    continue
+
+                neutral_charger_checks += 1
                 if struct.alignment == "clips":
                     neutral_charger_mismatches += 1
 
@@ -83,10 +98,14 @@ def run_rollout(
     print(f"- steps: {steps}")
     print(f"- assembler seen: {assembler_seen}")
     print(f"- assembler missing in stations: {assembler_missing}")
+    print(f"- tagged/clipped chargers checked: {charger_alignment_checks}")
+    print(f"- tagged/clipped charger mismatches: {charger_alignment_mismatches}")
     print(f"- neutral chargers checked: {neutral_charger_checks}")
     print(f"- neutral chargers flagged as clips: {neutral_charger_mismatches}")
 
     if assembler_seen and assembler_missing:
+        return 1
+    if charger_alignment_mismatches:
         return 1
     if neutral_charger_mismatches:
         return 1
