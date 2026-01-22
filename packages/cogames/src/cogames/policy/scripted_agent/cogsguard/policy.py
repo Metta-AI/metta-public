@@ -329,6 +329,7 @@ class CogsguardAgentPolicyImpl(StatefulPolicyImpl[CogsguardAgentState]):
         for pos, obj_state in parsed.nearby_objects.items():
             r, c = pos
             obj_name = obj_state.name.lower()
+            obj_tags = [tag.lower() for tag in obj_state.tags]
 
             # Walls are obstacles
             if is_wall(obj_name):
@@ -366,8 +367,15 @@ class CogsguardAgentPolicyImpl(StatefulPolicyImpl[CogsguardAgentState]):
                 self._discover_supply_depot(s, pos, obj_state)
 
             # Discover assembler (the resource deposit point)
-            # In cogsguard, the assembler object has tag name "main_nexus"
-            if "assembler" in obj_name or obj_name == "main_nexus":
+            # In cogsguard, the assembler object uses "hub" or "main_nexus" tags.
+            is_assembler = (
+                "assembler" in obj_name
+                or obj_name in {"main_nexus", "hub"}
+                or "assembler" in obj_tags
+                or "main_nexus" in obj_tags
+                or "hub" in obj_tags
+            )
+            if is_assembler:
                 s.occupancy[r][c] = CellType.OBSTACLE.value
                 self._update_structure(s, pos, obj_name, StructureType.ASSEMBLER, obj_state)
                 # Legacy: update stations dict
@@ -423,7 +431,7 @@ class CogsguardAgentPolicyImpl(StatefulPolicyImpl[CogsguardAgentState]):
         """Update or create a structure in the structures map."""
         # Derive alignment from clipped field, object name, and structure type
         clipped = obj_state.clipped > 0
-        alignment = self._derive_alignment(obj_name, clipped, structure_type)
+        alignment = self._derive_alignment(obj_name, clipped, structure_type, obj_state.tags)
 
         # Calculate inventory amount for extractors
         # Key insight: empty dict {} on FIRST observation = no info yet (assume full)
@@ -476,38 +484,45 @@ class CogsguardAgentPolicyImpl(StatefulPolicyImpl[CogsguardAgentState]):
                 )
 
     def _derive_alignment(
-        self, obj_name: str, clipped: bool, structure_type: Optional[StructureType] = None
+        self,
+        obj_name: str,
+        clipped: bool,
+        structure_type: Optional[StructureType] = None,
+        tags: Optional[list[str]] = None,
     ) -> Optional[str]:
-        """Derive alignment from object name, clipped status, and structure type.
+        """Derive alignment from object name, tags, clipped status, and structure type.
 
         In CoGsGuard:
         - Assembler/nexus = cogs-aligned
-        - Charger/supply_depot = clips-aligned (unless converted)
+        - Charger/supply_depot alignment comes from tags/collectives
         """
         obj_lower = obj_name.lower()
+        tag_lowers = [tag.lower() for tag in tags or []]
         # Check if name contains alignment info
-        if "cogs" in obj_lower or "cogs_" in obj_lower:
+        if "cogs" in obj_lower or "cogs_" in obj_lower or any("cogs" in tag for tag in tag_lowers):
             return "cogs"
-        if "clips" in obj_lower or "clips_" in obj_lower:
+        if "clips" in obj_lower or "clips_" in obj_lower or any("clips" in tag for tag in tag_lowers):
             return "clips"
         # Clipped field indicates clips alignment
         if clipped:
             return "clips"
         # Structure type defaults:
         # - Assembler/nexus defaults to cogs (main cogs building)
-        # - Charger/supply_depot defaults to clips (enemy buildings to scramble)
         if structure_type == StructureType.ASSEMBLER:
-            if "nexus" in obj_lower or "assembler" in obj_lower:
+            if (
+                "nexus" in obj_lower
+                or "assembler" in obj_lower
+                or "hub" in obj_lower
+                or any("nexus" in tag for tag in tag_lowers)
+                or any("assembler" in tag for tag in tag_lowers)
+                or any("hub" in tag for tag in tag_lowers)
+            ):
                 return "cogs"
-        if structure_type == StructureType.CHARGER:
-            # Chargers start as clips-aligned (enemy), scrambler converts them
-            return "clips"
         return None  # Unknown/neutral
 
     def _discover_supply_depot(self, s: CogsguardAgentState, pos: tuple[int, int], obj_state: ObjectState) -> None:
         """Track a supply depot with its alignment (legacy)."""
-        # Derive alignment from clipped status
-        alignment = "clips" if obj_state.clipped > 0 else None
+        alignment = self._derive_alignment(obj_state.name, obj_state.clipped > 0, StructureType.CHARGER, obj_state.tags)
 
         # Check if already tracked
         for i, (depot_pos, _) in enumerate(s.supply_depots):
