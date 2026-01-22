@@ -59,7 +59,7 @@ jobs:
           graphite_token: ${{ secrets.GRAPHITE_TOKEN }}
 
       - name: Check for file changes
-        if: steps.graphite_ci.outputs.skip != 'false'
+        if: steps.graphite_ci.outputs.skip != 'true'
         id: filter
         uses: dorny/paths-filter@v3.0.2
         with:
@@ -85,7 +85,7 @@ jobs:
               - 'app_backend/**'
 
       - name: Determine which tasks to run
-        if: steps.graphite_ci.outputs.skip != 'false'
+        if: steps.graphite_ci.outputs.skip != 'true'
         id: determine_tasks
         run: |
           # Default behavior based on event type and file changes
