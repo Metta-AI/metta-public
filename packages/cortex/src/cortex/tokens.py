@@ -7,7 +7,9 @@ from cortex.config import (
     AxonConfig,
     BlockConfig,
     CausalConv1dConfig,
+    DeltaRuleCellConfig,
     LSTMCellConfig,
+    LinearTransformerCellConfig,
     PassThroughBlockConfig,
     PostUpBlockConfig,
     PostUpGatedBlockConfig,
@@ -75,6 +77,18 @@ def _build_L() -> BlockConfig:
 def _build_C() -> BlockConfig:
     # Causal convolution expert, passthrough block.
     return PassThroughBlockConfig(cell=CausalConv1dConfig())
+
+
+@register_token("LT")
+def _build_LT() -> BlockConfig:
+    # Linear Transformer attention expert; gated post block for stable mixing.
+    return PostUpGatedBlockConfig(cell=LinearTransformerCellConfig())
+
+
+@register_token("DN")
+def _build_DN() -> BlockConfig:
+    # Delta rule (DeltaNet) attention expert; gated post block for stable mixing.
+    return PostUpGatedBlockConfig(cell=DeltaRuleCellConfig())
 
 
 __all__: list[str] = []

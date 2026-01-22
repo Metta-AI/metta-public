@@ -81,6 +81,30 @@ class XLCellConfig(CellConfig):
     axon_qkv_config: AxonConfig | None = Field(default=None)
 
 
+class LinearTransformerCellConfig(CellConfig):
+    """Configuration for linear attention transformer cell."""
+
+    cell_type: str = "linear"
+    hidden_size: int | None = Field(default=None)
+    n_heads: int = Field(default=4, ge=1)
+    head_dim: int | None = Field(default=None, ge=1)
+    eps: float = Field(default=1e-6, ge=0.0)
+    use_bias: bool = Field(default=True)
+    out_dropout: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
+class DeltaRuleCellConfig(CellConfig):
+    """Configuration for DeltaNet-style delta rule attention cell."""
+
+    cell_type: str = "delta"
+    hidden_size: int | None = Field(default=None)
+    n_heads: int = Field(default=4, ge=1)
+    head_dim: int | None = Field(default=None, ge=1)
+    eps: float = Field(default=1e-6, ge=0.0)
+    use_bias: bool = Field(default=True)
+    out_dropout: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
 class AGaLiTeCellConfig(CellConfig):
     """Configuration for AGaLiTe attention cell with recurrent discounted state."""
 
@@ -302,6 +326,7 @@ __all__ = [
     "mLSTMCellConfig",
     "sLSTMCellConfig",
     "XLCellConfig",
+    "DeltaRuleCellConfig",
     "AxonConfig",
     "BlockConfig",
     "PassThroughBlockConfig",

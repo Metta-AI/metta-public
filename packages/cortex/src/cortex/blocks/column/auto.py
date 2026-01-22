@@ -99,7 +99,8 @@ def build_column_auto_config(
 
         if cfg is None:
             raise ValueError(
-                f"Unknown token '{tok}'. Use A|C|L|M|S|X (with ^ for M/X/S) or provide a custom_map entry."
+                "Unknown token "
+                f"'{tok}'. Use A|Ag|C|L|LT|M|S|X (with ^ for M/X/S) or provide a custom_map entry."
             )
 
         experts.append(_clone_model(cfg))  # new instance per expert

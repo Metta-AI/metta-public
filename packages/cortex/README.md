@@ -113,9 +113,13 @@ compact patterns of expert tokens. Each layer is a Column whose experts are chos
 Built‑in expert tokens:
 
 - `A` = Axon (PostUp)
-- `X` = Transformer‑XL (PostUp, GRU‑gated)
+- `Ag` = AGaLiTe (PostUpGated)
+- `X` = Transformer‑XL (PostUpGated)
+- `LT` = Linear Transformer (PostUpGated)
 - `M` = mLSTM (PreUp)
 - `S` = sLSTM (PostUp)
+- `L` = LSTM (PassThrough)
+- `C` = CausalConv1d (PassThrough)
 - Suffix `^` enables Axon projections for that expert where supported (e.g., `M^`, `X^`, `S^`).
 
 ```python
@@ -292,6 +296,7 @@ Built‑in expert tokens:
 - `A` = Axon (PostUp)
 - `Ag` = AGaLiTe (PostUpGated)
 - `X` = Transformer‑XL (PostUpGated), `X^` axonified QKV
+- `LT` = Linear Transformer (PostUpGated)
 - `M` = mLSTM (PreUp), `M^` axonified gates+QKV
 - `S` = sLSTM (PostUp), `S^` axonified gates
 - `L` = LSTM (PassThrough)
