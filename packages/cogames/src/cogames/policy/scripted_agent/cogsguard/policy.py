@@ -421,9 +421,9 @@ class CogsguardAgentPolicyImpl(StatefulPolicyImpl[CogsguardAgentState]):
         resource_type: Optional[str] = None,
     ) -> None:
         """Update or create a structure in the structures map."""
-        # Derive alignment from clipped field, object name, and structure type
+        # Derive alignment from clipped field, object name, tags, and structure type
         clipped = obj_state.clipped > 0
-        alignment = self._derive_alignment(obj_name, clipped, structure_type)
+        alignment = self._derive_alignment(obj_name, clipped, structure_type, tags=obj_state.tags)
 
         # Calculate inventory amount for extractors
         # Key insight: empty dict {} on FIRST observation = no info yet (assume full)
@@ -476,15 +476,27 @@ class CogsguardAgentPolicyImpl(StatefulPolicyImpl[CogsguardAgentState]):
                 )
 
     def _derive_alignment(
-        self, obj_name: str, clipped: bool, structure_type: Optional[StructureType] = None
+        self,
+        obj_name: str,
+        clipped: bool,
+        structure_type: Optional[StructureType] = None,
+        *,
+        tags: Optional[list[str]] = None,
     ) -> Optional[str]:
-        """Derive alignment from object name, clipped status, and structure type.
+        """Derive alignment from object name, tags, clipped status, and structure type.
 
         In CoGsGuard:
         - Assembler/nexus = cogs-aligned
-        - Charger/supply_depot = clips-aligned (unless converted)
+        - Charger/supply_depot = aligned based on tags/clipped status
         """
         obj_lower = obj_name.lower()
+        tag_names = tags or []
+        for tag in tag_names:
+            tag_lower = tag.lower()
+            if "collective:cogs" in tag_lower:
+                return "cogs"
+            if "collective:clips" in tag_lower:
+                return "clips"
         # Check if name contains alignment info
         if "cogs" in obj_lower or "cogs_" in obj_lower:
             return "cogs"
@@ -500,8 +512,7 @@ class CogsguardAgentPolicyImpl(StatefulPolicyImpl[CogsguardAgentState]):
             if "nexus" in obj_lower or "assembler" in obj_lower:
                 return "cogs"
         if structure_type == StructureType.CHARGER:
-            # Chargers start as clips-aligned (enemy), scrambler converts them
-            return "clips"
+            return None
         return None  # Unknown/neutral
 
     def _discover_supply_depot(self, s: CogsguardAgentState, pos: tuple[int, int], obj_state: ObjectState) -> None:

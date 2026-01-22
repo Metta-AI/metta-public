@@ -169,9 +169,10 @@ def create_object_state(
 
     # Use first tag as primary object name
     if tag_ids:
-        primary_tag_id = tag_ids[0]
-        obj_name = tag_names.get(primary_tag_id, f"unknown_tag_{primary_tag_id}")
+        tags = [tag_names.get(tag_id, f"unknown_tag_{tag_id}") for tag_id in tag_ids]
+        obj_name = tags[0]
     else:
+        tags = []
         obj_name = "unknown"
 
     # Helper to safely extract int values
@@ -186,6 +187,7 @@ def create_object_state(
 
     return ObjectState(
         name=obj_name,
+        tags=tags,
         cooldown_remaining=get_int("cooldown_remaining", 0),
         clipped=get_int("clipped", 0),
         remaining_uses=get_int("remaining_uses", 999),
