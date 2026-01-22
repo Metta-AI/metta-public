@@ -1,6 +1,8 @@
+import gc
 import logging
 import time
-from typing import Optional
+from contextlib import contextmanager
+from typing import Iterator, Optional
 
 from mettagrid.config.mettagrid_config import MettaGridConfig
 from mettagrid.envs.stats_tracker import StatsTracker
@@ -9,6 +11,27 @@ from mettagrid.renderer.renderer import Renderer, RenderMode, create_renderer
 from mettagrid.simulator.interface import SimulatorEventHandler
 from mettagrid.simulator.simulator import Simulator
 from mettagrid.util.stats_writer import StatsWriter
+from mettagrid.util.tracer import NullTracer, Tracer
+
+
+@contextmanager
+def gc_disabled() -> Iterator[None]:
+    """Disable GC for a latency-sensitive section, then allow it to run if needed.
+
+    Gen2 collections take ~100ms, which is large compared to our per-policy-step
+    timeouts. This context manager disables GC during the critical section, then
+    on exit allows GC to run if thresholds are met (without forcing a full
+    collection).
+    """
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_enabled:
+            gc.enable()
+            _ = []  # Allocate a container to trigger GC threshold evaluation
+
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +48,7 @@ class Rollout:
         seed: int = 0,
         event_handlers: Optional[list[SimulatorEventHandler]] = None,
         stats_writer: Optional[StatsWriter] = None,
+        tracer: Optional[Tracer] = None,
     ):
         self._config = config
         self._policies = policies
@@ -32,6 +56,7 @@ class Rollout:
         self._max_action_time_ms: int = max_action_time_ms or 10000
         self._renderer: Optional[Renderer] = None
         self._timeout_counts: list[int] = [0] * len(policies)
+        self._tracer: Tracer = tracer or NullTracer()
         # Attach renderer if specified
         if render_mode is not None:
             self._renderer = create_renderer(render_mode)
@@ -60,25 +85,32 @@ class Rollout:
             logger.debug(f"Step {self._step_count}")
 
         for i in range(len(self._policies)):
-            start_time = time.time()
-            action = self._policies[i].step(self._agents[i].observation)
-            elapsed_ms = (time.time() - start_time) * 1000
-            if elapsed_ms > self._max_action_time_ms:
-                logger.warning(f"Action took {elapsed_ms}ms, exceeding max of {self._max_action_time_ms}ms")
-                action = self._config.game.actions.noop.Noop()
-                self._timeout_counts[i] += 1
+            with self._tracer.span("agent_step", step=self._step_count, agent=i) as span:
+                start_time = time.time()
+                action = self._policies[i].step(self._agents[i].observation)
+                elapsed_ms = (time.time() - start_time) * 1000
+                timed_out = elapsed_ms > self._max_action_time_ms
+                if timed_out:
+                    logger.warning(f"Action took {elapsed_ms}ms, exceeding max of {self._max_action_time_ms}ms")
+                    action = self._config.game.actions.noop.Noop()
+                    self._timeout_counts[i] += 1
+                span.set(timed_out=timed_out)
             self._agents[i].set_action(action)
 
         if self._renderer is not None:
             self._renderer.render()
 
-        self._sim.step()
+        with self._tracer.span("env_step", step=self._step_count):
+            self._sim.step()
+
         self._step_count += 1
 
     def run_until_done(self) -> None:
         """Run the rollout until completion or early exit."""
         while not self.is_done():
-            self.step()
+            with gc_disabled():
+                self.step()
+        self._tracer.flush()
 
     def is_done(self) -> bool:
         return self._sim.is_done()
