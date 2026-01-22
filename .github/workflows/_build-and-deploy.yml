@@ -71,6 +71,10 @@ jobs:
             paths:
             ${{ inputs.code_paths }}
 
+      - name: Debug output
+        run: |
+          echo "Output: ${{ steps.filter.outputs.dockerfile || steps.filter.outputs.chart || steps.filter.outputs.paths || github.event_name == 'workflow_dispatch' }}"
+
   build-and-deploy:
     name: "Build and Deploy"
     needs: checks
