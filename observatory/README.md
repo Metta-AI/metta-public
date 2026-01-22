@@ -16,4 +16,3 @@ Deployed to EKS via Helm chart at `devops/charts/observatory/`.
 
 - Host: `observatory.softmax-research.net`
 - Image built by `.github/workflows/build-observatory-image.yml`
-

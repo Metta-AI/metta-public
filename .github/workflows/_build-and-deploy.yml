@@ -1,5 +1,6 @@
 # Reusable workflow to build and deploy a Docker image to EKS using Helm
 name: Build Image and Deploy with Helm
+run-name: "Build and Deploy ${{ inputs.image_name }} ${{ github.event_name }}"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
@@ -71,7 +72,7 @@ jobs:
             ${{ inputs.code_paths }}
 
   build-and-deploy:
-    name: "Build and Deploy ${{ inputs.image_name }}"
+    name: "Build and Deploy"
     needs: filter
     if: |
       needs.filter.outputs.docker_changes == 'true' ||
