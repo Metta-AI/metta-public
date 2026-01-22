@@ -55,9 +55,9 @@ jobs:
     name: "Filter for relevant changes"
     runs-on: blacksmith-2vcpu-ubuntu-2404
     outputs:
-      docker_changes: ${{ steps.filter.outputs.docker_changes }}
-      paths_changes: ${{ steps.filter.outputs.paths_changes }}
-      chart_changes: ${{ steps.filter.outputs.chart_changes }}
+      docker_changes: ${{ steps.filter.outputs.dockerfile }}
+      chart_changes: ${{ steps.filter.outputs.chart }}
+      paths_changes: ${{ steps.filter.outputs.paths }}
     steps:
       - name: Check for file changes
         id: filter
