@@ -57,7 +57,8 @@ Higgins) actually use Codex in day-to-day work.
 
 - Total prompts: 10967 across 1552 sessions.
 - Questions vs. imperatives: 6743 questions (61.5%) vs 4224 imperatives (38.5%).
-- Top intent categories by volume: How-to/questions (2092, 19.1%), Git/branch operations (1916, 17.5%), Implementation/refactor (1909, 17.4%).
+- Top intent categories by volume: How-to/questions (2092, 19.1%), Git/branch operations (1916, 17.5%),
+  Implementation/refactor (1909, 17.4%).
 - Multi-step directives (has 'and/then' + action verb): 4083 (37.2%).
 - Prompts with file paths: 3358 (30.6%); with explicit commands: 3285 (30.0%).
 - Assistant responses analyzed: 10008 (median 119.2 words; p90 282.9).
@@ -568,6 +569,7 @@ some point; older sessions may not be available on disk.
 - Some prompts include large log dumps or CI output, which can skew lexical counts even after filtering.
 - Sessions are attributed to workspaces based on `cwd` from session metadata; missing metadata can exclude some prompts.
 - Assistant change-size is inferred from file path mentions, which is a proxy, not a direct diff size measurement.
-- Combined percentile metrics are weighted approximations because full prompt/response distributions from the prior machine are unavailable.
+- Combined percentile metrics are weighted approximations because full prompt/response distributions from the prior
+  machine are unavailable.
 - Claude Code data appears sparse; conclusions about Claude usage should be treated as incomplete unless older logs are
   recovered.
