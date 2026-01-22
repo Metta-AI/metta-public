@@ -38,7 +38,7 @@ class AlignerAgentPolicyImpl(CogsguardAgentPolicyImpl):
         - Check if we have enough energy before attempting to move to targets
         - If energy is low, go recharge at the nexus
         - Retry failed align actions up to MAX_RETRIES times
-        - Require both gear AND heart before attempting to align
+        - Require gear, heart, and influence before attempting to align
         - If gear acquisition fails repeatedly, get hearts first
         """
         if DEBUG and s.step_count % 50 == 0:
