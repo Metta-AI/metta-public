@@ -52,17 +52,16 @@ on:
         default: ""
 
 jobs:
-  filter:
+  checks:
     name: "Filter for relevant changes"
     runs-on: blacksmith-2vcpu-ubuntu-2404
     outputs:
-      docker_changes: ${{ steps.filter.outputs.dockerfile }}
-      chart_changes: ${{ steps.filter.outputs.chart }}
-      paths_changes: ${{ steps.filter.outputs.paths }}
+      run: ${{ steps.filter.outputs.dockerfile || steps.filter.outputs.chart || steps.filter.outputs.paths || github.event_name == 'workflow_dispatch' }}
     steps:
       - name: Check for file changes
         id: filter
         uses: dorny/paths-filter@v3.0.2
+        if: ${{ github.event_name != 'workflow_dispatch' }}
         with:
           filters: |
             dockerfile:
@@ -74,12 +73,9 @@ jobs:
 
   build-and-deploy:
     name: "Build and Deploy"
-    needs: filter
+    needs: checks
     if: |
-      needs.filter.outputs.docker_changes == 'true' ||
-      needs.filter.outputs.paths_changes == 'true' ||
-      needs.filter.outputs.chart_changes == 'true' ||
-      github.event_name == 'workflow_dispatch' ||
+      needs.checks.outputs.run == 'true' ||
       (github.event_name == 'pull_request' && github.event.action == 'closed')
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 20
@@ -103,7 +99,7 @@ jobs:
           aws_role: ${{ vars.AWS_ROLE }}
 
       - name: Configure EKS
-        if: github.ref == 'refs/heads/main' || (env.BUILD_PREVIEW == 'true' && inputs.preview_helm_values != '') || env.DELETE_PREVIEW == 'true'
+        if: github.ref == 'refs/heads/main' || env.BUILD_PREVIEW == 'true' || env.DELETE_PREVIEW == 'true'
         uses: ./.github/actions/eks-configure
         with:
           aws_role: ${{ vars.AWS_ROLE }}
@@ -123,7 +119,7 @@ jobs:
             --set image.tag=${{ steps.build-image.outputs.tag }}
 
       - name: Deploy PR preview
-        if: env.BUILD_PREVIEW == 'true' && inputs.preview_helm_values != ''
+        if: env.BUILD_PREVIEW == 'true'
         run: |
           helm upgrade -i \
             -n ${{ inputs.namespace }} \
@@ -173,4 +169,4 @@ jobs:
 
       - name: Delete PR preview
         if: env.DELETE_PREVIEW == 'true'
-        run: helm delete -n ${{ inputs.namespace }} ${{ inputs.release }}-pr-${{ github.event.pull_request.number }}
+        run: helm delete --ignore-not-found -n ${{ inputs.namespace }} ${{ inputs.release }}-pr-${{ github.event.pull_request.number }}
