@@ -6,7 +6,7 @@ description: "Execute provided command(s), capture failures, and summarize root 
 # Run and Triage
 
 ## Workflow
-- Run the provided command(s) as-is.
+- Run the provided command(s) as-is (add a reasonable timeout if it is a recipe run).
 - Capture stdout/stderr and any error output.
 - Summarize failures and likely root cause; propose fixes.
 - Re-run only if requested.

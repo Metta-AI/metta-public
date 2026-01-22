@@ -7,6 +7,6 @@ description: "Run `./tools/run.py` recipes (train/play/evaluate) with a reasonab
 
 ## Workflow
 - Build the command `uv run ./tools/run.py <recipe>.<mode> <args...>` (or use the provided command).
-- Add a reasonable timeout for long-running runs.
+- Add a reasonable timeout for long runs.
 - Execute the command and capture output.
 - Summarize results; if failures occur, point to file/line and propose next steps.

@@ -8,5 +8,5 @@ description: "Run lint autofix (default `metta lint --fix`), address remaining l
 ## Workflow
 - Confirm the lint command and any allowlist paths (default `metta lint --fix`).
 - Run the lint autofix.
-- Fix remaining lint failures manually, keeping changes limited to relevant files.
+- Fix remaining lint failures manually, limiting changes to relevant files.
 - Summarize edits and re-run lint if needed.

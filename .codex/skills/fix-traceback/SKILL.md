@@ -7,6 +7,6 @@ description: "Analyze a traceback or error log, identify root cause, and impleme
 
 ## Workflow
 - Locate the first actionable frame in the traceback or log.
-- Identify the root cause in code and implement the smallest fix.
+- Identify the root cause and implement the smallest fix.
 - Summarize why it broke and why the fix works.
 - Provide a verification command if useful.

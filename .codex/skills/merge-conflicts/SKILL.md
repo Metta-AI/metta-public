@@ -7,6 +7,6 @@ description: "Resolve merge conflicts after syncing with main while preserving b
 
 ## Workflow
 - Inspect conflicts from `git status` and open the conflicted files.
-- Resolve conflict markers, keeping upstream structure while preserving branch intent.
-- Explain any non-trivial decisions and list the files resolved.
+- Resolve conflict markers, preserving upstream structure and intended behavior.
+- Summarize any non-trivial decisions and list resolved files.
 - Run targeted tests only if requested.
