@@ -9,6 +9,11 @@ on:
 
 jobs:
   build-and-deploy:
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write
+
     uses: ./.github/workflows/_build-and-deploy.yml
     with:
       code_paths: |

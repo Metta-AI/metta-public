@@ -13,6 +13,7 @@ on:
         description: "Comma-separated list of code paths to check for changes. Dockerfile and chart paths are automatically added."
         required: true
         type: string
+        default: "- **"
       image_name:
         required: true
         type: string
