@@ -1,5 +1,4 @@
 import
-  std/strutils,
   silky, chroma, vmath,
   common
 
@@ -42,13 +41,13 @@ proc drawFooter*(pos, size: Vec2) =
     group(vec2(0, 0), LeftToRight):
       for i, speed in Speeds:
         if i == 0:
-          clickableIcon("ui/turtle", playSpeed >= speed, "Speed ×1"):
+          clickableIcon("ui/turtle", playSpeed >= speed, "Speed x1"):
             playSpeed = speed
         elif i == len(Speeds) - 1:
-          clickableIcon("ui/rabbit", playSpeed >= speed, "Speed ×1000"):
+          clickableIcon("ui/rabbit", playSpeed >= speed, "Speed x1000"):
             playSpeed = speed
         else:
-          clickableIcon("ui/speed", playSpeed >= speed, "Speed ×" & $int(speed)):
+          clickableIcon("ui/speed", playSpeed >= speed, "Speed x" & $(int(speed))):
             playSpeed = speed
 
     sk.at = pos + vec2(size.x - 240, 16)
