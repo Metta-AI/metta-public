@@ -1,4 +1,14 @@
 pools:
+  # For long-running production services (observatory-backend, etc.)
+  # Uses longer consolidateAfter to prevent Karpenter from evicting pods
+  # before replacements are ready (image pulls can take 4+ minutes)
+  - name: production-services
+    workload: production
+    tainted: false
+    consolidateAfter: 10m
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    disruptionBudget: "10%"
+
   # legacy eval jobs
   - name: eval-worker-nodepool
     workload: eval-worker

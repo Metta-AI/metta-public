@@ -10,9 +10,9 @@ spec:
 {{- end }}
   disruption:
     budgets:
-    - nodes: 100%
-    consolidateAfter: 30s
-    consolidationPolicy: WhenEmpty
+    - nodes: {{ .disruptionBudget | default "100%" }}
+    consolidateAfter: {{ .consolidateAfter | default "30s" }}
+    consolidationPolicy: {{ .consolidationPolicy | default "WhenEmpty" }}
   template:
     metadata:
       labels:
@@ -50,8 +50,10 @@ spec:
         operator: In
         values: ["linux"]
 
+{{- if ne .tainted false }}
       taints:
       - key: workload-type
         value: {{ .workload }}
         effect: NoSchedule
+{{- end }}
 {{- end }}
