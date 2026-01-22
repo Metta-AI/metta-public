@@ -74,6 +74,10 @@ jobs:
       - name: Debug output
         run: |
           echo "Output: ${{ steps.filter.outputs.dockerfile || steps.filter.outputs.chart || steps.filter.outputs.paths || github.event_name == 'workflow_dispatch' }}"
+          echo "Dockerfile: ${{ steps.filter.outputs.dockerfile }}"
+          echo "Chart: ${{ steps.filter.outputs.chart }}"
+          echo "Paths: ${{ steps.filter.outputs.paths }}"
+          echo "Event name: ${{ github.event_name }}"
 
   build-and-deploy:
     name: "Build and Deploy"
