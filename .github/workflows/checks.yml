@@ -28,19 +28,23 @@ permissions:
   pull-requests: write
 
 jobs:
-  # check if CI should run based on Graphite's stack position
-  graphite-ci-optimizer:
-    name: "Graphite CI Optimizer"
+  # check if any source code files have changed, and if Graphite wants to skip the checks
+  setup-checks:
+    name: "Set up for source code checks"
     if: |
       !contains(github.event.pull_request.labels.*.name, 'skip-ci') ||
-      github.event_name == 'push' ||
-      github.event_name == 'workflow_dispatch'
+       github.event_name == 'push' ||
+       github.event_name == 'workflow_dispatch'
     runs-on: blacksmith-2vcpu-ubuntu-2404
     outputs:
-      should_skip: ${{ steps.graphite_ci.outputs.skip || 'false' }}
+      skip: ${{ steps.graphite_ci.outputs.skip || 'false' }}
+      has_relevant_changes: ${{ steps.filter.outputs.py_files || 'false' }}
+      app_backend_has_changes: ${{ steps.filter.outputs.app_backend_files || 'false' }}
+      run_test: ${{ steps.determine_tasks.outputs.run_test || 'false' }}
+      is_external: ${{ steps.detect-pr.outputs.is_external || 'true' }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Detect PR context
         id: detect-pr
@@ -54,30 +58,8 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           graphite_token: ${{ secrets.GRAPHITE_TOKEN }}
 
-  # check if any source code files have changed
-  setup-checks:
-    name: "Set up for source code checks"
-    needs: graphite-ci-optimizer
-    if: |
-      (needs.graphite-ci-optimizer.outputs.should_skip == 'false') &&
-      (!contains(github.event.pull_request.labels.*.name, 'skip-ci') ||
-       github.event_name == 'push' ||
-       github.event_name == 'workflow_dispatch')
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    outputs:
-      has_relevant_changes: ${{ steps.filter.outputs.py_files }}
-      app_backend_has_changes: ${{ steps.filter.outputs.app_backend_files }}
-      run_test: ${{ steps.determine_tasks.outputs.run_test }}
-      is_external: ${{ steps.detect-pr.outputs.is_external }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Detect PR context
-        id: detect-pr
-        uses: ./.github/actions/detect-external-pr
-
       - name: Check for file changes
+        if: steps.graphite_ci.outputs.skip != 'false'
         id: filter
         uses: dorny/paths-filter@v3.0.2
         with:
@@ -103,6 +85,7 @@ jobs:
               - 'app_backend/**'
 
       - name: Determine which tasks to run
+        if: steps.graphite_ci.outputs.skip != 'false'
         id: determine_tasks
         run: |
           # Default behavior based on event type and file changes
@@ -125,9 +108,8 @@ jobs:
 
   lint:
     name: "Lint"
-    needs: [graphite-ci-optimizer, setup-checks]
-    if: |
-      (needs.graphite-ci-optimizer.outputs.should_skip == 'false')
+    needs: setup-checks
+    if: needs.setup-checks.outputs.skip == 'false'
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - name: Checkout code
@@ -155,10 +137,10 @@ jobs:
 
   python-tests:
     name: "Tests - Python"
-    needs: [graphite-ci-optimizer, setup-checks]
+    needs: setup-checks
     if: |
-      (needs.graphite-ci-optimizer.outputs.should_skip == 'false') &&
-      (needs.setup-checks.outputs.run_test == 'true')
+      needs.setup-checks.outputs.skip == 'false' &&
+      needs.setup-checks.outputs.run_test == 'true'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
@@ -192,10 +174,10 @@ jobs:
 
   recipe-tests:
     name: "Tests - Recipes"
-    needs: [graphite-ci-optimizer, setup-checks]
+    needs: setup-checks
     if: |
-      (needs.graphite-ci-optimizer.outputs.should_skip == 'false') &&
-      (needs.setup-checks.outputs.run_test == 'true')
+      needs.setup-checks.outputs.skip == 'false' &&
+      needs.setup-checks.outputs.run_test == 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
@@ -212,10 +194,10 @@ jobs:
 
   cpp-tests:
     name: "Tests - C++ and Nim"
-    needs: [graphite-ci-optimizer, setup-checks]
+    needs: setup-checks
     if: |
-      (needs.graphite-ci-optimizer.outputs.should_skip == 'false') &&
-      (needs.setup-checks.outputs.run_test == 'true')
+      needs.setup-checks.outputs.skip == 'false' &&
+      needs.setup-checks.outputs.run_test == 'true'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
